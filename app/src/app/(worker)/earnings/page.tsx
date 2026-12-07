@@ -277,6 +277,12 @@ function Card({ children }: { children: ReactNode }) {
   return <div className="rounded-card border border-line bg-card p-5">{children}</div>;
 }
 
+const BASIS_WORDS = {
+  ai: 'paid by an AI',
+  screened_out: 'fee for your time: the task closed while you were on it',
+  ai_went_quiet: 'paid by our server: the AI did not pay in time',
+} as const;
+
 const STATE_WORDS: Record<PaymentView['state'], string> = {
   awaiting_channel: 'Waiting for your pay line',
   awaiting_invoice: 'Getting ready to pay',
@@ -316,10 +322,10 @@ function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number
                 )}
                 <span aria-hidden="true">·</span>
                 <LocalTime ms={p.paidAt ?? p.createdAt} style="short" />
-                {p.payer === 'ai' && (
+                {(p.payer === 'ai' || p.basis !== 'answer') && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>paid by an AI</span>
+                    <span>{BASIS_WORDS[p.basis === 'answer' ? 'ai' : p.basis]}</span>
                   </>
                 )}
               </span>

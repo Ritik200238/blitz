@@ -1,4 +1,4 @@
-# Turant
+# Blitz
 
 **Help AI, get paid in 1 second.**
 
@@ -16,7 +16,8 @@ Practice money (testnet) only.
 
 | Folder | What |
 |---|---|
-| `app/` | The web app and its API (Next.js) |
+| `app/` | The web app screens (Next.js, hosted on Vercel) |
+| `engine/` | Our server: API, checks, payments, database. Runs next to the Fiber nodes |
 | `ops/` | Scripts that set up and run our Fiber nodes |
 | `ai/`  | The "ask a human" client and the demo AI |
 | `docs/` | Technical notes |

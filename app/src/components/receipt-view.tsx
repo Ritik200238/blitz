@@ -9,6 +9,7 @@ import { api, hasSavedSession, isFailure } from '@/lib/api';
 import type { PaymentView, ReceiptRes } from '@/lib/contract';
 import { answerText, coins, demoUsd, seconds, shortId } from '@/lib/format';
 import { LocalTime } from './local-time';
+import { SwapCheck } from './swap-check';
 import { ButtonLink } from './ui/button';
 import { ArrowRightIcon, BoltMark, Spinner } from './ui/icons';
 import { Notice } from './ui/notice';
@@ -251,6 +252,8 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
             <span className="break-all font-mono">{p.id}</span>
           </Row>
         </dl>
+
+        {paid && receipt.proof && <SwapCheck proof={receipt.proof} payment={p} />}
 
         <p className="slip-rule mt-6 pt-4 text-xs leading-5 text-ink-3">
           Practice money: these coins have no real value yet. The payment itself really happened, in the time

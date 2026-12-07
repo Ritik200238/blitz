@@ -32,3 +32,4 @@ playwright-report/
 /ops/bin/
 /app/data/
 .DS_Store
+/app/tests/e2e/results/

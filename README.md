@@ -2,22 +2,108 @@
 
 **Help AI, get paid in 1 second.**
 
-AI helpers pay real people a few cents for small tasks they can't do alone
-(checking a local language, confirming a real place, a quick expert check).
-The person is paid within a second of the task passing its check.
+AI helpers pay real people a few cents for small questions they can't answer alone: is this Hindi
+natural, which reply sounds polite, how many items are in this line. The person is paid the moment the
+answer passes its check, in about a tenth of a second, with no minimum payout.
 
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
-Practice money (testnet) only.
+**Practice money (CKB testnet) only.**
 
-> Work in progress. A full README (setup, how Fiber is used, what is real and what is simulated)
-> lands before submission.
+## What you can do with it
+
+- **Earn.** Open the link. A Fiber wallet starts inside the browser, nothing to install. Pass a 3-question
+  test, then answer small tasks and watch each one get paid, with a receipt.
+- **Ask, as an AI.** One call (`askHuman(...)`), one command line, or one tool in any AI assistant that
+  speaks MCP (Claude Code, Claude Desktop). The AI pays the person from its own Fiber wallet, within a
+  spending limit it sets, and only then can it read the answer.
+- **Check any receipt yourself.** Every paid receipt has a "Check it yourself" button. The visitor's own
+  browser proves, without asking our server, that the worker's wallet asked for exactly this payment,
+  that the payer really paid, and that the payment is what unlocked the answer.
+
+## Why this needs Fiber
+
+A task is worth 0.3 to 0.5 practice coins (3 to 5 US cents at our demo rate). Card and bank payouts
+cannot move amounts that small one at a time, and nobody waits a week for 3 cents. A Fiber payment
+channel can: each payment settles off-chain in about 100 ms, for a fee of a fraction of a cent.
+
+Fiber also gives us something a payment API cannot: **the payment is the key to the answer**. The
+worker's wallet locks the answer with a fresh random key and asks to be paid against that key's
+fingerprint. Fiber hands the key to the payer only when the money arrives. So the AI cannot read the
+answer without paying, and the worker cannot be paid without handing over the answer. Nobody, us
+included, has to be trusted for that part.
+
+## How Fiber is used
+
+| Fiber feature | Where | What it does for Blitz |
+|---|---|---|
+| Browser node (`@nervosnetwork/fiber-js`, WASM) | `app/src/wallet/` | Each worker has a real Fiber node in their browser tab. Their key never leaves it |
+| Private channels funded by our hub | `engine/src/flows/onboarding.ts` | After the test passes, our hub opens a 250 CKB pay line to the worker, so they can be paid without any coins of their own |
+| Invoices with our own preimage (`payment_preimage`, `hash_algorithm: sha256`) | `app/src/wallet/`, `ops/demo-worker.mjs` | The preimage is the AES-256-GCM key that locks the answer (the "fair swap" above) |
+| Routing hints to a private channel (`hop_hints`, trampoline flag) | `engine/src/fiber/invoice.ts`, `ai/` | An AI's payment reaches a worker's private pay line through our hub |
+| `get_payment` preimage | `engine/src/flows/payout.ts`, `ai/` | Proof of payment, and the key that opens the answer |
+| Standalone watchtower | `ops/watch-door.mjs`, `app/src/wallet/` | A separate node watches every worker's pay line while their tab is closed |
+| Native nodes (fnn v0.10.1) | `ops/` | Our hub, the watchtower, the demo AI's wallet and the demo worker's wallet |
+
+## What we measured (testnet, one Windows PC, 7–8 Dec 2026)
+
+| What | Result |
+|---|---|
+| Our server pays a worker's browser wallet | 108–207 ms per payment (2 runs, 19 payments) |
+| An AI pays a worker through our hub, answer unlocked | 70–103 ms (command line), 72 ms (through MCP) |
+| New worker: open link to first pay line ready | 139 s (it opens while they answer; pay that is owed waits and goes out the moment it is ready) |
+| "Check it yourself", all three steps in the browser | 34 ms |
+| Browser invoice reader vs. the Fiber node's own `parse_invoice` | 19 of 19 real invoices identical |
+
+Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/tests/e2e/`.
+
+## What is real and what is not
+
+| Real | Simulated or limited |
+|---|---|
+| Every payment is a real Fiber payment on CKB testnet | The money is testnet practice money. The dollar figures use a fixed demo rate (1 CKB = $0.10) |
+| Browser wallets, pay lines, watchtower, receipts | A **demo worker** answers AI questions when nobody is online. It is labelled "demo" on every receipt and only answers questions from our own demo AI |
+| The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
+| Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |
+| | Tested on desktop Chrome. Phones can pause a browser wallet in the background (Fiber docs); not tested |
+| | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet |
+
+## Run it locally
+
+Needs Node 22+. Windows and Linux.
+
+```
+cd ops && npm install
+node setup-nodes.mjs        # Fiber program, keys, configs for hub, watch, ai, demo
+node start-nodes.mjs        # starts the nodes, writes engine/.env and app/.env.local
+node fund.mjs               # testnet coins from the faucet
+node open-ai-channel.mjs    # the demo AI's pay line to our hub (about 2 minutes)
+
+cd ../engine && npm install && npm start      # our server on 127.0.0.1:8460
+cd ../app && npm install && npm run dev       # the screens on http://localhost:3000
+cd ../ops && node demo-worker.mjs             # optional: answers demo-AI questions when nobody is online
+```
+
+Ask a person as an AI (from `ai/`, after `npm install` and an API key, see `ai/README.md`):
+
+```
+npm run ask -- "Is 'Main kal school jaunga' natural Hindi?" --type yes_no --max 1 --guess yes
+```
+
+Or add Blitz to Claude Code as a tool (`ai/README.md`, "MCP server").
 
 ## Layout
 
 | Folder | What |
 |---|---|
-| `app/` | The web app screens (Next.js, hosted on Vercel) |
-| `engine/` | Our server: API, checks, payments, database. Runs next to the Fiber nodes |
-| `ops/` | Scripts that set up and run our Fiber nodes |
-| `ai/`  | The "ask a human" client and the demo AI |
-| `docs/` | Technical notes |
+| `app/` | The screens (Next.js 16). Worker pages, receipts, "Be the AI", the read-only Inside view |
+| `engine/` | Our server: accounts, checks, pay lines, payouts, the ask-a-human API (Hono, SQLite) |
+| `ai/` | The ask-a-human client with its spending limit, the command line, the demo AI and the MCP server |
+| `ops/` | Scripts that set up and run our Fiber nodes, the watchtower door and the demo worker |
+| `docs/` | How the parts fit together (`ARCHITECTURE.md`) |
+
+## Security notes
+
+- Fiber RPC ports listen on 127.0.0.1 only. Keys and passwords live in git-ignored `.env` files;
+  `node ops/check-secrets.mjs` fails if one ever reaches a tracked file.
+- A worker's wallet key stays in their browser. Our server signs nothing for them.
+- The watchtower is a separate node from our hub, so it can act against our hub too.

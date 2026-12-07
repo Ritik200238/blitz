@@ -145,6 +145,8 @@ To try the setup without touching the real nodes: `BLITZ_OPS_HOME=/some/empty/fo
 
 ## NOT TESTED on a real server
 
+The full step-by-step guide, with start-at-boot files and the Vercel settings, is `deploy/README.md`.
+
 Everything below follows `reference/repos/fiber/docs/fiber-node-wss.md`. **We have not run it on
 a real server with our own domain.** Tested so far: one PC, and a temporary public tunnel (spike).
 

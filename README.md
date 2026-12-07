@@ -66,6 +66,9 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |
 | | Tested on desktop Chrome. Phones can pause a browser wallet in the background (Fiber docs); not tested |
 | | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet |
+| | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
+| | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money |
+| | The AI's spending limit lives in its own program, one per running copy. The money in its pay line is the hard cap |
 
 ## Run it locally
 

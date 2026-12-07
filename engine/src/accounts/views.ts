@@ -1,0 +1,181 @@
+// Turns database rows into the shapes the screens get (contract.ts).
+// Every part of the engine that answers a worker's page uses these, so a worker, a task and a
+// payment always look the same no matter which route sent them.
+//
+// Safety: a TaskView never carries `kind`, the AI's guess or a known answer. That is why right
+// answers live in their own table and why this file never reads it.
+import {
+  EST_SECONDS_BY_TYPE,
+  TEST_MAX_ATTEMPTS,
+  type AnswerType,
+  type AnswerValue,
+  type CoinsState,
+  type InvoiceRequest,
+  type PayLineState,
+  type PaymentState,
+  type PaymentView,
+  type TaskView,
+  type TestState,
+  type WorkerView,
+} from '../contract.ts';
+import { getDb } from '../db.ts';
+import type { WorkerRow } from '../session.ts';
+import { parseJson } from '../util.ts';
+import { earningsFor } from './earnings.ts';
+import { trustOf } from '../checks/hidden.ts';
+
+/** One row of the `tasks` table. */
+export interface TaskRow {
+  id: string;
+  kind: string; // platform | ai | golden | test (never sent to a worker)
+  question: string;
+  context: string | null;
+  answer_type: string;
+  options: string | null; // JSON string[]
+  price: number;
+  workers_needed: number;
+  ai_client_id: string | null;
+  ai_guess: string | null; // JSON AnswerValue (never sent to a worker)
+  max_price: number | null;
+  judge_code: string | null;
+  state: string;
+  result: string | null; // JSON AnswerValue
+  created_at: number;
+  expires_at: number | null;
+  settled_at: number | null;
+}
+
+export function workerView(w: WorkerRow): WorkerView {
+  const queued = getDb()
+    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM payments WHERE worker_id = ? AND state = 'awaiting_channel'")
+    .get(w.id) as { n: number; amount: number };
+  const deniedReason = w.coins_denied_reason === 'device' || w.coins_denied_reason === 'daily_cap' ? w.coins_denied_reason : null;
+  return {
+    id: w.id,
+    pubkey: w.pubkey,
+    address: w.address,
+    isJudge: w.judge_code != null,
+    isDemo: w.is_demo === 1,
+    testState: w.test_state as TestState,
+    testAttemptsLeft: Math.max(0, TEST_MAX_ATTEMPTS - w.test_attempts),
+    coinsState: w.coins_state as CoinsState,
+    coinsTx: w.coins_tx,
+    coinsDeniedReason: deniedReason,
+    payLineState: w.channel_state as PayLineState,
+    payLineError: w.channel_error,
+    blocked: w.blocked === 1,
+    blockedReason: w.blocked_reason,
+    trust: trustOf(w.golden_seen, w.golden_correct),
+    earnings: earningsFor(w.id),
+    queuedPayments: queued.n,
+    queuedAmount: queued.amount,
+  };
+}
+
+export function taskView(t: TaskRow): TaskView {
+  const answerType = t.answer_type as AnswerType;
+  return {
+    id: t.id,
+    question: t.question,
+    context: t.context,
+    answerType,
+    options: answerType === 'choice' ? parseJson<string[]>(t.options) : null,
+    price: t.price,
+    estSeconds: EST_SECONDS_BY_TYPE[answerType],
+    workersNeeded: t.workers_needed,
+  };
+}
+
+interface PaymentJoinRow {
+  id: string;
+  task_id: string;
+  answer_id: string;
+  amount: number;
+  fee: number | null;
+  payer: string;
+  state: string;
+  payment_hash: string | null;
+  pay_ms: number | null;
+  created_at: number;
+  paid_at: number | null;
+  question: string;
+  answer_type: string;
+  options: string | null;
+  ai_guess: string | null;
+  value: string | null;
+  is_demo: number;
+}
+
+const PAYMENT_JOIN = `
+  SELECT p.id, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
+         t.question, t.answer_type, t.options, t.ai_guess,
+         a.value,
+         w.is_demo
+  FROM payments p
+  JOIN tasks t ON t.id = p.task_id
+  JOIN answers a ON a.id = p.answer_id
+  JOIN workers w ON w.id = p.worker_id
+`;
+
+function toPaymentView(r: PaymentJoinRow): PaymentView | null {
+  // A payment only exists for a submitted answer, so a missing value means broken data: show nothing rather than a made-up answer.
+  const answer = parseJson<AnswerValue>(r.value);
+  if (answer == null) return null;
+  const answerType = r.answer_type as AnswerType;
+  return {
+    id: r.id,
+    taskId: r.task_id,
+    question: r.question,
+    amount: r.amount,
+    fee: r.fee,
+    payer: r.payer === 'ai' ? 'ai' : 'server',
+    state: r.state as PaymentState,
+    paymentHash: r.payment_hash,
+    payMs: r.pay_ms,
+    createdAt: r.created_at,
+    paidAt: r.paid_at,
+    aiGuess: parseJson<AnswerValue>(r.ai_guess),
+    answer,
+    answerType,
+    options: answerType === 'choice' ? parseJson<string[]>(r.options) : null,
+    isDemoWorker: r.is_demo === 1,
+  };
+}
+
+export function paymentView(paymentId: string): PaymentView | null {
+  const r = getDb().prepare(`${PAYMENT_JOIN} WHERE p.id = ?`).get(paymentId) as PaymentJoinRow | undefined;
+  return r ? toPaymentView(r) : null;
+}
+
+/** One worker's payments, newest first. */
+export function paymentViewsForWorker(workerId: string, limit = 200): PaymentView[] {
+  const rows = getDb()
+    .prepare(`${PAYMENT_JOIN} WHERE p.worker_id = ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?`)
+    .all(workerId, limit) as PaymentJoinRow[];
+  return rows.map(toPaymentView).filter((p): p is PaymentView => p !== null);
+}
+
+/**
+ * What the worker's wallet needs to make the invoice for one passed answer.
+ * Only while the payment is waiting for that invoice: in any other state asking again would
+ * make a second invoice for an answer that is already being paid.
+ */
+export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
+  const r = getDb()
+    .prepare(
+      `SELECT p.id, p.amount, p.state, p.task_id, p.answer_id, t.answer_type, a.value
+       FROM payments p JOIN tasks t ON t.id = p.task_id JOIN answers a ON a.id = p.answer_id
+       WHERE p.id = ?`,
+    )
+    .get(paymentId) as
+    | { id: string; amount: number; state: string; task_id: string; answer_id: string; answer_type: string; value: string | null }
+    | undefined;
+  if (!r || r.state !== 'awaiting_invoice') return null;
+  const value = parseJson<AnswerValue>(r.value);
+  if (value == null) return null;
+  return {
+    paymentId: r.id,
+    amount: r.amount,
+    payload: { taskId: r.task_id, answerId: r.answer_id, type: r.answer_type as AnswerType, value },
+  };
+}

@@ -32,6 +32,12 @@ export const HIDDEN_CHECK_EVERY = 5; // about 1 task in 5 is a hidden check (our
 export const MAJORITY_WORKERS = 3; // tasks checked by agreement ask 3 workers
 export const MAJORITY_MAX_WORKERS = 5; // no majority after 3 -> ask up to 5, then stop
 
+// ---- Pay if screened out (PRD feature 14; Prolific pays people screened out after they start) ----
+/** A task closed (ran out of time) while the worker was on it: they still get this, from our server. (our choice) */
+export const SCREEN_OUT_FEE = 0.1 * SHANNONS_PER_CKB;
+/** At most this many screen-out fees per worker per day, so waiting tasks out is not worth it. (our choice) */
+export const SCREEN_OUT_MAX_PER_DAY = 5;
+
 // ---- Fair swap ----
 /** What the worker's wallet encrypts with AES-256-GCM. The key is the invoice's payment secret (32 bytes). */
 export interface LockedAnswerPayload {
@@ -113,7 +119,8 @@ export interface TaskView {
   fromAi: boolean;
 }
 
-export type CheckResult = 'passed' | 'failed' | 'pending';
+/** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
+export type CheckResult = 'passed' | 'failed' | 'pending' | 'screened_out';
 export type PaymentState = 'awaiting_channel' | 'awaiting_invoice' | 'invoiced' | 'paying' | 'paid' | 'failed';
 
 /** The server asking the worker's wallet for an invoice for one passed answer. */
@@ -142,6 +149,9 @@ export interface PaymentView {
   answerType: AnswerType;
   options: string[] | null;
   isDemoWorker: boolean;
+  /** What the pay is for: the answer itself; a fee for time when the task closed mid-way (screened_out);
+   *  or an AI's question our server paid because the AI did not pay in time (ai_went_quiet, PRD feature 15). */
+  basis: 'answer' | 'screened_out' | 'ai_went_quiet';
 }
 
 // ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----

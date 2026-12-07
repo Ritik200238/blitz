@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import type { AnswerRes, AnswerValue, CheckResult, StartRes, TasksRes } from '../contract.ts';
+import { SCREEN_OUT_FEE, SCREEN_OUT_MAX_PER_DAY, type AnswerRes, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
@@ -12,7 +12,7 @@ import { fail, isPaused, type WorkerRow } from '../session.ts';
 import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
 import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
-import { invoiceRequestFor, taskView, type TaskRow } from './views.ts';
+import { invoiceRequestFor, SCREENED_OUT, taskView, type TaskRow } from './views.ts';
 
 /**
  * Starting a task holds a place on it for this long. It is not a deadline for the worker (there
@@ -30,6 +30,7 @@ const REASON_TEXT: Record<string, string> = {
   wrong_known_answer: 'Your answer did not pass our check, so it is not paid.',
   disagreed: 'Most people gave a different answer to this task, so it is not paid.',
   no_agreement: 'People gave too many different answers to this task, so nobody is paid for it.',
+  [SCREENED_OUT]: 'This task closed while you were on it, so your answer is not used. You get a small fee for your time.',
 };
 const PENDING_TEXT = 'Waiting for other people to answer the same task. You are paid when most of them agree with you.';
 
@@ -198,6 +199,8 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
 export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, unknown>): AnswerRes {
   requireCanWork(w);
   const db = getDb();
+  const late = answerAfterClose(w, taskId, body);
+  if (late) return late;
   const task = loadOpenTask(taskId);
   const mine = myAnswer(task.id, w.id);
   if (!mine) return fail(409, 'not_started', 'Please open the task first.');
@@ -237,6 +240,42 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
     reason: check === 'pending' ? PENDING_TEXT : after.check_reason ? (REASON_TEXT[after.check_reason] ?? null) : null,
     invoiceRequest: payment ? invoiceRequestFor(payment.id) : null,
     queued: payment?.state === 'awaiting_channel',
+  };
+}
+
+/**
+ * Pay if screened out (PRD feature 14): the task ran out of time while the worker was on it, inside their claim.
+ * Their answer is kept but not used, and our server pays a small fee for the time, as Prolific does for people
+ * screened out after they start. null when this is not that case (the normal path then decides).
+ */
+function answerAfterClose(w: WorkerRow, taskId: string, body: Record<string, unknown>): AnswerRes | null {
+  const db = getDb();
+  const at = now();
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as TaskRow | undefined;
+  if (!task || task.kind === 'test') return null;
+  if (task.state === 'open' && (task.expires_at == null || task.expires_at > at)) return null;
+  const mine = myAnswer(task.id, w.id);
+  if (!mine || mine.check_state !== 'started' || at - mine.started_at >= START_CLAIM_MS) return null; // same edge as the claim in startTask
+  const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
+  if (!v.ok) return fail(400, 'bad_answer', v.reason);
+  const today = db
+    .prepare("SELECT COUNT(*) AS n FROM answers WHERE worker_id = ? AND check_reason = ? AND submitted_at > ?")
+    .get(w.id, SCREENED_OUT, at - 24 * 60 * 60_000) as { n: number };
+  if (today.n >= SCREEN_OUT_MAX_PER_DAY) return null;
+
+  const paymentId = db.transaction(() => {
+    db.prepare("UPDATE answers SET value = ?, check_state = 'failed', check_reason = ?, submitted_at = ?, duration_ms = ? WHERE id = ? AND check_state = 'started'")
+      .run(JSON.stringify(v.value), SCREENED_OUT, at, Math.max(0, at - mine.started_at), mine.id);
+    logEvent('answer.screened_out', { workerId: w.id, taskId: task.id }, { taskState: task.state });
+    return createPayment({ answerId: mine.id, workerId: w.id, taskId: task.id, taskKind: task.kind, price: SCREEN_OUT_FEE, payer: 'server' }).paymentId;
+  })();
+  const payment = db.prepare('SELECT state FROM payments WHERE id = ?').get(paymentId) as { state: string };
+  return {
+    answerId: mine.id,
+    check: 'screened_out',
+    reason: REASON_TEXT[SCREENED_OUT],
+    invoiceRequest: invoiceRequestFor(paymentId),
+    queued: payment.state === 'awaiting_channel',
   };
 }
 

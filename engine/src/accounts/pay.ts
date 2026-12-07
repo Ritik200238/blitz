@@ -12,6 +12,8 @@ export interface PassedAnswer {
   taskId: string;
   taskKind: string;
   price: number;
+  /** Set to pay from our server whatever the task kind (a screen-out fee on an AI's question). */
+  payer?: 'server';
 }
 
 export interface CreatedPayment {
@@ -31,7 +33,7 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
   // Read the pay line now, not from an older copy of the worker: it may have become ready a moment ago.
   const w = db.prepare('SELECT channel_state FROM workers WHERE id = ?').get(a.workerId) as { channel_state: string };
   const paymentId = newId('p');
-  const payer = payerFor(a.taskKind);
+  const payer = a.payer ?? payerFor(a.taskKind);
   const state = firstPaymentState(w.channel_state);
   db.prepare('INSERT INTO payments (id, answer_id, worker_id, task_id, payer, amount, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
     paymentId,

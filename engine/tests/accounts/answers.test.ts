@@ -1,7 +1,7 @@
 // Answering a task: what can be submitted, how it is checked, and the payment row that a pass creates.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app.ts';
-import type { AnswerRes, AnswerValue, WorkerView } from '../../src/contract.ts';
+import { SCREEN_OUT_FEE, type AnswerRes, type AnswerValue, type WorkerView } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { BLOCKED_MESSAGE } from '../../src/accounts/tasks.ts';
 import { addTask, answer, answerRaw, auth, listTaskIds, readyWorker, row, rows, start, type App, type TestWorker } from './helpers.ts';
@@ -131,9 +131,17 @@ describe('who may answer', () => {
     expect((await answerRaw(app, w, 't_nope', { value: true })).status).toBe(404);
     expect((await answerRaw(app, w, addTask({ kind: 'test', known: true }), { value: true })).status).toBe(404);
 
+    // Closed while they were on it: the answer is not used, a small fee is paid (pay if screened out).
     await start(app, w, t);
     getDb().prepare("UPDATE tasks SET state = 'cancelled' WHERE id = ?").run(t);
-    expect((await answerRaw(app, w, t, { value: true })).status).toBe(409);
+    const late = await answerRaw(app, w, t, { value: true });
+    expect(late.status).toBe(200);
+    expect(((await late.json()) as AnswerRes).check).toBe('screened_out');
+    expect(payments(t)[0]).toMatchObject({ amount: SCREEN_OUT_FEE, payer: 'server' });
+    // Closed and never started by this worker: nothing to pay for.
+    const other = addTask();
+    getDb().prepare("UPDATE tasks SET state = 'cancelled' WHERE id = ?").run(other);
+    expect((await answerRaw(app, w, other, { value: true })).status).toBe(409);
   });
 
   it('two workers on one single-worker task: the first answer wins, the second is told the task is closed and is not paid', async () => {

@@ -25,6 +25,9 @@ import { parseJson } from '../util.ts';
 import { earningsFor } from './earnings.ts';
 import { trustOf } from '../checks/hidden.ts';
 
+/** answers.check_reason of an answer that came in after its task closed (pay if screened out). */
+export const SCREENED_OUT = 'screened_out';
+
 /** One row of the `tasks` table. */
 export interface TaskRow {
   id: string;
@@ -105,13 +108,15 @@ interface PaymentJoinRow {
   options: string | null;
   ai_guess: string | null;
   value: string | null;
+  check_reason: string | null;
+  task_kind: string;
   is_demo: number;
 }
 
 const PAYMENT_JOIN = `
   SELECT p.id, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
-         a.value,
+         a.value, a.check_reason, t.kind AS task_kind,
          w.is_demo
   FROM payments p
   JOIN tasks t ON t.id = p.task_id
@@ -141,6 +146,7 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
     answerType,
     options: answerType === 'choice' ? parseJson<string[]>(r.options) : null,
     isDemoWorker: r.is_demo === 1,
+    basis: r.check_reason === SCREENED_OUT ? 'screened_out' : r.payer !== 'ai' && r.task_kind === 'ai' ? 'ai_went_quiet' : 'answer',
   };
 }
 

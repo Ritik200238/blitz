@@ -1,13 +1,14 @@
 'use client';
-// What happened to an answer, said right away. Four endings:
+// What happened to an answer, said right away. Five endings:
 //   passed + paid     -> the Paid moment, with the measured time
 //   passed + waiting  -> pay is queued until the pay line is ready
 //   pending           -> waiting for other workers to agree
 //   failed            -> why, kindly, and no pay
+//   screened_out      -> the task closed while they were on it: a small fee for their time, then as above
 // One button on every ending: the next task.
 
 import { useEffect, useRef } from 'react';
-import type { AnswerRes, PaymentView, TaskView } from '@/lib/contract';
+import { SCREEN_OUT_FEE, type AnswerRes, type PaymentView, type TaskView } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { PaidMoment } from './paid-moment';
 import { Button } from './ui/button';
@@ -67,9 +68,17 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
     );
   }
 
+  const screenedOut =
+    res.check === 'screened_out' ? (
+      <Notice tone="info" title="This task closed while you were on it" live="polite">
+        <p>{res.reason}</p>
+      </Notice>
+    ) : null;
+
   if (payment?.state === 'paid') {
     return (
       <div>
+        {screenedOut && <div className="mb-4">{screenedOut}</div>}
         <PaidMoment payment={payment} rate={rate} />
         {next}
       </div>
@@ -107,12 +116,16 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
     );
   }
 
+  // What is owed: the task's price, or the screen-out fee.
+  const owed = payment?.amount ?? (res.check === 'screened_out' ? SCREEN_OUT_FEE : task.price);
+
   if (res.queued || payment?.state === 'awaiting_channel') {
     return (
       <div className="anim-rise">
-        <Notice tone="good" title="Passed. Your pay is waiting for your pay line.">
+        {screenedOut && <div className="mb-4">{screenedOut}</div>}
+        <Notice tone="good" title={res.check === 'screened_out' ? 'Your fee is waiting for your pay line.' : 'Passed. Your pay is waiting for your pay line.'}>
           <p>
-            <Money shannons={task.price} rate={rate} className="font-semibold text-ink" /> is set aside for you. It
+            <Money shannons={owed} rate={rate} className="font-semibold text-ink" /> is set aside for you. It
             arrives the moment your pay line is ready; you do not need to do anything.
           </p>
           {worker && worker.queuedPayments > 1 && (
@@ -130,7 +143,8 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
 
   return (
     <div className="anim-rise">
-      <Paying amount={task.price} rate={rate} since={answeredAt} problem={payProblem} />
+      {screenedOut && <div className="mb-4">{screenedOut}</div>}
+      <Paying amount={owed} rate={rate} since={answeredAt} problem={payProblem} />
       {next}
     </div>
   );

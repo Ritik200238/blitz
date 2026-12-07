@@ -23,6 +23,15 @@ interface ReceiptViewProps {
   rate: number | null;
 }
 
+const PAID_BY = {
+  ai: 'An AI, through our server',
+  server: 'Our server (a Blitz task)',
+  // PRD feature 15: the person did the work, so silence from the AI does not cost them their pay.
+  ai_went_quiet: 'Our server, because the AI that asked did not pay in time',
+  // PRD feature 14
+  screened_out: 'Our server: a fee for the time, because the task closed while the person was on it',
+} as const;
+
 const UNFINISHED: Record<Exclude<PaymentView['state'], 'paid'>, { title: string; text: string }> = {
   awaiting_channel: {
     title: 'Not paid yet',
@@ -210,7 +219,9 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
 
           <dl className={`mt-4 grid gap-3 ${ai !== null ? 'sm:grid-cols-2' : ''}`}>
             <div className="rounded-control border border-ink bg-card p-3">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-ink-3">A person answered</dt>
+              <dt className="text-xs font-semibold uppercase tracking-wider text-ink-3">
+                {p.basis === 'screened_out' ? 'A person answered, after the task closed' : 'A person answered'}
+              </dt>
               <dd className="mt-1 break-words text-lg font-semibold">{human}</dd>
             </div>
             {ai !== null && (
@@ -220,7 +231,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
               </div>
             )}
           </dl>
-          {ai !== null && (
+          {ai !== null && p.basis === 'answer' && (
             <p className="mt-2 text-sm text-ink-2">
               {agree
                 ? 'The person agreed with the AI, so the AI can now be sure.'
@@ -230,7 +241,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
         </div>
 
         <dl className="slip-rule mt-6 space-y-2 pt-5 text-sm">
-          <Row term="Paid by">{p.payer === 'ai' ? 'An AI, through our server' : 'Our server (a Blitz task)'}</Row>
+          <Row term="Paid by">{PAID_BY[p.basis === 'answer' && p.payer === 'ai' ? 'ai' : p.basis === 'answer' ? 'server' : p.basis]}</Row>
           {p.fee !== null && p.fee > 0 && (
             <Row term="Fee, paid by the payer">
               <span className="font-mono tabular-nums">{coins(p.fee)}</span> practice coins

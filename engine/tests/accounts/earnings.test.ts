@@ -205,6 +205,7 @@ describe('GET /api/worker/payments', () => {
       answerType: 'number',
       options: null,
       isDemoWorker: false,
+      basis: 'answer',
     });
     expect(payments[0]).toMatchObject({ state: 'awaiting_invoice', fee: null, payMs: null, paidAt: null, paymentHash: null, aiGuess: null, payer: 'server' });
     expect(text).not.toContain('secret-preimage');

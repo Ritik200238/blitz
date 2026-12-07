@@ -1,0 +1,23 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# One Fiber node (fnn v0.10.1) per instance: blitz-fnn@hub, @watch, @ai, @demo.
+# Runs the documented start command inside the node's folder, in the foreground, so systemd sees it.
+[Unit]
+Description=Blitz Fiber node %i
+After=blitz-ckb-cache.service
+Requires=blitz-ckb-cache.service
+
+[Service]
+User=blitz
+WorkingDirectory=/opt/blitz/ops/nodes/%i
+# Holds FIBER_SECRET_KEY_PASSWORD=... and nothing else (mode 600). Keep it out of git.
+EnvironmentFile=/etc/blitz/fnn.env
+Environment=RUST_LOG=info
+ExecStart=/opt/blitz/ops/bin/fnn -c config.yml -d .
+# fnn writes its store on exit: give it time before a hard kill (stop-nodes.mjs also waits 15 s).
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

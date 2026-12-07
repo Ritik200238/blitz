@@ -1,0 +1,16 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# The demo worker: answers AI questions when no person is online, and every such receipt says "demo".
+[Unit]
+Description=Blitz demo worker
+After=blitz-engine.service blitz-fnn@demo.service
+Wants=blitz-engine.service blitz-fnn@demo.service
+
+[Service]
+User=blitz
+WorkingDirectory=/opt/blitz/ops
+ExecStart=/usr/bin/node demo-worker.mjs
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

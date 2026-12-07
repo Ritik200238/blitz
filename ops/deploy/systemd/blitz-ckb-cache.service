@@ -1,0 +1,17 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# The local CKB RPC pass-through every Fiber node uses (it serves the 2.3 MB genesis block from disk,
+# so funding does not hit fnn's fixed 10 s RPC timeout). Must be up before any node.
+[Unit]
+Description=Blitz CKB RPC cache (127.0.0.1:8409)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=blitz
+WorkingDirectory=/opt/blitz/ops
+ExecStart=/usr/bin/node ckb-rpc-cache.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

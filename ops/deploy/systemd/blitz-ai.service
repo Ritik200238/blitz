@@ -1,0 +1,16 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# The demo AI program behind the "Be the AI" page. Reads ai/.env. Listens on 127.0.0.1:8450 only.
+[Unit]
+Description=Blitz demo AI program (127.0.0.1:8450)
+After=blitz-engine.service blitz-fnn@ai.service
+Wants=blitz-engine.service
+
+[Service]
+User=blitz
+WorkingDirectory=/opt/blitz/ai
+ExecStart=/usr/bin/node --experimental-strip-types --disable-warning=ExperimentalWarning src/service/main.ts
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

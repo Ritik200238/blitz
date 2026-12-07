@@ -1,0 +1,8 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# Start or stop everything at once: systemctl start blitz.target
+[Unit]
+Description=Blitz (all parts)
+Wants=blitz-ckb-cache.service blitz-fnn@hub.service blitz-fnn@watch.service blitz-fnn@ai.service blitz-fnn@demo.service blitz-door.service blitz-engine.service blitz-ai.service blitz-demo-worker.service
+
+[Install]
+WantedBy=multi-user.target

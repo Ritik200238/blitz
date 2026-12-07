@@ -1,0 +1,18 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# The engine (our API). Reads engine/.env (written by ops/write-env.mjs). Listens on 127.0.0.1 only;
+# Nginx gives it a public https address for the screens on Vercel.
+[Unit]
+Description=Blitz engine (127.0.0.1:8460)
+After=blitz-fnn@hub.service blitz-fnn@ai.service
+Wants=blitz-fnn@hub.service blitz-fnn@ai.service
+
+[Service]
+User=blitz
+WorkingDirectory=/opt/blitz/engine
+Environment=NODE_ENV=production
+ExecStart=/opt/blitz/engine/node_modules/.bin/tsx src/index.ts
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+# NOT TESTED on a real server. See ops/deploy/README.md. Install folder /opt/blitz, user "blitz": change both if yours differ.
+# The safety watcher door: lets browser wallets reach the watch node's watchtower calls, nothing else.
+[Unit]
+Description=Blitz watch door (127.0.0.1:8439)
+After=blitz-fnn@watch.service
+Requires=blitz-fnn@watch.service
+
+[Service]
+User=blitz
+WorkingDirectory=/opt/blitz/ops
+ExecStart=/usr/bin/node watch-door.mjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

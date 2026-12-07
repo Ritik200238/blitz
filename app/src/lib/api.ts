@@ -1,0 +1,209 @@
+// Typed client for every worker call in the contract. The screens never call fetch themselves.
+//
+// Two jobs beyond typing:
+//  1. Keep the session token (localStorage), tied to the wallet it was issued for.
+//  2. Turn every failure into an ApiFailure with a plain message and a `kind`, so screens can tell
+//     "the server said no" (show its message) from "the server is unreachable" (keep retrying).
+
+import type {
+  AnswerReq,
+  AnswerRes,
+  ApiError,
+  ChallengeRes,
+  ConfigRes,
+  InvoiceReq,
+  InvoiceRes,
+  PaymentsRes,
+  ReceiptRes,
+  RegisterReq,
+  RegisterRes,
+  StartRes,
+  SyncReq,
+  SyncRes,
+  TasksRes,
+  TestGetRes,
+  TestPostReq,
+  TestPostRes,
+  WorkerView,
+} from './contract';
+
+export type FailureKind =
+  /** No answer at all, a timeout, or a broken reply: our server (or the network) is down. Retry. */
+  | 'unreachable'
+  /** 401: the session is gone. Sign in again with the wallet. */
+  | 'auth'
+  /** 503 "paused": our team paused the app. */
+  | 'paused'
+  /** 404. */
+  | 'not_found'
+  /** Any other 4xx: the server understood and said no. Its message is for the person. */
+  | 'refused'
+  /** 5xx with a proper error body. */
+  | 'server';
+
+export class ApiFailure extends Error {
+  constructor(
+    readonly kind: FailureKind,
+    message: string,
+    /** The server's machine-readable error code, when it sent one. */
+    readonly code: string | null = null,
+    readonly status: number | null = null,
+  ) {
+    super(message);
+    this.name = 'ApiFailure';
+  }
+}
+
+export const isFailure = (e: unknown, kind?: FailureKind): e is ApiFailure =>
+  e instanceof ApiFailure && (kind === undefined || e.kind === kind);
+
+/** Words for any thrown thing. Never shows a stack trace or a status code to a worker. */
+export function failureMessage(e: unknown): string {
+  if (e instanceof ApiFailure) return e.message;
+  return 'Something went wrong on this page. Please try again.';
+}
+
+const UNREACHABLE = 'We cannot reach our server right now. Your work is safe. Trying again.';
+
+// ---- session token ----
+const TOKEN_KEY = 'blitz.token';
+const TOKEN_OWNER_KEY = 'blitz.token.wallet';
+/** Set by the judge page (another builder). Sent once, at registration. */
+export const JUDGE_CODE_KEY = 'blitz.judgeCode';
+
+function store(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null; // storage blocked (private mode, strict settings): we fall back to memory
+  }
+}
+let memoryToken: { token: string; pubkey: string } | null = null;
+
+/** The token, but only if it belongs to this wallet. A token from another wallet is never sent. */
+export function loadToken(pubkey: string): string | null {
+  const s = store();
+  const token = s?.getItem(TOKEN_KEY) ?? memoryToken?.token ?? null;
+  const owner = s?.getItem(TOKEN_OWNER_KEY) ?? memoryToken?.pubkey ?? null;
+  return token && owner === pubkey ? token : null;
+}
+export function saveToken(token: string, pubkey: string): void {
+  memoryToken = { token, pubkey };
+  const s = store();
+  try {
+    s?.setItem(TOKEN_KEY, token);
+    s?.setItem(TOKEN_OWNER_KEY, pubkey);
+  } catch {
+    /* memory copy is enough for this page */
+  }
+}
+export function clearToken(): void {
+  memoryToken = null;
+  const s = store();
+  try {
+    s?.removeItem(TOKEN_KEY);
+    s?.removeItem(TOKEN_OWNER_KEY);
+  } catch {
+    /* nothing to clear */
+  }
+}
+function currentToken(): string | null {
+  return memoryToken?.token ?? store()?.getItem(TOKEN_KEY) ?? null;
+}
+/** True if this browser has started before. Read by the landing page to word its button. */
+export function hasSavedSession(): boolean {
+  return currentToken() !== null;
+}
+export function readJudgeCode(): string | undefined {
+  const code = store()?.getItem(JUDGE_CODE_KEY)?.trim();
+  return code ? code : undefined;
+}
+
+// ---- transport ----
+interface CallOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  auth?: boolean;
+  timeoutMs?: number;
+}
+
+async function call<T>(path: string, { method = 'GET', body, auth = true, timeoutMs = 12_000 }: CallOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (auth) {
+    const token = currentToken();
+    if (!token) throw new ApiFailure('auth', 'Please start again.', 'no_session', 401);
+    headers.authorization = `Bearer ${token}`;
+  }
+
+  // A hung request must not freeze the sync loop, so every call has a deadline.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: abort.signal,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiFailure('unreachable', UNREACHABLE);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    // Not JSON. When the engine is down, the page's own host answers with an HTML or text error.
+    throw new ApiFailure('unreachable', UNREACHABLE, null, res.status);
+  }
+  if (res.ok) return data as T;
+
+  const err = (data ?? {}) as Partial<ApiError>;
+  const code = typeof err.error === 'string' ? err.error : null;
+  const message = typeof err.message === 'string' && err.message.trim() ? err.message : null;
+  if (res.status === 401) throw new ApiFailure('auth', message ?? 'Please start again.', code, 401);
+  if (res.status === 503 && code === 'paused') {
+    throw new ApiFailure('paused', message ?? 'Tasks are paused for a moment.', code, 503);
+  }
+  if (res.status === 404) throw new ApiFailure('not_found', message ?? 'We could not find that.', code, 404);
+  if (res.status >= 500) {
+    // A 5xx without our error shape is a proxy or crash page: treat as unreachable and retry.
+    if (!code) throw new ApiFailure('unreachable', UNREACHABLE, null, res.status);
+    throw new ApiFailure('server', message ?? 'Our server had a problem. Please try again.', code, res.status);
+  }
+  throw new ApiFailure('refused', message ?? 'That did not work. Please try again.', code, res.status);
+}
+
+const post = <T>(path: string, body: unknown, opts: CallOptions = {}) => call<T>(path, { ...opts, method: 'POST', body });
+const id = (s: string) => encodeURIComponent(s);
+
+// ---- the calls (contract.ts is the source of truth for every shape) ----
+export const api = {
+  config: () => call<ConfigRes>('/config', { auth: false }),
+
+  challenge: (pubkey: string) => post<ChallengeRes>('/worker/challenge', { pubkey }, { auth: false }),
+  register: (req: RegisterReq) => post<RegisterRes>('/worker/register', req, { auth: false }),
+  /** The contract has no named shape for this one; accept the worker bare or wrapped. */
+  me: async (): Promise<WorkerView> => {
+    const res = await call<WorkerView | { worker: WorkerView }>('/worker/me');
+    return 'worker' in res ? res.worker : res;
+  },
+
+  getTest: () => call<TestGetRes>('/worker/test'),
+  postTest: (req: TestPostReq) => post<TestPostRes>('/worker/test', req),
+
+  tasks: () => call<TasksRes>('/worker/tasks'),
+  startTask: (taskId: string) => post<StartRes>(`/worker/tasks/${id(taskId)}/start`, {}),
+  answerTask: (taskId: string, req: AnswerReq) => post<AnswerRes>(`/worker/tasks/${id(taskId)}/answer`, req),
+
+  postInvoice: (req: InvoiceReq) => post<InvoiceRes>('/worker/invoices', req),
+  sync: (req: SyncReq) => post<SyncRes>('/worker/sync', req, { timeoutMs: 8_000 }),
+  payments: () => call<PaymentsRes>('/worker/payments'),
+
+  receipt: (paymentId: string) => call<ReceiptRes>(`/receipts/${id(paymentId)}`, { auth: false }),
+};

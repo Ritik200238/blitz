@@ -218,6 +218,8 @@ export interface SyncRes {
   paused: boolean;
 }
 export interface PaymentsRes { payments: PaymentView[] }
+/** GET /api/worker/onchain: what the worker's own address holds on the chain (not counting the pay line). */
+export interface OnChainRes { address: string; shannons: number; blockNumber: number }
 /**
  * Everything needed to check, without trusting us, that the payment is what unlocked the answer:
  * sha256(preimage) = paymentHash (Fiber hands the payer the preimage only when the money arrives), and the

@@ -14,6 +14,7 @@ import type {
   InvoiceReq,
   InvoiceRes,
   PaymentsRes,
+  OnChainRes,
   ReceiptRes,
   RegisterReq,
   RegisterRes,
@@ -203,6 +204,7 @@ export const api = {
   postInvoice: (req: InvoiceReq) => post<InvoiceRes>('/worker/invoices', req, { timeoutMs: 30_000 }),
   sync: (req: SyncReq) => post<SyncRes>('/worker/sync', req, { timeoutMs: 8_000 }),
   payments: () => call<PaymentsRes>('/worker/payments'),
+  onChain: () => call<OnChainRes>('/worker/onchain'),
 
   receipt: (paymentId: string) => call<ReceiptRes>(`/receipts/${id(paymentId)}`, { auth: false }),
 };

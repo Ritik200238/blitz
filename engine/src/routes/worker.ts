@@ -1,13 +1,16 @@
 // Worker routes, mounted at /api/worker. Thin on purpose: each handler finds out who is calling,
 // reads the body, and hands over to ../accounts. All rules live there and in ../checks.
 import { Hono } from 'hono';
-import type { ChallengeRes, PaymentsRes } from '../contract.ts';
+import type { ChallengeRes, OnChainRes, PaymentsRes } from '../contract.ts';
 import { readJsonObject } from '../accounts/http.ts';
 import { createChallenge, register } from '../accounts/login.ts';
 import { listTasks, startTask, submitAnswer } from '../accounts/tasks.ts';
 import { getTest, submitTest } from '../accounts/test-task.ts';
 import { paymentViewsForWorker, workerView } from '../accounts/views.ts';
-import { requireWorker } from '../session.ts';
+import { fail, requireWorker } from '../session.ts';
+import { onChainBalance } from '../fiber/chain-balance.ts';
+import { now } from '../db.ts';
+import { parseJson } from '../util.ts';
 
 export const workerRoutes = new Hono();
 
@@ -36,3 +39,13 @@ workerRoutes.post('/tasks/:id/answer', async (c) => {
 });
 
 workerRoutes.get('/payments', (c) => c.json<PaymentsRes>({ payments: paymentViewsForWorker(requireWorker(c).id) }));
+workerRoutes.get('/onchain', async (c) => {
+  const w = requireWorker(c);
+  const lock = parseJson<{ code_hash: string; hash_type: string; args: string }>(w.lock_script);
+  if (!lock) return fail(409, 'no_lock', 'This wallet has no address on file.');
+  try {
+    return c.json<OnChainRes>(await onChainBalance(w.address, lock, now()));
+  } catch {
+    return fail(503, 'chain_unreachable', 'We could not reach the CKB chain just now. Please try again in a minute.');
+  }
+});

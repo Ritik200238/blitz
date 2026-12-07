@@ -113,7 +113,7 @@ Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`, then restart Clau
   "mcpServers": {
     "blitz": {
       "command": "C:\\Program Files\\nodejs\\node.exe",
-      "args": ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "C:\\Users\\ritik\\FIBER\\ai\\src\\mcp\\main.ts"],
+      "args": ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "C:\\path\\to\\blitz\\ai\\src\\mcp\\main.ts"],
       "env": { "BLITZ_APP_URL": "http://localhost:3000" }
     }
   }

@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 // Screens only. The API lives in ../engine (it needs a machine that stays on, next to the Fiber nodes),
 // so every /api call is passed through to it. On Vercel set ENGINE_URL to the engine's public address.
 const engine = (process.env.ENGINE_URL || 'http://127.0.0.1:8460').replace(/\/$/, '');
@@ -22,6 +24,8 @@ const config = {
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${engine}/api/:path*` }];
   },
+  // This folder sits inside a bigger folder with its own package-lock.json; tell Next which root is ours.
+  turbopack: { root: path.dirname(fileURLToPath(import.meta.url)) },
   transpilePackages: ['@fiber-pay/sdk', '@nervosnetwork/fiber-js'],
 };
 export default config;

@@ -1,4 +1,76 @@
-// Filled in by the owner of this file. See docs/ARCHITECTURE.md for who owns what.
+// "Ask a human" in one call, L402 style (HTTP 402 = "here is the price, pay to get it").
+//
+//   POST   /api/ask            ask a question                      -> 202 { taskId, price, workers }
+//   GET    /api/ask/:id        where it stands                     -> 202 waiting | 402 offers | 200 settled | 410 expired | 422 no_agreement
+//   POST   /api/ask/:id/paid   proof of payment for the offers     -> 200 settled (or the same answer GET would give)
+//   DELETE /api/ask/:id        take back a question nobody started -> 200 { status: 'cancelled' }
+//
+// Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
+// The answer itself never passes through here: it travels locked inside each offer and only the
+// payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
 import { Hono } from 'hono';
+import type { Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import type { ApiError, AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
+import { askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
+import { fail, isPaused, requireAiClient } from '../session.ts';
 
 export const askRoutes = new Hono();
+
+// A question is a few hundred characters. Anything bigger is a mistake or an attack.
+askRoutes.use(
+  '*',
+  bodyLimit({
+    maxSize: 16 * 1024,
+    onError: (c) => c.json<ApiError>({ error: 'too_large', message: 'That request is too big.' }, 413),
+  }),
+);
+
+async function jsonBody(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    return fail(400, 'bad_json', 'The request body must be JSON.');
+  }
+}
+
+function sendStatus(c: Context, status: AskStatus) {
+  // L402: the 402 carries the invoice in a header as well, so generic 402-aware clients can find it.
+  // (No macaroon: the API key already says who is asking.)
+  if (status.http === 402 && status.invoice) c.header('WWW-Authenticate', `L402 invoice="${status.invoice}"`);
+  return c.json<AskStatusRes>(status.body, status.http);
+}
+
+askRoutes.post('/', async (c) => {
+  const client = requireAiClient(c);
+  if (isPaused()) fail(503, 'paused', 'New questions are paused for a moment. Try again soon.');
+  const input = parseAskReq(await jsonBody(c));
+  expireOverdueAsks();
+  return c.json<AskRes>(createAsk(client.id, input), 202);
+});
+
+askRoutes.get('/:id', (c) => {
+  const client = requireAiClient(c);
+  expireOverdueAsks();
+  const status = askStatus(c.req.param('id'), client.id);
+  if (!status) return fail(404, 'not_found', 'No such question.');
+  return sendStatus(c, status);
+});
+
+askRoutes.post('/:id/paid', async (c) => {
+  const client = requireAiClient(c);
+  const proofs = parsePaidReq(await jsonBody(c));
+  const status = recordProofs(c.req.param('id'), client.id, proofs);
+  if (!status) return fail(404, 'not_found', 'No such question.');
+  if (status.body.status === 'settled') return c.json<AskPaidRes>(status.body, 200);
+  // Some offers are still unpaid (or the task ended another way): say exactly where it stands.
+  return sendStatus(c, status);
+});
+
+askRoutes.delete('/:id', (c) => {
+  const client = requireAiClient(c);
+  const result = cancelAsk(c.req.param('id'), client.id);
+  if (result === null) return fail(404, 'not_found', 'No such question.');
+  if (result === 'too_late') return fail(409, 'too_late', 'Someone already started on this question, so it cannot be taken back.');
+  return c.json({ status: 'cancelled' as const }, 200);
+});

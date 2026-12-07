@@ -1,0 +1,89 @@
+// Small helpers shared by the judge, Inside view and admin pages. Self-contained on purpose:
+// these three pages do not use the worker's session or wallet code.
+import { ADMIN_PASSWORD_STORAGE_KEY, JUDGE_CODE_HEADER, JUDGE_CODE_STORAGE_KEY } from './judge-api';
+
+export class ApiFailure extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** Who is asking: a judge (code) or an admin (password). Sent as headers, never in the address. */
+export interface Access { judgeCode?: string | null; adminPassword?: string | null }
+
+export async function api<T>(path: string, access: Access = {}, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (access.judgeCode) headers[JUDGE_CODE_HEADER] = access.judgeCode;
+  if (access.adminPassword) headers.authorization = `Bearer ${access.adminPassword}`;
+  if (init.body !== undefined) headers['content-type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method: init.method ?? 'GET', headers, body: init.body === undefined ? undefined : JSON.stringify(init.body), cache: 'no-store' });
+  } catch {
+    throw new ApiFailure(0, 'offline', 'Could not reach our server. Check your connection and try again.');
+  }
+  const text = await res.text();
+  let json: unknown = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  if (!res.ok) {
+    const e = (json ?? {}) as { error?: string; message?: string };
+    throw new ApiFailure(res.status, e.error ?? 'error', e.message ?? 'Something went wrong on our side. Please try again.');
+  }
+  return json as T;
+}
+
+// Storage can be switched off in a browser; the pages still work for the visit.
+export const readJudgeCode = (): string | null => {
+  try { return window.localStorage.getItem(JUDGE_CODE_STORAGE_KEY); } catch { return null; }
+};
+export const saveJudgeCode = (code: string): void => {
+  try { window.localStorage.setItem(JUDGE_CODE_STORAGE_KEY, code); } catch { /* kept for this visit only */ }
+};
+export const readAdminPassword = (): string | null => {
+  try { return window.sessionStorage.getItem(ADMIN_PASSWORD_STORAGE_KEY); } catch { return null; }
+};
+export const saveAdminPassword = (password: string | null): void => {
+  try {
+    if (password) window.sessionStorage.setItem(ADMIN_PASSWORD_STORAGE_KEY, password);
+    else window.sessionStorage.removeItem(ADMIN_PASSWORD_STORAGE_KEY);
+  } catch { /* kept for this visit only */ }
+};
+
+const SHANNONS = 100_000_000;
+/** "3 CKB", "163 CKB", "0.045 CKB". Up to 3 decimals, no trailing zeros. */
+export function ckb(shannons: number | null | undefined): string {
+  if (shannons == null) return 'not known';
+  const n = shannons / SHANNONS;
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: n !== 0 && Math.abs(n) < 1 ? 4 : 2 })} CKB`;
+}
+/** "0.42 s" under a minute, else "1 min 5 s". */
+export function seconds(ms: number | null | undefined): string {
+  if (ms == null) return 'no data yet';
+  if (ms < 60_000) return `${(ms / 1000).toFixed(2)} s`;
+  return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
+}
+export function clock(at: number): string {
+  return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+export function dayAndClock(at: number): string {
+  return new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+export const ANSWER_TYPE_WORDS: Record<string, string> = { yes_no: 'yes / no', choice: 'pick one', number: 'a number' };
+
+// Shared looks, so the three pages match the rest of the app (colours come from globals.css).
+export const CARD = 'rounded-card border border-line bg-card p-5';
+export const BTN = 'inline-flex h-11 items-center justify-center rounded-control px-4 text-sm font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none';
+export const BTN_PRIMARY = `${BTN} bg-ink text-paper hover:bg-ink/85`;
+export const BTN_SECOND = `${BTN} border border-line-strong bg-card text-ink hover:bg-sunk`;
+export const BTN_DANGER = `${BTN} border border-bad text-bad hover:bg-bad-soft`;
+export const INPUT = 'h-11 w-full rounded-control border border-line-strong bg-card px-3 text-base text-ink placeholder:text-ink-3';
+export const LABEL = 'mb-1 block text-sm font-medium text-ink-2';
+export const PILL = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold';

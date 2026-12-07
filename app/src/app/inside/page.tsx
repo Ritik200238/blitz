@@ -288,8 +288,13 @@ export default function InsidePage() {
             <p className="mb-3 text-sm text-ink-2">Counted from our own records of every answer and every payment. Pay time is measured from the moment our server starts a payment to the moment it has arrived.</p>
             {summary ? (
               <div className="flex flex-col gap-4">
-                <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Last 24 hours</h3><WindowStats w={summary.last24h} /></div>
-                <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start</h3><WindowStats w={summary.allTime} /></div>
+                {/* Show one block while nothing is older than a day: two identical blocks read as a mistake. */}
+                {JSON.stringify(summary.last24h) === JSON.stringify(summary.allTime)
+                  ? <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start (all in the last 24 hours)</h3><WindowStats w={summary.allTime} /></div>
+                  : <>
+                    <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Last 24 hours</h3><WindowStats w={summary.last24h} /></div>
+                    <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start</h3><WindowStats w={summary.allTime} /></div>
+                  </>}
                 <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Stat label="Workers" value={String(summary.workers.total)} sub={`${summary.workers.demo} demo · ${summary.workers.judges} judges`} />
                   <Stat label="Working right now" value={String(summary.workers.onlineNow)} />

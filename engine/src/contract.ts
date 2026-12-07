@@ -1,0 +1,233 @@
+// THE CONTRACT between the screens (app/) and the server (engine/).
+// A byte-identical copy lives at app/src/lib/contract.ts; `node ops/check-contract.mjs` fails if they differ.
+// Types and constants only. No imports, so both sides can use it.
+//
+// Money: every amount is in shannons (1 CKB = 100_000_000 shannons), as a plain number in JSON.
+// Time: milliseconds since 1970 (Date.now()).
+
+export const SHANNONS_PER_CKB = 100_000_000;
+
+export type AnswerType = 'yes_no' | 'choice' | 'number';
+/** yes_no -> boolean. choice -> index into options (integer). number -> finite number. Nothing else is ever accepted. */
+export type AnswerValue = boolean | number;
+
+/** Price per worker, per task, by answer type (shannons). (our choice; shown with the labelled demo rate) */
+export const PRICE_BY_TYPE: Record<AnswerType, number> = {
+  yes_no: 3 * SHANNONS_PER_CKB,
+  choice: 4 * SHANNONS_PER_CKB,
+  number: 5 * SHANNONS_PER_CKB,
+};
+/** Rough time a task takes, only for display. Never enforced: there are no timers. */
+export const EST_SECONDS_BY_TYPE: Record<AnswerType, number> = { yes_no: 8, choice: 10, number: 15 };
+
+// ---- Check rules (PRD feature 12; Toloka / Prolific) ----
+export const TEST_QUESTIONS = 3; // the test task has 3 known-answer questions
+export const TEST_PASS_CORRECT = 3; // all 3 must be right (our choice)
+export const TEST_MAX_ATTEMPTS = 2; // second attempt gets different questions (our choice)
+export const HIDDEN_CHECK_MIN_SEEN = 7; // block rule looks at a worker only after 7 hidden checks
+export const HIDDEN_CHECK_MIN_PERCENT = 75; // ...and blocks under 75% correct
+export const HIDDEN_CHECK_EVERY = 5; // about 1 task in 5 is a hidden check (our choice)
+export const MAJORITY_WORKERS = 3; // tasks checked by agreement ask 3 workers
+export const MAJORITY_MAX_WORKERS = 5; // no majority after 3 -> ask up to 5, then stop
+
+// ---- Fair swap ----
+/** What the worker's wallet encrypts with AES-256-GCM. The key is the invoice's payment secret (32 bytes). */
+export interface LockedAnswerPayload {
+  taskId: string;
+  answerId: string;
+  type: AnswerType;
+  value: AnswerValue;
+}
+/** Routing hint for the last hop (our server -> worker's private pay line). Field names are Fiber's `hop_hints` item. */
+export interface LastHop {
+  pubkey: string; // our server's wallet id, 0x-prefixed
+  channel_outpoint: string;
+  fee_rate: string; // hex
+  tlc_expiry_delta: string; // hex
+}
+/** Everything a payer needs to pay one worker and unlock the answer. All hex strings are 0x-prefixed. */
+export interface Offer {
+  paymentId: string;
+  invoice: string;
+  paymentHash: string;
+  amount: number;
+  ciphertext: string;
+  iv: string;
+  lastHop: LastHop;
+}
+
+// ---- Worker ----
+export type TestState = 'none' | 'passed' | 'failed';
+/** denied = we will not send coins (same browser already got coins, or the daily cap is reached). */
+export type CoinsState = 'none' | 'sending' | 'sent' | 'confirmed' | 'failed' | 'denied';
+export type PayLineState = 'none' | 'opening' | 'ready' | 'closing' | 'closed' | 'failed';
+
+export interface WorkerView {
+  id: string;
+  pubkey: string; // wallet id: 66 hex chars, no 0x
+  address: string;
+  isJudge: boolean;
+  isDemo: boolean;
+  testState: TestState;
+  testAttemptsLeft: number;
+  coinsState: CoinsState;
+  coinsTx: string | null;
+  coinsDeniedReason: 'device' | 'daily_cap' | null;
+  payLineState: PayLineState;
+  payLineError: string | null;
+  blocked: boolean;
+  blockedReason: string | null;
+  trust: { seen: number; correct: number; percent: number | null };
+  earnings: EarningsView;
+  /** Payments waiting for the pay line to be ready. */
+  queuedPayments: number;
+  queuedAmount: number;
+}
+
+export interface EarningsView {
+  today: number;
+  total: number;
+  tasksPaid: number;
+  /** Sum of real time spent on paid tasks (ms). */
+  workMs: number;
+  /** total earned / time worked, in practice-money USD per hour at the demo rate. null until 1 task is paid. */
+  hourlyUsd: number | null;
+  demoUsdPerCkb: number;
+  /** The floor we compare against on screen (Prolific's minimum). */
+  minimumHourlyUsd: number;
+}
+
+export interface TaskView {
+  id: string;
+  question: string;
+  context: string | null;
+  answerType: AnswerType;
+  options: string[] | null;
+  price: number;
+  estSeconds: number;
+  /** How many workers must agree before pay (1 = paid right after the check). */
+  workersNeeded: number;
+}
+
+export type CheckResult = 'passed' | 'failed' | 'pending';
+export type PaymentState = 'awaiting_channel' | 'awaiting_invoice' | 'invoiced' | 'paying' | 'paid' | 'failed';
+
+/** The server asking the worker's wallet for an invoice for one passed answer. */
+export interface InvoiceRequest {
+  paymentId: string;
+  amount: number;
+  payload: LockedAnswerPayload;
+}
+
+export interface PaymentView {
+  id: string;
+  taskId: string;
+  question: string;
+  amount: number;
+  fee: number | null;
+  payer: 'server' | 'ai';
+  state: PaymentState;
+  paymentHash: string | null;
+  /** ms from "our server started the payment" to "settled". null until paid. */
+  payMs: number | null;
+  createdAt: number;
+  paidAt: number | null;
+  /** AI vs human view: what the AI guessed (if it sent a guess) and what the human answered. */
+  aiGuess: AnswerValue | null;
+  answer: AnswerValue;
+  answerType: AnswerType;
+  options: string[] | null;
+  isDemoWorker: boolean;
+}
+
+// ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----
+export interface ConfigRes {
+  network: 'testnet';
+  hubPubkey: string; // 66 hex, no 0x
+  hubWsAddr: string; // multiaddr the browser wallet dials
+  watchDoorUrl: string | null; // safety watcher address for the wallet config
+  startCoinsCkb: number;
+  payLineCkb: number;
+  demoUsdPerCkb: number;
+  paused: boolean;
+}
+export interface ChallengeReq { pubkey: string }
+export interface ChallengeRes { nonce: string }
+/** signature = secp256k1 compact (64 bytes hex) over sha256(utf8("blitz-login:" + nonce)), made with the wallet's own key. */
+export interface RegisterReq {
+  pubkey: string;
+  address: string;
+  lockScript: { code_hash: string; hash_type: string; args: string };
+  nonce: string;
+  signature: string;
+  judgeCode?: string;
+}
+export interface RegisterRes { token: string; worker: WorkerView }
+
+export interface TestGetRes { attempt: number; questions: TaskView[] }
+export interface TestPostReq { answers: { taskId: string; value: AnswerValue }[] }
+export interface TestPostRes { passed: boolean; correct: number; total: number; attemptsLeft: number; worker: WorkerView }
+
+export interface TasksRes { tasks: TaskView[] }
+export interface StartRes { startedAt: number }
+export interface AnswerReq { value: AnswerValue }
+export interface AnswerRes {
+  answerId: string;
+  check: CheckResult;
+  reason: string | null;
+  /** Present when the answer passed and the pay line is ready: make the invoice right away. */
+  invoiceRequest: InvoiceRequest | null;
+  /** True when the answer passed but pay is queued until the pay line is ready. */
+  queued: boolean;
+}
+export interface InvoiceReq {
+  paymentId: string;
+  invoice: string;
+  paymentHash: string;
+  ciphertext: string;
+  iv: string;
+  lastHop: LastHop;
+}
+export interface InvoiceRes { payment: PaymentView }
+
+/** Sent by the worker's page every ~2 s. Doubles as the "I am online" signal. */
+export interface SyncReq {
+  hubConnected: boolean;
+  payLine: { state: string; local: number; remote: number; outpoint: string | null } | null;
+  /** Invoices the wallet has seen settle since last sync (backstop for AI-paid tasks). */
+  settled: string[]; // payment hashes
+}
+export interface SyncRes {
+  worker: WorkerView;
+  invoiceRequests: InvoiceRequest[];
+  recentPayments: PaymentView[];
+  paused: boolean;
+}
+export interface PaymentsRes { payments: PaymentView[] }
+export interface ReceiptRes { payment: PaymentView; workerPubkey: string }
+
+// ---- "Ask a human" (AI side). Calls send `Authorization: Bearer <api key>`. ----
+export interface AskReq {
+  question: string;
+  context?: string;
+  answerType: AnswerType;
+  options?: string[];
+  /** The most the AI will pay per worker. Refused with 422 if below our price for this answer type. */
+  maxPrice: number;
+  /** 1 (default) or 3 (majority wins). */
+  workers?: 1 | 3;
+  /** The AI's own guess. Never shown to the worker. Shown next to the human's answer on the receipt. */
+  guess?: AnswerValue;
+}
+export interface AskRes { taskId: string; price: number; workers: number }
+/** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement */
+export type AskStatusRes =
+  | { status: 'waiting'; answers: number; needed: number }
+  | { status: 'payment_required'; offers: Offer[]; total: number }
+  | { status: 'settled'; paid: number; receipts: string[] }
+  | { status: 'expired' }
+  | { status: 'no_agreement' };
+export interface AskPaidReq { proofs: { paymentHash: string; preimage: string }[] }
+export interface AskPaidRes { status: 'settled'; paid: number; receipts: string[] }
+
+export interface ApiError { error: string; message: string }

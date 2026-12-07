@@ -57,6 +57,8 @@ export interface FiberChannel {
   tlc_fee_proportional_millionths: string;
   /** Only present when opening failed. */
   failure_detail?: string | null;
+  /** The closing transaction, once both sides signed it. */
+  shutdown_transaction_hash?: string | null;
 }
 
 /** One invoice attribute is a single-key object, e.g. {"expiry_time":"0xe10"} or {"hash_algorithm":"sha256"}. */
@@ -112,8 +114,8 @@ export interface Hub {
   /** Give `address` (a multiaddr) or `pubkey` (the node then looks the address up itself). */
   connectPeer(target: { address?: string; pubkey?: string; save?: boolean }): Promise<void>;
   openChannel(p: OpenChannelParams): Promise<{ temporary_channel_id: string }>;
-  /** Open (not closed) channels, optionally only those with one peer. */
-  listChannels(filter?: { pubkey?: string }): Promise<FiberChannel[]>;
+  /** Open channels, optionally only those with one peer. `includeClosed` adds the closed ones. */
+  listChannels(filter?: { pubkey?: string; includeClosed?: boolean }): Promise<FiberChannel[]>;
   /** Channels still being opened, plus those whose opening failed (they carry failure_detail). */
   listPendingChannels(filter?: { pubkey?: string }): Promise<FiberChannel[]>;
   parseInvoice(invoice: string): Promise<FiberInvoice>;
@@ -147,7 +149,9 @@ export function makeHub(call: RpcCall): Hub {
       ]),
 
     listChannels: async (filter = {}) => {
-      const params = filter.pubkey ? { pubkey: rpcPubkey(filter.pubkey) } : {};
+      const params: Record<string, unknown> = {};
+      if (filter.pubkey) params.pubkey = rpcPubkey(filter.pubkey);
+      if (filter.includeClosed) params.include_closed = true;
       return (await call<{ channels: FiberChannel[] }>('list_channels', [params])).channels ?? [];
     },
 
@@ -177,6 +181,7 @@ export function makeHub(call: RpcCall): Hub {
 
 /** A channel that is being closed or is closed can never carry a payment again. */
 export const isChannelEnding = (c: FiberChannel): boolean => /^(shutting_?down|closed)$/i.test(c.state.state_name);
+export const isChannelClosed = (c: FiberChannel): boolean => /^closed$/i.test(c.state.state_name);
 
 /** Channels that are usable or still on their way to being usable. */
 export const liveChannels = (channels: FiberChannel[]): FiberChannel[] => channels.filter((c) => !isChannelEnding(c));

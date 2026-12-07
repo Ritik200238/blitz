@@ -131,7 +131,8 @@ export class FakeFiber {
         return null;
       case 'list_channels': {
         const all = p.pubkey ? (this.channels.get(String(p.pubkey)) ?? []) : [...this.channels.values()].flat();
-        return { channels: p.only_pending ? all.filter((c) => !/ready/i.test(c.state.state_name)) : all.filter((c) => !c.failure_detail) };
+        if (p.only_pending) return { channels: all.filter((c) => !/ready/i.test(c.state.state_name)) };
+        return { channels: all.filter((c) => !c.failure_detail && (p.include_closed || !/^closed$/i.test(c.state.state_name))) };
       }
       case 'open_channel': {
         const err = this.openErrors.shift();
@@ -197,22 +198,34 @@ export class FakeFunder implements Funder {
   seenBeforeBroadcast: string[] = [];
   statusDown = false;
   adopted: string[] = [];
+  /** What the next rebroadcasts answer. 'accepted' puts the transaction back in the pool. */
+  rebroadcastResult: 'accepted' | 'cannot_commit' | 'unclear' = 'accepted';
+  rebroadcasts: string[] = [];
 
   available() {
     return this.hasKey;
   }
-  async sendCoins(outputs: CoinOutput[], beforeBroadcast: (txHash: string) => void): Promise<SentCoins> {
+  async sendCoins(outputs: CoinOutput[], beforeBroadcast: (txHash: string, signedTx: string) => void): Promise<SentCoins> {
     const txHash = '0x' + sha256Hex(`tx:${this.sends.length}:${this.seenBeforeBroadcast.length}:${JSON.stringify(outputs)}`);
     const err = this.nextError;
     this.nextError = null;
     if (err && !err.maybeSent) throw err; // failed while building: no hash yet
-    beforeBroadcast(txHash);
+    beforeBroadcast(txHash, `signed:${txHash}`);
     this.seenBeforeBroadcast.push(txHash);
     if (err) throw err; // broadcast gave no clear answer
     this.sends.push({ outputs, txHash });
     this.states.set(txHash, 'pending');
     this.known.add(txHash);
     return { txHash, feeShannons: 500, outputs: outputs.length };
+  }
+  async rebroadcast(signedTx: string) {
+    const txHash = signedTx.replace(/^signed:/, '');
+    this.rebroadcasts.push(txHash);
+    if (this.rebroadcastResult === 'accepted') {
+      this.states.set(txHash, 'pending');
+      this.known.add(txHash);
+    }
+    return this.rebroadcastResult;
   }
   async status(txHash: string): Promise<TxStatus> {
     if (this.statusDown) throw new Error('chain node not reachable');

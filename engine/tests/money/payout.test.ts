@@ -12,8 +12,10 @@ import { getDb, resetDbForTests } from '../../src/db.ts';
 import { setHubForTests } from '../../src/fiber/hub.ts';
 import { RpcError } from '../../src/fiber/rpc.ts';
 import { lockAnswer, proofMatches } from '../../src/fiber/swap.ts';
-import { expireInvoices, paymentsStep, resetPayoutForTests } from '../../src/flows/payout.ts';
-import { addPayment, addReadyWorker, CKB, events, FakeFiber, moneyApp, newPubkey, payment, post, walletOffer } from './helpers.ts';
+import { SWAP_BLOCK_REASON } from '../../src/flows/after-paid.ts';
+import { expireInvoices, paymentsStep, resetPayoutForTests, retryFailedPayment, reviveFailed } from '../../src/flows/payout.ts';
+import { publicRoutes } from '../../src/routes/public.ts';
+import { addPayment, addReadyWorker, CKB, events, FakeFiber, moneyApp, newPubkey, payment, post, walletOffer, worker } from './helpers.ts';
 
 let fiber: FakeFiber;
 const app = moneyApp();
@@ -304,6 +306,52 @@ describe('POST /api/worker/invoices, our own tasks', () => {
       [p4.paymentId, 'cannot_unlock'],
       [p5.paymentId, 'no_proof'],
     ]);
+    // Locking a different answer is the wallet's doing: no more tasks for it.
+    expect(worker(w.id)).toMatchObject({ blocked: 1, blocked_reason: SWAP_BLOCK_REASON });
+    expect(events('worker.blocked')).toHaveLength(1);
+  });
+
+  it("a missing or wrong secret from our own hub is flagged but does not block the worker", async () => {
+    const w = addReadyWorker(fiber);
+    const p1 = addPayment(w.id);
+    const o1 = walletOffer(fiber, w, p1);
+    fiber.scripts.set(o1.req.paymentHash, { end: 'Success', preimage: '0x' + '42'.repeat(32) });
+    await post(app, 'invoices', w.token, o1.req);
+    const p2 = addPayment(w.id);
+    const o2 = walletOffer(fiber, w, p2);
+    fiber.scripts.set(o2.req.paymentHash, { end: 'Success', preimage: null });
+    await post(app, 'invoices', w.token, o2.req);
+    expect(events('payment.flag')).toHaveLength(2);
+    expect(worker(w.id).blocked).toBe(0);
+  });
+
+  it('a payment that failed 3 times starts over once the wallet is connected again, and our team can retry it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00Z'));
+    const w = addReadyWorker(fiber);
+    const p = addPayment(w.id);
+    getDb().prepare("UPDATE payments SET state = 'failed', attempts = 3, error = 'no path found' WHERE id = ?").run(p.paymentId);
+    getDb().prepare("INSERT INTO events (at, type, worker_id, payment_id) VALUES (?, 'payment.failed', ?, ?)").run(Date.now(), w.id, p.paymentId);
+
+    expect(await reviveFailed()).toBe(0); // failed just now: not yet
+    vi.setSystemTime(Date.now() + 5 * 60_000 + 1);
+    fiber.peers.delete(w.pubkey);
+    expect(await reviveFailed()).toBe(0); // wallet not connected
+    fiber.peers.add(w.pubkey);
+    expect(await reviveFailed()).toBe(1);
+    expect(payment(p.paymentId)).toMatchObject({ state: 'awaiting_invoice', attempts: 0, error: null });
+    expect(events('payment.revived')).toHaveLength(1);
+
+    // and it is paid like any other
+    const ok = await post<InvoiceRes>(app, 'invoices', w.token, walletOffer(fiber, w, p).req);
+    expect(ok.body.payment.state).toBe('paid');
+
+    const q = addPayment(w.id);
+    getDb().prepare("UPDATE payments SET state = 'failed', attempts = 3 WHERE id = ?").run(q.paymentId);
+    expect(retryFailedPayment(q.paymentId)).toMatchObject({ state: 'awaiting_invoice', attempts: 0 });
+    expect(() => retryFailedPayment(q.paymentId)).toThrow(/Only a failed payment/);
+    const ai = addPayment(w.id, { payer: 'ai', state: 'failed' });
+    expect(() => retryFailedPayment(ai.paymentId)).toThrow(/AI that asked pays/);
   });
 });
 
@@ -317,6 +365,26 @@ describe('POST /api/worker/invoices, AI-paid tasks', () => {
     expect(payment(p.paymentId)).toMatchObject({ invoice: offer.req.invoice, ciphertext: offer.req.ciphertext, iv: offer.req.iv, preimage: null });
     expect(JSON.parse(payment(p.paymentId).last_hop!)).toEqual(offer.req.lastHop);
     expect(fiber.count('send_payment')).toBe(0);
+  });
+
+  it("the last hop's fee and expiry come from our server's own record of the pay line, not from the wallet", async () => {
+    const w = addReadyWorker(fiber);
+    fiber.channels.get(w.pubkey)![0].tlc_fee_proportional_millionths = '0x7d0';
+    fiber.channels.get(w.pubkey)![0].tlc_expiry_delta = '0x5265c00';
+    const p = addPayment(w.id, { payer: 'ai' });
+    const offer = walletOffer(fiber, w, p);
+    offer.req.lastHop = { ...offer.req.lastHop, fee_rate: '0x0', tlc_expiry_delta: '0x1' };
+    expect((await post(app, 'invoices', w.token, offer.req)).status).toBe(200);
+    expect(JSON.parse(payment(p.paymentId).last_hop!)).toEqual({ ...offer.req.lastHop, fee_rate: '0x7d0', tlc_expiry_delta: '0x5265c00' });
+  });
+
+  it('refuses when our server does not see that pay line as ready', async () => {
+    const w = addReadyWorker(fiber);
+    fiber.channels.get(w.pubkey)![0].state = { state_name: 'ShuttingDown' };
+    const p = addPayment(w.id, { payer: 'ai' });
+    const res = await post<Err>(app, 'invoices', w.token, walletOffer(fiber, w, p).req);
+    expect([res.status, res.body.error]).toEqual([409, 'pay_line_not_ready']);
+    expect(payment(p.paymentId).state).toBe('awaiting_invoice');
   });
 
   it('works while the wallet is not connected to the hub yet, but needs an invoice that allows routing hints', async () => {
@@ -364,7 +432,7 @@ describe('POST /api/worker/sync', () => {
     expect((await post(app, 'sync', null, { hubConnected: true, payLine: null, settled: [] })).status).toBe(401);
   });
 
-  it("the wallet's settled report marks its own AI-paid, invoiced payment paid, and nothing else", async () => {
+  it("the wallet's settled report is only a hint: nothing becomes paid, no receipt opens, the offer is kept", async () => {
     const w = addReadyWorker(fiber);
     const other = addReadyWorker(fiber);
     const mine = addPayment(w.id, { payer: 'ai' });
@@ -379,13 +447,31 @@ describe('POST /api/worker/sync', () => {
     fiber.scripts.set(so.req.paymentHash, { end: 'Success', sendError: new RpcError('timeout', 'send_payment', 'no answer') });
     await post(app, 'invoices', w.token, so.req);
 
-    const res = await sync(w.token, { settled: [offer.req.paymentHash.toUpperCase().replace('0X', '0x'), theirOffer.req.paymentHash, so.req.paymentHash] });
-    expect(payment(mine.paymentId).state).toBe('paid');
-    expect(payment(mine.paymentId).paid_at).not.toBeNull();
+    const settled = [offer.req.paymentHash.toUpperCase().replace('0X', '0x'), theirOffer.req.paymentHash, so.req.paymentHash];
+    const res = await sync(w.token, { settled });
+    await sync(w.token, { settled });
+    expect(payment(mine.paymentId)).toMatchObject({ state: 'invoiced', paid_at: null, preimage: null });
     expect(payment(theirs.paymentId).state).toBe('invoiced');
     expect(payment(serverPaid.paymentId).state).toBe('paying');
-    expect(res.body.recentPayments.find((p) => p.id === mine.paymentId)?.state).toBe('paid');
-    expect(JSON.parse(events('payment.paid')[0].data!)).toMatchObject({ payer: 'ai', seenBy: 'worker_wallet' });
+    expect(res.body.recentPayments.find((p) => p.id === mine.paymentId)?.state).toBe('invoiced');
+    expect(events('payment.paid')).toEqual([]);
+    expect(events('payment.wallet_settled').map((e) => e.payment_id)).toEqual([mine.paymentId]);
+    // The answer stays locked: no receipt for an AI payment the AI has not proved.
+    const receipt = await publicRoutes.request(`/receipts/${mine.paymentId}`);
+    expect(receipt.status).toBe(404);
+  });
+
+  it('an AI invoice the wallet saw settle is not recycled when it runs out, so the AI is never asked to pay twice', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00Z'));
+    const w = addReadyWorker(fiber);
+    const p = addPayment(w.id, { payer: 'ai' });
+    const offer = walletOffer(fiber, w, p, { expirySeconds: 60 });
+    await post(app, 'invoices', w.token, offer.req);
+    await sync(w.token, { settled: [offer.req.paymentHash] });
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    expect(await expireInvoices()).toBe(0);
+    expect(payment(p.paymentId)).toMatchObject({ state: 'invoiced', payment_hash: offer.req.paymentHash });
   });
 
   it('an unpaid invoice past its expiry goes back to awaiting_invoice, and not before', async () => {
@@ -406,6 +492,25 @@ describe('POST /api/worker/sync', () => {
     expect(events('payment.expired')).toHaveLength(1);
     // A new invoice is accepted.
     expect((await post(app, 'invoices', w.token, walletOffer(fiber, w, p).req)).status).toBe(200);
+  });
+
+  it("an AI invoice that runs out after the AI's question closed is handed to our server, which then pays it", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-07T10:00:00Z'));
+    const w = addReadyWorker(fiber);
+    const open = addPayment(w.id, { payer: 'ai' });
+    const done = addPayment(w.id, { payer: 'ai' });
+    await post(app, 'invoices', w.token, walletOffer(fiber, w, open, { expirySeconds: 60 }).req);
+    await post(app, 'invoices', w.token, walletOffer(fiber, w, done, { expirySeconds: 60 }).req);
+    getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ?").run(done.taskId);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    expect(await expireInvoices()).toBe(2);
+    expect(payment(open.paymentId)).toMatchObject({ state: 'awaiting_invoice', payer: 'ai' }); // the AI may still pay a new one
+    expect(payment(done.paymentId)).toMatchObject({ state: 'awaiting_invoice', payer: 'server', pay_started_at: null });
+    expect(events('payment.covered').map((e) => e.payment_id)).toEqual([done.paymentId]);
+    // The wallet's next invoice is paid by our server.
+    expect((await post(app, 'invoices', w.token, walletOffer(fiber, w, done).req)).status).toBe(200);
+    await vi.waitFor(() => expect(payment(done.paymentId).state).toBe('paid'));
   });
 
   it('expiry is read from the invoice itself after a restart, and an invoice with no expiry never runs out', async () => {

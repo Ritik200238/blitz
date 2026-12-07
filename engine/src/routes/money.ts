@@ -3,11 +3,12 @@
 //   POST /sync      every ~2 s: "I am online", plus everything the page needs to show and do next.
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
+import { noteSync } from '../accounts/presence.ts';
 import { invoiceRequestFor, paymentView, workerView } from '../accounts/views.ts';
 import type { InvoiceReq, InvoiceRequest, InvoiceRes, PaymentView, SyncReq, SyncRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
-import { acceptInvoice, expireInvoices, markSettledByWallet, payFromHub, Refusal } from '../flows/payout.ts';
+import { acceptInvoice, expireInvoices, noteSettledByWallet, payFromHub, Refusal } from '../flows/payout.ts';
 import { fail, isPaused, requireWorker, type WorkerRow } from '../session.ts';
 
 export const moneyRoutes = new Hono();
@@ -78,11 +79,12 @@ moneyRoutes.post('/sync', async (c) => {
   const req: SyncReq = await body(c, syncBody);
   const db = getDb();
 
+  noteSync(w.id);
   const connected = req.hubConnected ? 1 : 0;
   db.prepare('UPDATE workers SET hub_connected = ?, last_seen_at = ? WHERE id = ?').run(connected, now(), w.id);
   if (connected !== w.hub_connected) logEvent(connected ? 'worker.online' : 'worker.offline', { workerId: w.id });
 
-  if (req.settled.length > 0) markSettledByWallet(w, req.settled);
+  if (req.settled.length > 0) noteSettledByWallet(w, req.settled);
   try {
     await expireInvoices(w.id);
   } catch (e) {

@@ -4,7 +4,7 @@
 //   { currency: "Fibt", amount: "0x4c4b40", data: { timestamp: "0x1a24f41604a" (ms), payment_hash: "0x..",
 //     attrs: [ {description}, {expiry_time: "0xe10"} (seconds), {feature: ["TRAMPOLINE_ROUTING_OPTIONAL"]},
 //              {final_htlc_minimum_expiry_delta}, {hash_algorithm: "sha256"}, {payee_public_key: "02.."} ] } }
-import { normPubkey } from '../util.ts';
+import { normHash, normPubkey } from '../util.ts';
 import type { FiberInvoice } from './hub.ts';
 
 export interface InvoiceFacts {
@@ -29,8 +29,6 @@ const attr = (inv: FiberInvoice, name: string): unknown => {
   }
   return undefined;
 };
-
-export const normHash = (h: string) => `0x${h.replace(/^0x/i, '').toLowerCase()}`;
 
 export function invoiceFacts(inv: FiberInvoice): InvoiceFacts {
   const createdAt = Number(BigInt(inv.data.timestamp));

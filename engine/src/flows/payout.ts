@@ -2,7 +2,8 @@
 //
 //   awaiting_invoice --(worker's wallet posts an invoice)--> invoiced
 //   invoiced, payer 'server': the hub pays at once -> paying -> paid | back to awaiting_invoice (max 3 tries) | failed
-//   invoiced, payer 'ai':     stored for the "ask" part, which hands the offer to the AI and marks it paid
+//   failed, payer 'server':   tried again (from awaiting_invoice, tries counted from 0) once the wallet is connected again
+//   invoiced, payer 'ai':     stored for the "ask" part, which hands the offer to the AI and marks it paid on the AI's proof
 //
 // Rules that keep money safe:
 //   - A payment row is claimed with a compare-and-set UPDATE before every step, so two requests can never both pay it.
@@ -11,15 +12,15 @@
 //   - If we do not know whether the hub got the order (timeout), the row stays 'paying'. It only goes back to
 //     "ask for a new invoice" when the hub itself says the payment failed or that it never heard of it.
 //   - The payment secret is stored only after the payment settled, and never goes into an event.
-import type { InvoiceReq, LastHop, LockedAnswerPayload, AnswerType, AnswerValue } from '../contract.ts';
+import type { InvoiceReq, LastHop } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
-import { getHub, hubPubkey, peerConnected, type FiberPayment } from '../fiber/hub.ts';
-import { checkInvoice, invoiceFacts, normHash } from '../fiber/invoice.ts';
+import { getHub, hubPubkey, peerConnected, readyChannel, type FiberChannel, type FiberPayment } from '../fiber/hub.ts';
+import { checkInvoice, invoiceFacts } from '../fiber/invoice.ts';
 import { RpcError } from '../fiber/rpc.ts';
-import { checkSwap } from '../fiber/swap.ts';
 import type { WorkerRow } from '../session.ts';
-import { fromHex, normPubkey, parseJson } from '../util.ts';
+import { errorText as short, fromHex, normHash, normPubkey, sleep } from '../util.ts';
+import { afterPaid } from './after-paid.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Settings
@@ -37,6 +38,10 @@ const MIN_INVOICE_LIFE_MS = 30_000;
 const EXPIRY_GRACE_MS = 10_000;
 /** The ticker leaves a 'paying' row alone while the request that started it may still be watching it. */
 const RESUME_AFTER_MS = 5_000;
+/** A payment that failed for good is tried again this long after its last failure, if the wallet is connected. */
+const REVIVE_AFTER_MS = 5 * 60_000;
+/** ...at most this many times by itself. After that only our team can start it again (admin retry). */
+const MAX_REVIVES = 5;
 
 export interface PaymentRow {
   id: string;
@@ -74,8 +79,6 @@ export class Refusal extends Error {
   }
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const short = (e: unknown) => ((e as Error)?.message ?? String(e)).slice(0, 300);
 const getPayment = (id: string) => getDb().prepare('SELECT * FROM payments WHERE id = ?').get(id) as PaymentRow | undefined;
 const ids = (p: PaymentRow) => ({ workerId: p.worker_id, taskId: p.task_id, paymentId: p.id });
 
@@ -122,8 +125,7 @@ export async function acceptInvoice(w: WorkerRow, req: InvoiceReq): Promise<{ pa
   if (w.channel_state !== 'ready' || !w.channel_outpoint) throw new Refusal(409, 'pay_line_not_ready', 'Your pay line is not ready yet.');
 
   // The last hop is what an AI uses to find this worker's private pay line. It must be OUR server and THIS pay line.
-  const hop: LastHop = req.lastHop;
-  if (normPubkey(hop.pubkey) !== (await hubPubkey()) || !sameOutpoint(hop.channel_outpoint, w.channel_outpoint)) {
+  if (normPubkey(req.lastHop.pubkey) !== (await hubPubkey()) || !sameOutpoint(req.lastHop.channel_outpoint, w.channel_outpoint)) {
     throw new Refusal(422, 'bad_last_hop', 'This payment request does not go through your pay line with us.');
   }
 
@@ -135,9 +137,14 @@ export async function acceptInvoice(w: WorkerRow, req: InvoiceReq): Promise<{ pa
   const payer = p.payer === 'ai' ? 'ai' : 'server';
   let parsed;
   let peers;
+  let channels: FiberChannel[];
   try {
-    // Asked together: both are needed before money can move, and the worker is waiting.
-    [parsed, peers] = await Promise.all([hub.parseInvoice(req.invoice), payer === 'server' ? hub.listPeers() : Promise.resolve(null)]);
+    // Asked together: all are needed before money can move, and the worker is waiting.
+    [parsed, peers, channels] = await Promise.all([
+      hub.parseInvoice(req.invoice),
+      payer === 'server' ? hub.listPeers() : Promise.resolve(null),
+      hub.listChannels({ pubkey: w.pubkey }),
+    ]);
   } catch (e) {
     if (e instanceof RpcError && e.answered && e.method === 'parse_invoice') throw new Refusal(422, 'bad_invoice', 'We could not read this payment request.');
     console.error(`[payout] the hub did not answer: ${short(e)}`);
@@ -162,6 +169,17 @@ export async function acceptInvoice(w: WorkerRow, req: InvoiceReq): Promise<{ pa
   // Not stored and not counted as a try: the page simply posts again once its wallet is connected.
   if (peers && !peerConnected(peers, w.pubkey)) throw new Refusal(503, 'wallet_not_connected', 'Your wallet is not connected to our server yet.');
 
+  // The fee and expiry of the last hop are what OUR server charges to forward over this pay line, so they come
+  // from our server's own record of it. The wallet's numbers are ignored: they could make the AI's payment fail.
+  const line = readyChannel(channels.filter((c) => c.channel_outpoint !== null && sameOutpoint(c.channel_outpoint, w.channel_outpoint!)));
+  if (!line) throw new Refusal(409, 'pay_line_not_ready', 'Your pay line is not ready yet.');
+  const hop: LastHop = {
+    pubkey: req.lastHop.pubkey,
+    channel_outpoint: req.lastHop.channel_outpoint,
+    fee_rate: line.tlc_fee_proportional_millionths,
+    tlc_expiry_delta: line.tlc_expiry_delta,
+  };
+
   const at = now();
   const stored = getDb()
     .prepare(
@@ -181,31 +199,19 @@ export async function acceptInvoice(w: WorkerRow, req: InvoiceReq): Promise<{ pa
 // 2. The hub pays
 // ---------------------------------------------------------------------------------------------
 
-/** The answer this payment is for, as the wallet was asked to lock it. */
-function lockedAnswerOf(p: PaymentRow): LockedAnswerPayload | null {
-  const r = getDb()
-    .prepare('SELECT t.answer_type AS type, a.value AS value FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?')
-    .get(p.answer_id) as { type: string; value: string | null } | undefined;
-  const value = r ? parseJson<AnswerValue>(r.value) : null;
-  if (!r || value == null) return null;
-  return { taskId: p.task_id, answerId: p.answer_id, type: r.type as AnswerType, value };
-}
-
 function settlePaid(id: string, pay: FiberPayment, payMs: number): void {
   const db = getDb();
   const fee = fromHex(pay.fee ?? '0x0');
   const preimage = pay.payment_preimage ? normHash(pay.payment_preimage) : null;
-  const done = db
-    .prepare("UPDATE payments SET state = 'paid', fee = ?, pay_ms = ?, preimage = ?, paid_at = ?, error = NULL WHERE id = ? AND state = 'paying'")
-    .run(fee, payMs, preimage, now(), id);
-  if (done.changes !== 1) return;
-  const p = getPayment(id)!;
-  logEvent('payment.paid', ids(p), { amount: p.amount, fee, payMs, payer: 'server', paymentHash: p.payment_hash });
-
-  // The money has moved and stays moved. What we check now is whether it bought what it should have.
-  const want = lockedAnswerOf(p);
-  const problem = want ? checkSwap({ preimage, paymentHash: p.payment_hash!, iv: p.iv!, ciphertext: p.ciphertext! }, want) : 'wrong_answer';
-  if (problem) logEvent('payment.flag', ids(p), { problem, paymentHash: p.payment_hash });
+  db.transaction(() => {
+    const done = db
+      .prepare("UPDATE payments SET state = 'paid', fee = ?, pay_ms = ?, preimage = ?, paid_at = ?, error = NULL WHERE id = ? AND state = 'paying'")
+      .run(fee, payMs, preimage, now(), id);
+    if (done.changes !== 1) return;
+    const p = getPayment(id)!;
+    logEvent('payment.paid', ids(p), { amount: p.amount, fee, payMs, payer: 'server', paymentHash: p.payment_hash });
+    afterPaid(p, preimage);
+  })();
 }
 
 function settleFailed(id: string, error: string): void {
@@ -376,6 +382,8 @@ export async function expireInvoices(workerId?: string): Promise<number> {
   let recycled = 0;
   for (const p of rows) {
     if (inHand.has(p.id) || !p.invoice || !p.payment_hash) continue;
+    // A new invoice would ask the AI to pay twice for an answer it may already have paid for.
+    if (p.payer === 'ai' && walletSawSettle(p.id)) continue;
     let expiresAt: number | null;
     try {
       expiresAt = await expiryOf(p);
@@ -383,46 +391,104 @@ export async function expireInvoices(workerId?: string): Promise<number> {
       continue; // hub not reachable: look again next time
     }
     if (expiresAt === null || now() < expiresAt + EXPIRY_GRACE_MS) continue;
+    // An AI that is done with the task will never pay a new invoice: from here on our server pays this person.
+    const aiDone = p.payer === 'ai' && aiTaskClosed(p.task_id);
     const back = db
       .prepare(
         `UPDATE payments SET state = 'awaiting_invoice', invoice = NULL, payment_hash = NULL, ciphertext = NULL, iv = NULL, last_hop = NULL,
-           invoiced_at = NULL, error = 'the payment request ran out' WHERE id = ? AND state = 'invoiced' AND payment_hash = ?`,
+           invoiced_at = NULL, pay_started_at = NULL, payer = ?, error = 'the payment request ran out' WHERE id = ? AND state = 'invoiced' AND payment_hash = ?`,
       )
-      .run(p.id, p.payment_hash);
+      .run(aiDone ? 'server' : p.payer, p.id, p.payment_hash);
     if (back.changes === 1) {
       expiryCache.delete(p.id);
       recycled++;
       logEvent('payment.expired', ids(p), { payer: p.payer, paymentHash: p.payment_hash });
+      if (aiDone) logEvent('payment.covered', ids(p), { why: 'the AI did not pay in time' });
     }
   }
   return recycled;
 }
 
+/** The AI's question is finished one way or another, so it will not pay anything more for it. */
+const aiTaskClosed = (taskId: string) => {
+  const t = getDb().prepare('SELECT state FROM tasks WHERE id = ?').get(taskId) as { state: string } | undefined;
+  return t !== undefined && t.state !== 'open' && t.state !== 'answered';
+};
+
+const WALLET_SAW_IT = 'payment.wallet_settled';
+
+/** Did the worker's wallet say this invoice was paid? Only a hint: see noteSettledByWallet. */
+const walletSawSettle = (paymentId: string) =>
+  getDb().prepare('SELECT 1 FROM events WHERE type = ? AND payment_id = ? LIMIT 1').get(WALLET_SAW_IT, paymentId) !== undefined;
+
 /**
- * Backstop for AI-paid tasks: the worker's wallet saw these invoices settle. Normally the AI's proof marks
- * the payment paid first; this catches the case where the AI paid and then never told us.
- * Only the caller's own AI-paid payments that are still 'invoiced' can be touched.
+ * The worker's wallet says these invoices settled. For AI-paid tasks this is only a hint: the worker
+ * gains from saying so, so it never marks a payment paid (that needs the AI's proof, flows/ask.ts) and
+ * never opens a receipt. It is written down once, and it stops the expiry sweep from recycling the
+ * invoice, so the offer stays the same until the AI's proof arrives.
+ * Only the caller's own AI-paid payments that are still 'invoiced' are looked at.
  */
-export function markSettledByWallet(w: WorkerRow, hashes: string[]): number {
+export function noteSettledByWallet(w: WorkerRow, hashes: string[]): number {
   const db = getDb();
-  let marked = 0;
+  let noted = 0;
   for (const raw of hashes) {
     const hash = normHash(raw);
     const p = db.prepare("SELECT * FROM payments WHERE payment_hash = ? AND worker_id = ? AND payer = 'ai' AND state = 'invoiced'").get(hash, w.id) as PaymentRow | undefined;
-    if (!p) continue;
-    const done = db.prepare("UPDATE payments SET state = 'paid', paid_at = ?, error = NULL WHERE id = ? AND state = 'invoiced'").run(now(), p.id);
-    if (done.changes !== 1) continue;
-    expiryCache.delete(p.id);
-    marked++;
-    logEvent('payment.paid', ids(p), { amount: p.amount, payer: 'ai', paymentHash: hash, seenBy: 'worker_wallet' });
+    if (!p || walletSawSettle(p.id)) continue;
+    noted++;
+    logEvent(WALLET_SAW_IT, ids(p), { paymentHash: hash });
   }
-  return marked;
+  return noted;
+}
+
+/** Back to "ask the wallet for a new invoice", with the tries counted from 0 again. */
+function revive(p: PaymentRow, why: string): boolean {
+  const back = getDb()
+    .prepare(
+      `UPDATE payments SET state = 'awaiting_invoice', attempts = 0, invoice = NULL, payment_hash = NULL, ciphertext = NULL, iv = NULL,
+         last_hop = NULL, invoiced_at = NULL, pay_started_at = NULL, error = NULL WHERE id = ? AND state = 'failed' AND payer = 'server'`,
+    )
+    .run(p.id);
+  if (back.changes !== 1) return false;
+  expiryCache.delete(p.id);
+  logEvent('payment.revived', ids(p), { why, attemptsBefore: p.attempts });
+  return true;
+}
+
+/**
+ * Our server's payments that failed for good: the money is still owed. Once the worker's wallet is
+ * connected again (and a while after the last failure, so a broken wallet is not hammered) they start over.
+ */
+export async function reviveFailed(): Promise<number> {
+  const rows = getDb()
+    .prepare(
+      `SELECT p.*, w.pubkey AS pubkey FROM payments p JOIN workers w ON w.id = p.worker_id
+       WHERE p.state = 'failed' AND p.payer = 'server' AND w.channel_state = 'ready'
+         AND NOT EXISTS (SELECT 1 FROM events e WHERE e.payment_id = p.id AND e.type IN ('payment.failed', 'payment.revived') AND e.at > ?)
+         AND (SELECT COUNT(*) FROM events e WHERE e.payment_id = p.id AND e.type = 'payment.revived') < ?
+       ORDER BY p.created_at`,
+    )
+    .all(now() - REVIVE_AFTER_MS, MAX_REVIVES) as (PaymentRow & { pubkey: string })[];
+  if (rows.length === 0) return 0;
+  const peers = await getHub().listPeers();
+  let revived = 0;
+  for (const p of rows) if (peerConnected(peers, p.pubkey) && revive(p, 'the wallet is connected again')) revived++;
+  return revived;
+}
+
+/** Admin: try a payment that failed for good again now. Only our server's own payments. */
+export function retryFailedPayment(paymentId: string): PaymentRow {
+  const p = getPayment(paymentId);
+  if (!p) throw new Refusal(404, 'no_such_payment', 'We cannot find that payment.');
+  if (p.payer !== 'server') throw new Refusal(409, 'not_ours', 'The AI that asked pays this one, not our server.');
+  if (p.state !== 'failed' || !revive(p, 'our team asked to try again')) throw new Refusal(409, 'wrong_state', 'Only a failed payment can be tried again.');
+  return getPayment(paymentId)!;
 }
 
 /** One pass of the payments lane. Each part stands alone: one failing does not stop the others. */
 export async function paymentsStep(): Promise<void> {
   const problems: unknown[] = [];
-  for (const part of [resumePaying, payStragglers, expireInvoices]) {
+  for (const part of [resumePaying, payStragglers, expireInvoices, reviveFailed]) {
     try {
       await part();
     } catch (e) {

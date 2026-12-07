@@ -9,6 +9,7 @@ This folder sets up and runs, on one machine:
 | **safety watcher door** | 8439 | Lets browsers reach the watch node for watchtower calls only |
 | **CKB RPC cache** | 8409 | The nodes reach the CKB chain through it. Serves the 2.3 MB genesis block from disk, because fnn gives each CKB call only 10 s and the public endpoints take 11-30 s to send it; everything else goes straight to the public endpoints |
 | **ai** node | RPC 8447, P2P 8448 | The demo AI's own wallet |
+| **demo** node | RPC 8487, P2P 8488 | The demo worker's wallet. Answers AI questions nobody else took, labelled "demo" everywhere |
 | **funding wallet** | none | A plain CKB key. Sends each new worker their 163 CKB |
 
 Practice money only (CKB testnet). Fiber node program: `fnn` v0.10.1.
@@ -37,6 +38,7 @@ node check-secrets.mjs     # no key or password in any file git would keep
 node start-nodes.mjs    # start what is not running, reconnect AI -> hub, check
 node status.mjs
 node stop-nodes.mjs     # stops only what start-nodes.mjs started
+node demo-worker.mjs    # optional, after the engine is up: answers AI questions when no person is online
 ```
 
 `start-nodes.mjs hub` / `stop-nodes.mjs ai` work on one node. Run `start-nodes.mjs` after
@@ -47,13 +49,15 @@ both peer lists instead of trusting the call (a wrong address gives no error).
 
 | Script | What it does |
 |---|---|
-| `setup-nodes.mjs` | Gets `fnn` v0.10.1 into `ops/bin` (copies the spike's copy, else downloads the official release file and checks its SHA-256). Makes a random node password in `ops/.env`. Makes `ops/nodes/{hub,watch,ai}/` with `config.yml` and a fresh random CKB key. Never replaces or prints an existing key, config or password |
+| `setup-nodes.mjs` | Gets `fnn` v0.10.1 into `ops/bin` (copies the spike's copy, else downloads the official release file and checks its SHA-256). Makes a random node password in `ops/.env`. Makes `ops/nodes/{hub,watch,ai,demo}/` with `config.yml` and a fresh random CKB key; the demo node also gets its node key `fiber/sk` written by us, so the demo worker can sign in with it. Never replaces or prints an existing key, config or password |
 | `start-nodes.mjs` | Starts the nodes and the door in the background (log + PID file each), waits for `node_info`, writes the two files below, reconnects AI -> hub, checks the pay line |
 | `stop-nodes.mjs` | Stops the door and the nodes. Checks each PID file against the live process (same program, same start time) first |
 | `status.mjs` | Read-only overview. `--json` for machines |
 | `fund.mjs` | One faucet claim per address, ever (marker files in `nodes/faucet/`). Waits for the coins on-chain. If the faucet refuses, says so and fills the empty wallets from the funding wallet. `--retry-refused` asks the faucet again |
 | `open-ai-channel.mjs` | Opens the AI -> hub pay line (`--amount=500`), waits for ready on both sides. Never opens a second one |
 | `watch-door.mjs` | The door itself (started by `start-nodes.mjs`) |
+| `ckb-rpc-cache.mjs` | The CKB RPC cache (started by `start-nodes.mjs`) |
+| `demo-worker.mjs` | The demo worker. Signs in with the demo node's key, is marked demo by the admin route, gets coins and a pay line like anyone, then answers only AI questions that no person took within 20 s (`DEMO_DELAY_S`), at random. Never sees our own tasks, tests or hidden checks |
 | `write-env.mjs` | Writes `engine/.env` and `ops/nodes/state.json` |
 | `pay-test.mjs` | AI pays the hub (`--count=20 --amount=0.05`), with times |
 | `door-test.mjs` | Door checks over WebSocket and HTTP |
@@ -123,6 +127,9 @@ To try the setup without touching the real nodes: `BLITZ_OPS_HOME=/some/empty/fo
 | On-chain transfer from the funding wallet | confirmed after 10 s |
 | Restart all nodes | answering after 6 s; AI reconnected by itself; payment worked |
 | Restart the hub only | the AI needed our reconnect call; then payment worked |
+| New pay line after the CKB RPC cache | AI <-> hub 200 CKB ready after 83 s, 0 funding failures (before: 200 s or never) |
+| Demo worker, from first start | signed in, coins confirmed and pay line ready about 2 min later |
+| AI asks, nobody online, demo worker answers | answer after 21 s (20 s wait), AI paid 0.3 CKB in 103 ms, answer unlocked |
 
 ## Good to know
 

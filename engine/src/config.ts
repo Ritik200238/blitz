@@ -28,7 +28,7 @@ const schema = z.object({
   START_COINS_CKB: z.coerce.number().default(163), // tested: 163 works, 101 fails (FIBER-GUIDE block 4)
   WORKER_CHANNEL_CKB: z.coerce.number().default(250), // tested range 200-300 (FIBER-GUIDE block 5)
   MAX_NEW_WORKERS_PER_DAY: z.coerce.number().default(40),
-  DEMO_USD_PER_CKB: z.coerce.number().default(0.01),
+  DEMO_USD_PER_CKB: z.coerce.number().default(0.1),
   MINIMUM_HOURLY_USD: z.coerce.number().default(8), // Prolific's minimum
   // '0' turns the background ticker off (tests set this).
   TICKER: z.string().default('1'),

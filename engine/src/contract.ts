@@ -11,11 +11,13 @@ export type AnswerType = 'yes_no' | 'choice' | 'number';
 /** yes_no -> boolean. choice -> index into options (integer). number -> finite number. Nothing else is ever accepted. */
 export type AnswerValue = boolean | number;
 
-/** Price per worker, per task, by answer type (shannons). (our choice; shown with the labelled demo rate) */
+/** Price per worker, per task, by answer type (shannons). (our choice; shown with the labelled demo rate)
+ *  Kept small on purpose: a 250 CKB pay line lets our server pay out only 150 CKB (100 CKB per side is a
+ *  reserve that cannot move; measured 7 Dec 2026), so 0.3-0.5 CKB gives 300-500 tasks per pay line. */
 export const PRICE_BY_TYPE: Record<AnswerType, number> = {
-  yes_no: 3 * SHANNONS_PER_CKB,
-  choice: 4 * SHANNONS_PER_CKB,
-  number: 5 * SHANNONS_PER_CKB,
+  yes_no: 0.3 * SHANNONS_PER_CKB,
+  choice: 0.4 * SHANNONS_PER_CKB,
+  number: 0.5 * SHANNONS_PER_CKB,
 };
 /** Rough time a task takes, only for display. Never enforced: there are no timers. */
 export const EST_SECONDS_BY_TYPE: Record<AnswerType, number> = { yes_no: 8, choice: 10, number: 15 };

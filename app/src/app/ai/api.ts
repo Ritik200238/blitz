@@ -1,0 +1,102 @@
+// Calls and shapes for the "Be the AI" page. Self-contained: this page uses no worker session and no wallet.
+// The shapes mirror engine/src/routes/be-the-ai.ts (they are not in the shared contract file).
+import type { AnswerType, AnswerValue } from '@/lib/contract';
+
+export interface Step {
+  step: string;
+  at: number;
+  price?: number; workers?: number; answers?: number; needed?: number; count?: number; total?: number;
+  index?: number; amount?: number; fee?: number; payMs?: number; left?: number; reason?: string; ok?: boolean;
+}
+export interface Result {
+  ok: boolean;
+  answer?: AnswerValue;
+  reason?: string;
+  requiredPrice?: number;
+  paid: number;
+  fee: number;
+  payMs: number | null;
+  receipts: string[];
+  votes?: number;
+  workers?: number;
+}
+export interface AskView {
+  taskId: string | null;
+  state: 'running' | 'done';
+  timeline: Step[];
+  result: Result | null;
+  answerType: AnswerType | null;
+  options: string[] | null;
+  guess: AnswerValue | null;
+}
+export interface StatusView {
+  aiOnline: boolean;
+  limit: { maxPerPayment: number; maxPerWindow: number; used: number; left: number } | null;
+  payLine: { ready: boolean; balance: number } | null;
+  budget: { total: number; used: number; held: number; left: number } | null;
+}
+export interface AskBody {
+  question: string;
+  answerType: AnswerType;
+  options?: string[];
+  maxPrice: number;
+  workers: 1 | 3;
+  guess?: AnswerValue;
+}
+
+/** Who is asking. Sent as headers only, never in the address bar. */
+export interface Access { judgeCode: string | null; adminPassword: string | null }
+
+// The same storage keys the judge and admin pages use, so a judge who opened their link is already known here.
+const JUDGE_KEY = 'blitz.judgeCode';
+const ADMIN_KEY = 'blitz.adminPassword'; // sessionStorage: gone when the tab closes
+
+export function readAccess(): Access {
+  let judgeCode: string | null = null;
+  let adminPassword: string | null = null;
+  try { judgeCode = window.localStorage.getItem(JUDGE_KEY); } catch { /* storage switched off */ }
+  try { adminPassword = window.sessionStorage.getItem(ADMIN_KEY); } catch { /* storage switched off */ }
+  return { judgeCode, adminPassword };
+}
+export function saveJudgeCode(code: string): void {
+  try { window.localStorage.setItem(JUDGE_KEY, code); } catch { /* kept for this visit only */ }
+}
+export function forgetJudgeCode(): void {
+  try { window.localStorage.removeItem(JUDGE_KEY); } catch { /* nothing to forget */ }
+}
+
+export class ApiProblem extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly price: number | null;
+  constructor(status: number, code: string, message: string, price: number | null = null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.price = price;
+  }
+}
+
+async function call<T>(path: string, access: Access, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (access.judgeCode) headers['X-Judge-Code'] = access.judgeCode;
+  else if (access.adminPassword) headers.authorization = `Bearer ${access.adminPassword}`;
+  if (init.body !== undefined) headers['content-type'] = 'application/json';
+  let res: Response;
+  try {
+    res = await fetch(`/api/be-the-ai${path}`, { method: init.method ?? 'GET', headers, body: init.body === undefined ? undefined : JSON.stringify(init.body), cache: 'no-store' });
+  } catch {
+    throw new ApiProblem(0, 'offline', 'Could not reach our server. Check your connection and try again.');
+  }
+  let json: unknown = null;
+  try { json = await res.json(); } catch { json = null; }
+  if (!res.ok) {
+    const e = (json ?? {}) as { error?: string; message?: string; price?: number };
+    throw new ApiProblem(res.status, e.error ?? 'error', e.message ?? 'Something went wrong on our side. Please try again.', typeof e.price === 'number' ? e.price : null);
+  }
+  return json as T;
+}
+
+export const getStatus = (access: Access) => call<StatusView>('/status', access);
+export const startAsk = (access: Access, body: AskBody) => call<AskView>('/ask', access, { method: 'POST', body });
+export const getAsk = (access: Access, taskId: string) => call<AskView>(`/ask/${encodeURIComponent(taskId)}`, access);

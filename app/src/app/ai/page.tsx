@@ -1,0 +1,392 @@
+'use client';
+// "Be the AI": a judge types a question, sets the most the AI may pay, and watches the demo AI ask a
+// real person, pay, and unlock the answer. The page itself never holds money or keys: it asks our
+// server (/api/be-the-ai), which only listens to a judge code or the admin password.
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { PRICE_BY_TYPE, SHANNONS_PER_CKB, type AnswerType, type AnswerValue } from '@/lib/contract';
+import { ApiProblem, forgetJudgeCode, getAsk, getStatus, readAccess, saveJudgeCode, startAsk, type Access, type AskBody, type AskView, type StatusView } from './api';
+import { answerWords, money, reasonWords, seconds, stepLine, type Tone } from './words';
+
+const CARD = 'rounded-card border border-line bg-card p-5';
+const BTN = 'inline-flex h-11 items-center justify-center rounded-control px-4 text-sm font-semibold transition-colors disabled:pointer-events-none disabled:opacity-50';
+const BTN_PRIMARY = `${BTN} bg-ink text-paper hover:bg-ink/85`;
+const BTN_SECOND = `${BTN} border border-line-strong bg-card text-ink hover:bg-sunk`;
+const INPUT = 'h-11 w-full rounded-control border border-line-strong bg-card px-3 text-base text-ink placeholder:text-ink-3';
+const LABEL = 'mb-1 block text-sm font-medium text-ink-2';
+
+const TYPES: { id: AnswerType; label: string }[] = [
+  { id: 'yes_no', label: 'Yes / no' },
+  { id: 'choice', label: 'Pick one' },
+  { id: 'number', label: 'A number' },
+];
+const EXAMPLES: Record<AnswerType, string> = {
+  yes_no: 'Is "यह वाक्य सही है" natural Hindi?',
+  choice: 'Which greeting sounds most natural to a friend?',
+  number: 'How many people can sit at a normal chai stall bench?',
+};
+const TONE_DOT: Record<Tone, string> = { plain: 'bg-ink-3', wait: 'bg-wait', money: 'bg-money', bad: 'bg-bad' };
+
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`h-11 rounded-control border px-4 text-sm font-semibold transition-colors ${on ? 'border-ink bg-ink text-paper' : 'border-line-strong bg-card text-ink hover:bg-sunk'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+export default function BeTheAiPage() {
+  const [access, setAccess] = useState<Access | null>(null);
+  const [typedCode, setTypedCode] = useState('');
+  const [codeProblem, setCodeProblem] = useState<string | null>(null);
+  const [status, setStatus] = useState<StatusView | null>(null);
+
+  const [question, setQuestion] = useState('');
+  const [answerType, setAnswerType] = useState<AnswerType>('yes_no');
+  const [options, setOptions] = useState<string[]>(['', '']);
+  const [maxPrice, setMaxPrice] = useState(String(PRICE_BY_TYPE.yes_no / SHANNONS_PER_CKB));
+  const [workers, setWorkers] = useState<1 | 3>(1);
+  const [guessYesNo, setGuessYesNo] = useState<boolean | null>(null);
+  const [guessChoice, setGuessChoice] = useState<number | null>(null);
+  const [guessNumber, setGuessNumber] = useState('');
+
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [view, setView] = useState<AskView | null>(null);
+  const [asked, setAsked] = useState<{ type: AnswerType; options: string[] | null; guess: AnswerValue | null; startedAt: number } | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasAccess = Boolean(access && (access.judgeCode || access.adminPassword));
+  const price = PRICE_BY_TYPE[answerType];
+
+  const refreshStatus = useCallback(async (who: Access) => {
+    try {
+      setStatus(await getStatus(who));
+      setCodeProblem(null);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiProblem && e.status === 401) {
+        setCodeProblem(e.message);
+        return false;
+      }
+      return true; // a hiccup is not a wrong code
+    }
+  }, []);
+
+  useEffect(() => {
+    const found = readAccess();
+    setAccess(found);
+    if (found.judgeCode || found.adminPassword) void refreshStatus(found);
+    return () => { if (pollRef.current) clearTimeout(pollRef.current); };
+  }, [refreshStatus]);
+
+  // A ticking clock only while a question is out, for the "waiting 12 s" line.
+  const running = view?.state === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNowMs(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [running]);
+
+  const pickType = (t: AnswerType) => {
+    setAnswerType(t);
+    // The price follows the kind of question, unless the judge chose a higher max themselves.
+    setMaxPrice((old) => (Number(old) * SHANNONS_PER_CKB >= PRICE_BY_TYPE[t] && Number(old) !== PRICE_BY_TYPE[answerType] / SHANNONS_PER_CKB ? old : String(PRICE_BY_TYPE[t] / SHANNONS_PER_CKB)));
+  };
+
+  const useCode = async () => {
+    const code = typedCode.trim();
+    if (!code) return;
+    const who: Access = { judgeCode: code, adminPassword: null };
+    if (await refreshStatus(who)) {
+      saveJudgeCode(code);
+      setAccess(who);
+    }
+  };
+
+  const poll = useCallback((who: Access, taskId: string) => {
+    pollRef.current = setTimeout(async () => {
+      try {
+        const next = await getAsk(who, taskId);
+        setView(next);
+        if (next.state === 'done') {
+          setBusy(false);
+          void refreshStatus(who);
+          return;
+        }
+      } catch (e) {
+        if (e instanceof ApiProblem && e.status === 404) {
+          setProblem(e.message);
+          setBusy(false);
+          return;
+        }
+        // Anything else is a hiccup: keep asking.
+      }
+      poll(who, taskId);
+    }, 500);
+  }, [refreshStatus]);
+
+  const cleanOptions = options.map((o) => o.trim()).filter((o) => o !== '');
+  const maxShannons = Math.round(Number(maxPrice) * SHANNONS_PER_CKB);
+  const formProblem =
+    question.trim().length < 3 ? 'Type a question first.'
+    : answerType === 'choice' && cleanOptions.length < 2 ? 'Give at least two options.'
+    : answerType === 'choice' && new Set(cleanOptions.map((o) => o.toLowerCase())).size !== cleanOptions.length ? 'Two options are the same.'
+    : !Number.isFinite(maxShannons) || maxShannons <= 0 ? 'Set a max price.'
+    : answerType === 'number' && guessNumber.trim() !== '' && !Number.isFinite(Number(guessNumber)) ? "The AI's guess must be a number."
+    : null;
+
+  const ask = async () => {
+    if (!access || formProblem || busy) return;
+    const guess: AnswerValue | null =
+      answerType === 'yes_no' ? guessYesNo
+      : answerType === 'choice' ? (guessChoice !== null && guessChoice < cleanOptions.length ? guessChoice : null)
+      : guessNumber.trim() === '' ? null : Number(guessNumber);
+    const body: AskBody = { question: question.trim(), answerType, maxPrice: maxShannons, workers };
+    if (answerType === 'choice') body.options = cleanOptions;
+    if (guess !== null) body.guess = guess;
+    setBusy(true);
+    setProblem(null);
+    setView(null);
+    setAsked({ type: answerType, options: answerType === 'choice' ? cleanOptions : null, guess, startedAt: Date.now() });
+    setNowMs(Date.now());
+    try {
+      const first = await startAsk(access, body);
+      setView(first);
+      if (first.state === 'done' || !first.taskId) {
+        setBusy(false);
+        void refreshStatus(access);
+      } else poll(access, first.taskId);
+    } catch (e) {
+      setBusy(false);
+      setProblem(
+        e instanceof ApiProblem
+          ? e.code === 'price_too_low' && e.price !== null
+            ? `Your max price is too low. This kind of question costs ${money(e.price)} per person. Nothing was asked.`
+            : e.message
+          : 'Something went wrong. Please try again.',
+      );
+    }
+  };
+
+  const result = view?.result ?? null;
+  const lines = (view?.timeline ?? []).map((s) => ({ s, line: stepLine(s) })).filter((x) => x.line !== null);
+  // Only the newest "waiting" line is kept, so the list reads as a story and not as a log.
+  const lastWaiting = lines.map((x) => x.s.step).lastIndexOf('waiting');
+  const shown = lines.filter((x, i) => x.s.step !== 'waiting' || i === lastWaiting);
+  const firstAt = view?.timeline[0]?.at ?? asked?.startedAt ?? 0;
+
+  return (
+    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 px-5 py-10">
+      <header>
+        <p className="text-sm font-semibold uppercase tracking-wide text-ink-3">Blitz · for AI builders</p>
+        <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Be the AI</h1>
+        <p className="mt-2 text-ink-2">
+          Ask a real person a small question. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
+          opens when the person has been paid. Practice money only.
+        </p>
+      </header>
+
+      {access !== null && !hasAccess && (
+        <form className={`${CARD} flex flex-col gap-3`} onSubmit={(e) => { e.preventDefault(); void useCode(); }}>
+          <div>
+            <label htmlFor="code" className={LABEL}>Your judge code</label>
+            <input id="code" className={INPUT} value={typedCode} onChange={(e) => setTypedCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="From the link we sent you" />
+          </div>
+          {codeProblem && <p role="alert" className="text-sm text-bad">{codeProblem}</p>}
+          <p className="text-sm text-ink-3">Asking spends practice money, so this page only works with a judge code. <Link href="/judge" className="underline underline-offset-2">Open your judge link</Link></p>
+          <button type="submit" className={BTN_PRIMARY} disabled={!typedCode.trim()}>Use this code</button>
+        </form>
+      )}
+
+      {hasAccess && codeProblem && (
+        <div role="alert" className={`${CARD} border-bad text-sm text-bad`}>
+          {codeProblem}{' '}
+          <button type="button" className="underline underline-offset-2" onClick={() => { forgetJudgeCode(); setAccess({ judgeCode: null, adminPassword: null }); setCodeProblem(null); }}>Type a different code</button>
+        </div>
+      )}
+
+      {hasAccess && status && (
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Where the money is">
+          <div className="rounded-card border border-line bg-card p-4">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-ink-3">{status.budget ? 'Your judge budget' : 'Signed in as admin'}</dt>
+            <dd className="mt-1 font-mono text-lg text-ink">{status.budget ? money(status.budget.left) : 'No cap'}</dd>
+            <dd className="text-xs text-ink-3">{status.budget ? `left of ${money(status.budget.total)}` : 'no judge budget applies'}</dd>
+          </div>
+          <div className="rounded-card border border-line bg-card p-4">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-ink-3">AI&apos;s spending limit</dt>
+            <dd className="mt-1 font-mono text-lg text-ink">{status.limit ? money(status.limit.left) : 'Not known'}</dd>
+            <dd className="text-xs text-ink-3">{status.limit ? `left this hour · at most ${money(status.limit.maxPerPayment)} per payment` : 'the demo AI is not running right now'}</dd>
+          </div>
+          <div className="rounded-card border border-line bg-card p-4">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-ink-3">In the AI&apos;s pay line</dt>
+            <dd className="mt-1 font-mono text-lg text-ink">{status.payLine ? money(status.payLine.balance) : 'Not known'}</dd>
+            <dd className="text-xs text-ink-3">{status.aiOnline ? 'the most it could ever spend' : 'the demo AI is not running right now'}</dd>
+          </div>
+        </dl>
+      )}
+
+      {hasAccess && (
+        <form className={`${CARD} flex flex-col gap-5`} onSubmit={(e) => { e.preventDefault(); void ask(); }}>
+          <div>
+            <label htmlFor="q" className={LABEL}>Your question</label>
+            <textarea
+              id="q" rows={2} maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={EXAMPLES[answerType]}
+              className="w-full rounded-control border border-line-strong bg-card px-3 py-2 text-base text-ink placeholder:text-ink-3"
+            />
+            <button type="button" className="mt-1 text-sm text-ink-3 underline underline-offset-2 hover:text-ink" onClick={() => setQuestion(EXAMPLES[answerType])}>Use the example</button>
+          </div>
+
+          <fieldset>
+            <legend className={LABEL}>The answer must be</legend>
+            <div className="flex flex-wrap gap-2">
+              {TYPES.map((t) => <Chip key={t.id} on={answerType === t.id} onClick={() => pickType(t.id)}>{t.label}</Chip>)}
+            </div>
+            <p className="mt-2 text-sm text-ink-3">People can only answer with a tap or a number. They can never send the AI text.</p>
+          </fieldset>
+
+          {answerType === 'choice' && (
+            <fieldset>
+              <legend className={LABEL}>Options (2 to 6)</legend>
+              <div className="flex flex-col gap-2">
+                {options.map((o, i) => (
+                  <div key={i} className="flex gap-2">
+                    <input aria-label={`Option ${i + 1}`} className={INPUT} maxLength={80} value={o} placeholder={`Option ${i + 1}`} onChange={(e) => setOptions(options.map((x, j) => (j === i ? e.target.value : x)))} />
+                    {options.length > 2 && <button type="button" className={BTN_SECOND} aria-label={`Remove option ${i + 1}`} onClick={() => { setOptions(options.filter((_, j) => j !== i)); setGuessChoice(null); }}>Remove</button>}
+                  </div>
+                ))}
+              </div>
+              {options.length < 6 && <button type="button" className={`${BTN_SECOND} mt-2`} onClick={() => setOptions([...options, ''])}>Add an option</button>}
+            </fieldset>
+          )}
+
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="max" className={LABEL}>Most the AI may pay per person (CKB)</label>
+              <input id="max" className={`${INPUT} font-mono`} inputMode="decimal" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
+              <p className="mt-1 text-sm text-ink-3">
+                This kind of question costs {money(price)} per person.
+                {Number.isFinite(maxShannons) && maxShannons > 0 && maxShannons < price ? ' Your max is lower, so the AI will not ask.' : ' The AI refuses any request above your max.'}
+              </p>
+            </div>
+            <fieldset>
+              <legend className={LABEL}>How many people</legend>
+              <div className="flex gap-2">
+                <Chip on={workers === 1} onClick={() => setWorkers(1)}>1 person</Chip>
+                <Chip on={workers === 3} onClick={() => setWorkers(3)}>3 people</Chip>
+              </div>
+              <p className="mt-1 text-sm text-ink-3">{workers === 3 ? `Most common answer wins. Up to ${money(price * 3)} in total.` : 'Paid right after the check.'}</p>
+            </fieldset>
+          </div>
+
+          <fieldset>
+            <legend className={LABEL}>The AI&apos;s own guess (optional)</legend>
+            {answerType === 'yes_no' && (
+              <div className="flex gap-2">
+                <Chip on={guessYesNo === true} onClick={() => setGuessYesNo(guessYesNo === true ? null : true)}>Yes</Chip>
+                <Chip on={guessYesNo === false} onClick={() => setGuessYesNo(guessYesNo === false ? null : false)}>No</Chip>
+              </div>
+            )}
+            {answerType === 'choice' && (
+              <div className="flex flex-wrap gap-2">
+                {cleanOptions.length < 2 && <p className="text-sm text-ink-3">Fill in the options first.</p>}
+                {cleanOptions.length >= 2 && cleanOptions.map((o, i) => <Chip key={i} on={guessChoice === i} onClick={() => setGuessChoice(guessChoice === i ? null : i)}>{o}</Chip>)}
+              </div>
+            )}
+            {answerType === 'number' && <input aria-label="The AI's guess" className={`${INPUT} font-mono sm:max-w-48`} inputMode="decimal" value={guessNumber} onChange={(e) => setGuessNumber(e.target.value)} placeholder="e.g. 4" />}
+            <p className="mt-2 text-sm text-ink-3">The person never sees the guess. You see both side by side at the end.</p>
+          </fieldset>
+
+          <div className="flex flex-col gap-2">
+            <button type="submit" className={BTN_PRIMARY} disabled={busy || formProblem !== null}>
+              {busy ? 'Asking…' : `Ask a person · up to ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * workers)}`}
+            </button>
+            {formProblem && question !== '' && <p className="text-sm text-ink-3">{formProblem}</p>}
+            {problem && <p role="alert" className="text-sm text-bad">{problem}</p>}
+          </div>
+        </form>
+      )}
+
+      {(view || busy) && (
+        <section className={CARD} aria-live="polite">
+          <h2 className="font-display text-lg font-semibold text-ink">What the AI is doing</h2>
+          <ol className="mt-4 flex flex-col gap-4">
+            {shown.length === 0 && <li className="text-ink-2">Sending your question…</li>}
+            {shown.map(({ s, line }, i) => (
+              <li key={`${s.step}-${s.at}-${i}`} className="flex gap-3">
+                <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[line!.tone]} ${s.step === 'waiting' && running ? 'animate-pulse' : ''}`} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium text-ink">
+                    {line!.title}
+                    {s.step === 'waiting' && running && nowMs > s.at ? ` · ${Math.floor((nowMs - s.at) / 1000)} s` : ''}
+                  </p>
+                  {line!.detail && <p className="text-sm text-ink-2">{line!.detail}</p>}
+                </div>
+                <span className="shrink-0 font-mono text-xs text-ink-3">+{((s.at - firstAt) / 1000).toFixed(2)} s</span>
+              </li>
+            ))}
+          </ol>
+          {running && <p className="mt-4 text-sm text-ink-3">A real person has to open the task and answer. This can take a minute. You can leave this page open.</p>}
+        </section>
+      )}
+
+      {result && asked && (
+        result.ok && result.answer !== undefined ? (
+          <section className="slip-wrap" aria-label="The answer">
+            <div className="slip px-6 pb-9 pt-6">
+              <p className="text-sm font-semibold uppercase tracking-wide text-money">Unlocked by the payment</p>
+              <div className="mt-4 grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-ink-3">The human said</p>
+                  <p className="mt-1 break-words font-display text-3xl font-semibold text-ink">{answerWords(asked.type, result.answer, asked.options)}</p>
+                  {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-3">{result.votes} of {result.workers} people agreed</p>}
+                </div>
+                <div>
+                  <p className="text-sm text-ink-3">The AI guessed</p>
+                  <p className={`mt-1 break-words font-display text-3xl font-semibold ${asked.guess === null ? 'text-ink-3' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
+                  {asked.guess !== null && <p className="text-sm text-ink-3">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
+                </div>
+              </div>
+              <div className="slip-rule my-5" />
+              <dl className="grid grid-cols-3 gap-3 font-mono text-sm">
+                <div><dt className="font-sans text-xs text-ink-3">{(result.workers ?? 1) > 1 ? 'Paid to the people' : 'Paid to the person'}</dt><dd className="text-money">{money(result.paid)}</dd></div>
+                <div><dt className="font-sans text-xs text-ink-3">Fee</dt><dd className="text-ink">{money(result.fee)}</dd></div>
+                <div><dt className="font-sans text-xs text-ink-3">{(result.workers ?? 1) > 1 ? 'Payments took' : 'Payment took'}</dt><dd className="text-ink">{result.payMs === null ? 'not known' : seconds(result.payMs)}</dd></div>
+              </dl>
+              {result.receipts.length > 0 && (
+                <p className="mt-4 text-sm text-ink-2">
+                  {result.receipts.map((id, i) => <Link key={id} href={`/receipt/${id}`} className="mr-3 underline underline-offset-2 hover:text-ink">{result.receipts.length > 1 ? `Receipt ${i + 1}` : 'See the receipt'}</Link>)}
+                </p>
+              )}
+            </div>
+          </section>
+        ) : (
+          <section className={`${CARD} ${result.paid > 0 ? 'border-wait' : 'border-line-strong'}`} role="status">
+            <h2 className="font-display text-lg font-semibold text-ink">No answer this time</h2>
+            <p className="mt-1 text-ink-2">{reasonWords(result.reason)}</p>
+            {result.requiredPrice !== undefined && <p className="mt-1 text-sm text-ink-2">This kind of question costs {money(result.requiredPrice)} per person.</p>}
+            <p className="mt-3 font-mono text-sm text-ink-2">{result.paid > 0 ? `Paid ${money(result.paid)} + ${money(result.fee)} fee.` : 'Paid: nothing.'}</p>
+          </section>
+        )
+      )}
+
+      <footer className="text-sm text-ink-3">
+        <p>
+          Three things keep the AI safe: it refuses any request above your max price, its spending limit caps the hour, and an
+          answer can only be yes/no, a choice or a number. The limit lives in the AI&apos;s own program; the money in its pay line is the hard cap.
+        </p>
+        <p className="mt-2">
+          <Link href="/inside" className="underline underline-offset-2 hover:text-ink">Look inside</Link>
+          {' · '}
+          <Link href="/" className="underline underline-offset-2 hover:text-ink">Home</Link>
+        </p>
+      </footer>
+    </main>
+  );
+}

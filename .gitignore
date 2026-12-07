@@ -1,0 +1,31 @@
+# Whitelist: nothing is tracked unless it is listed here.
+# Reason: this folder also holds test nodes with keys (spike/) and big reference clones.
+/*
+!/.gitignore
+!/README.md
+!/.gitattributes
+!/app/
+!/ops/
+!/ai/
+!/docs/
+
+# Never tracked, wherever they are
+node_modules/
+.next/
+out/
+dist/
+coverage/
+test-results/
+playwright-report/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.sqlite
+*.sqlite-*
+*.log
+/ops/nodes/
+/ops/bin/
+/app/data/
+.DS_Store

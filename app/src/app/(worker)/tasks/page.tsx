@@ -1,0 +1,323 @@
+'use client';
+// Tasks: the list (price, answer type, time), then one question card, then what happened.
+// While the pay line is still being set up, tasks are already open and pay is queued;
+// the strip on top says which real step is running and how much pay is waiting.
+
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Gate } from '@/components/gate';
+import { Question } from '@/components/question';
+import { SetupStrip, setupStage } from '@/components/setup-strip';
+import { TaskList, TaskListSkeleton } from '@/components/task-list';
+import { TaskResult } from '@/components/task-result';
+import { Blocked, CoinsDenied, PayLineClosed } from '@/components/work-states';
+import { Button } from '@/components/ui/button';
+import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '@/components/ui/icons';
+import { Money } from '@/components/ui/money';
+import { Notice } from '@/components/ui/notice';
+import { api, failureMessage, isFailure } from '@/lib/api';
+import type { AnswerRes, AnswerValue, TaskView } from '@/lib/contract';
+import { ANSWER_TYPE_LABEL } from '@/lib/format';
+import { useSession } from '@/lib/session';
+
+const LIST_REFRESH_MS = 4_000;
+
+type View =
+  | { name: 'list' }
+  | { name: 'play'; task: TaskView; value: AnswerValue | null; sending: boolean; error: string | null }
+  | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
+
+export default function TasksPage() {
+  return (
+    <Gate>
+      <TasksFlow />
+    </Gate>
+  );
+}
+
+function TasksFlow() {
+  const session = useSession();
+  const { worker, withSession, settle, refresh, paused, serverOnline, config } = session;
+  const router = useRouter();
+
+  const [view, setView] = useState<View>({ name: 'list' });
+  const [tasks, setTasks] = useState<TaskView[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+
+  const needsTest = worker !== null && worker.testState !== 'passed';
+  useEffect(() => {
+    if (needsTest) router.replace('/test');
+  }, [needsTest, router]);
+
+  const stage = worker ? setupStage(worker) : 'coins';
+  const closedForWork = !worker || needsTest || worker.blocked || stage === 'denied' || stage === 'closed';
+
+  // "Your pay line is ready" is said once, when it turns ready while the person is watching.
+  const sawSetup = useRef(false);
+  const [justReady, setJustReady] = useState(false);
+  useEffect(() => {
+    if (stage === 'coins' || stage === 'pay_line') sawSetup.current = true;
+    if (stage === 'ready' && sawSetup.current) {
+      sawSetup.current = false;
+      setJustReady(true);
+      const timer = setTimeout(() => setJustReady(false), 8_000);
+      return () => clearTimeout(timer);
+    }
+  }, [stage]);
+
+  // ---- the list: loaded now, then refreshed quietly while it is on screen ----
+  const loadTasks = useCallback(async () => {
+    try {
+      const res = await withSession(() => api.tasks());
+      setTasks(res.tasks);
+      setListError(null);
+    } catch (e) {
+      // Paused, blocked and "server unreachable" each have their own message from the session state.
+      if (isFailure(e, 'paused') || isFailure(e, 'unreachable')) return;
+      if (isFailure(e, 'refused')) {
+        void refresh();
+        return;
+      }
+      setListError(failureMessage(e));
+    }
+  }, [withSession, refresh]);
+
+  const listOnScreen = view.name === 'list' && !closedForWork;
+  useEffect(() => {
+    if (!listOnScreen) return;
+    void loadTasks();
+    const timer = setInterval(() => void loadTasks(), LIST_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [listOnScreen, loadTasks]);
+
+  if (!worker || needsTest) return null;
+  const rate = worker.earnings.demoUsdPerCkb ?? config?.demoUsdPerCkb ?? null;
+
+  // ---- open a task ----
+  const open = async (task: TaskView) => {
+    setOpeningId(task.id);
+    setOpenError(null);
+    try {
+      await withSession(() => api.startTask(task.id));
+      setView({ name: 'play', task, value: null, sending: false, error: null });
+    } catch (e) {
+      setOpenError(
+        isFailure(e, 'refused') || isFailure(e, 'not_found')
+          ? `${failureMessage(e)} The list below is up to date.`
+          : failureMessage(e),
+      );
+      void loadTasks();
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
+  // ---- send an answer ----
+  const send = async () => {
+    if (view.name !== 'play' || view.value === null || view.sending) return;
+    const { task, value } = view;
+    setView({ ...view, sending: true, error: null });
+    try {
+      const res = await withSession(() => api.answerTask(task.id, { value }));
+      setView({ name: 'result', task, res, answeredAt: Date.now() });
+      setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
+      // Passed with the pay line ready: make the invoice now, so the money moves at once.
+      if (res.invoiceRequest) void settle(res.invoiceRequest);
+      void refresh();
+    } catch (e) {
+      setView({ ...view, sending: false, error: failureMessage(e) });
+    }
+  };
+
+  const backToList = () => {
+    setView({ name: 'list' });
+    setOpenError(null);
+  };
+
+  // ---- states where no paid work is possible: each says why ----
+  if (worker.blocked && view.name !== 'result') {
+    return (
+      <Frame title="Tasks">
+        <Blocked worker={worker} />
+      </Frame>
+    );
+  }
+  if (stage === 'denied') {
+    return (
+      <Frame title="Tasks">
+        <CoinsDenied worker={worker} />
+      </Frame>
+    );
+  }
+  if (stage === 'closed') {
+    return (
+      <Frame title="Tasks">
+        <PayLineClosed worker={worker} />
+      </Frame>
+    );
+  }
+
+  // ---- one question ----
+  if (view.name === 'play') {
+    const { task, value, sending, error } = view;
+    return (
+      <section aria-label="Task">
+        <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
+          <ArrowLeftIcon className="size-4" />
+          All tasks
+        </Button>
+        <article className="mt-3 rounded-card border border-line bg-card p-5 sm:p-7">
+          <p className="mb-4 text-sm text-ink-3">
+            {ANSWER_TYPE_LABEL[task.answerType]} · about {task.estSeconds} s · no time limit
+          </p>
+          <Question
+            task={task}
+            value={value}
+            onChange={(v) => setView({ ...view, value: v, error: null })}
+            disabled={sending}
+            sendRef={sendRef}
+          />
+
+          {error && (
+            <Notice tone="bad" className="mt-5" title="Your answer was not sent">
+              <p>{error} Your answer is still selected; press the button again.</p>
+            </Notice>
+          )}
+
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-5">
+            <p className="text-sm leading-6 text-ink-2">
+              Pays <Money shannons={task.price} rate={rate} className="font-semibold text-ink" />
+              <br />
+              {task.workersNeeded > 1
+                ? `when ${task.workersNeeded} people agree on the answer`
+                : stage === 'ready'
+                  ? 'within about a second of passing the check'
+                  : 'if it passes the check; it waits until your pay line is ready'}
+            </p>
+            <Button ref={sendRef} onClick={send} disabled={value === null} busy={sending}>
+              Send answer
+              {!sending && <ArrowRightIcon />}
+            </Button>
+          </div>
+        </article>
+      </section>
+    );
+  }
+
+  // ---- what happened ----
+  if (view.name === 'result') {
+    return (
+      <section aria-label="Result">
+        <p className="mb-4 line-clamp-2 text-sm text-ink-3">{view.task.question}</p>
+        <TaskResult task={view.task} res={view.res} answeredAt={view.answeredAt} onNext={backToList} />
+      </section>
+    );
+  }
+
+  // ---- the list ----
+  return (
+    <Frame
+      title="Tasks"
+      intro="Tap a task to answer it. You are paid when your answer passes its check. Prices are in practice coins."
+    >
+      <div className="space-y-4">
+        <SetupStrip />
+
+        {justReady && (
+          <Notice tone="good" title="Your pay line is ready">
+            <p>From now on, each passed task is paid within about a second. Any pay that was waiting is arriving now.</p>
+          </Notice>
+        )}
+
+        {paused ? (
+          <Notice tone="wait" title="Tasks are paused for a moment">
+            <p>
+              Our team has paused new tasks. Your money is safe and nothing you earned is lost. The list comes back
+              here by itself.
+            </p>
+          </Notice>
+        ) : !serverOnline ? (
+          <Notice tone="bad" title="We cannot reach our server" live="polite">
+            <p>This page keeps trying every few seconds. Your earnings are safe. The tasks come back by themselves.</p>
+          </Notice>
+        ) : (
+          <>
+            {openError && (
+              <Notice tone="wait" title="That task could not be opened">
+                <p>{openError}</p>
+              </Notice>
+            )}
+            {listError && tasks === null ? (
+              <Notice
+                tone="bad"
+                title="The tasks could not be loaded"
+                actions={
+                  <Button size="md" variant="secondary" onClick={() => void loadTasks()}>
+                    Try again
+                  </Button>
+                }
+              >
+                <p>{listError}</p>
+              </Notice>
+            ) : tasks === null ? (
+              <>
+                <p className="sr-only" role="status">
+                  Loading tasks
+                </p>
+                <TaskListSkeleton />
+              </>
+            ) : tasks.length === 0 ? (
+              <NoTasks isJudge={worker.isJudge} />
+            ) : (
+              <TaskList tasks={tasks} rate={rate} openingId={openingId} onOpen={open} />
+            )}
+          </>
+        )}
+      </div>
+    </Frame>
+  );
+}
+
+function Frame({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby="page-title">
+      <h1 id="page-title" className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
+        {title}
+      </h1>
+      {intro && <p className="mt-2 leading-7 text-ink-2">{intro}</p>}
+      <div className="mt-6">{children}</div>
+    </section>
+  );
+}
+
+function NoTasks({ isJudge }: { isJudge: boolean }) {
+  return (
+    <div className="rounded-card border border-dashed border-line-strong px-6 py-10 text-center" role="status">
+      <span className="mx-auto grid size-11 place-items-center rounded-full bg-sunk text-ink-2">
+        <CheckIcon />
+      </span>
+      <p className="mt-4 text-lg font-semibold">No tasks right now</p>
+      <p className="mx-auto mt-1 max-w-sm leading-7 text-ink-2">
+        You have done everything that is open. New tasks show up here by themselves; this list checks every few
+        seconds.
+      </p>
+      {isJudge && (
+        <p className="mx-auto mt-4 max-w-sm text-sm leading-6 text-ink-2">
+          Judging? Ask a question yourself on the{' '}
+          <a
+            href="/ai"
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-sm font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+          >
+            Be the AI page
+          </a>{' '}
+          (opens in a new tab) and it will appear here.
+        </p>
+      )}
+    </div>
+  );
+}

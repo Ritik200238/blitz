@@ -93,7 +93,12 @@ export async function writeEnvAndState({ log = console.log } = {}) {
     FUNDING_PRIVATE_KEY: settings.FUNDING_PRIVATE_KEY,
     // Made once and then kept: changing it on every refresh would lock the admin out.
     ADMIN_PASSWORD: current.ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url'),
+    // Shared with the screens (app/.env.local, below): proves a caller address came from our own proxy.
+    ENGINE_PROXY_SECRET: current.ENGINE_PROXY_SECRET || crypto.randomBytes(32).toString('base64url'),
   });
+  // The screens need the same secret. On Vercel set it as an environment variable instead.
+  const appEnvFile = process.env.BLITZ_OPS_HOME ? path.join(path.dirname(engineEnvFile), 'app.env') : path.join(repoRoot, 'app', '.env.local');
+  upsertEnv(appEnvFile, { ENGINE_PROXY_SECRET: readEnv(engineEnvFile).ENGINE_PROXY_SECRET });
 
   const state = {
     note: 'Non-secret facts about the local Fiber nodes. Written by ops/write-env.mjs. Keys and passwords are never in this file.',
@@ -108,7 +113,7 @@ export async function writeEnvAndState({ log = console.log } = {}) {
   };
   writeJson(stateFile, state);
 
-  log(`wrote ${engineEnvFile} (secrets inside, git-ignored)`);
+  log(`wrote ${engineEnvFile} and ${appEnvFile} (secrets inside, git-ignored)`);
   log(`wrote ${stateFile}`);
   if (down.length) log(`note: not answering right now: ${down.join(', ')}`);
   return state;

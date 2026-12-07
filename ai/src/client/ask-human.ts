@@ -218,6 +218,13 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     }
     await sleep(pollMs);
   }
+  // Cancelled while the answers came in (an MCP client gave up, say): paying now would buy an answer nobody
+  // reads, and the caller may ask and pay again. Workers who already passed are paid by our server when the
+  // question runs out of time.
+  if (opts.signal?.aborted) {
+    await takeBack();
+    return no('aborted');
+  }
 
   /** Polls for the offers still unpaid after a failed payment. null when there are none to retry. */
   const unpaidOffers = async (): Promise<unknown[] | null> => {

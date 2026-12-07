@@ -121,6 +121,21 @@ describe('the 7 cases of t3_ask_human', () => {
     expect([...engine.tasks.values()][0]?.state).toBe('cancelled');
   });
 
+  it('7c) cancelled just as the answers arrive: pays nothing and takes the question back', async () => {
+    const controller = new AbortController();
+    const status = deps.api.status.bind(deps.api);
+    deps.api.status = async (id) => {
+      const reply = await status(id);
+      if (reply.kind === 'offers') controller.abort(); // the caller gives up between the reply and paying
+      return reply;
+    };
+    const r = await ask(yesNo, [[true]], { signal: controller.signal });
+    expect(r).toMatchObject({ ok: false, reason: 'aborted' });
+    expect(node.spent).toBe(0n);
+    expect(node.sent).toHaveLength(0);
+    expect(engine.proofs).toHaveLength(0);
+  });
+
   it('7b) the budget runs out between asking and paying: refused at pay time, nothing paid', async () => {
     deps.limit = new SpendingLimit({ maxPerPayment: 6 * CKB, maxPerWindow: 4 * CKB });
     engine.hold = true;

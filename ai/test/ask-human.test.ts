@@ -162,6 +162,65 @@ describe('three workers', () => {
     const r = await ask(q, [[1], [2], [3]]);
     expect(r).toMatchObject({ ok: false, reason: 'no_majority', paid: 15 * CKB });
   });
+  it('one payment fails after another went through: asks again and pays the one still unpaid', async () => {
+    let sends = 0;
+    engine.hold = true;
+    engine.onAsk = (task) => {
+      void (async () => {
+        for (const v of [true, true, false]) await engine.humanAnswers(task.id, v);
+        engine.release(task.id);
+      })();
+    };
+    // The second payment of the first round fails once; the retry goes through.
+    node.onSend = () => {
+      sends += 1;
+      if (sends === 2) node.failNextPayment = 'peer offline';
+    };
+    const r = await askHuman(three, deps, FAST);
+    expect(r).toMatchObject({ ok: true, answer: true, votes: 2, paid: 9 * CKB, proofSent: true });
+    expect(engine.proofs).toHaveLength(3);
+    expect(node.sent).toHaveLength(4);
+    expect([...engine.tasks.values()][0]?.state).toBe('settled');
+  });
+  it('a payment that keeps failing: retried at most twice more, then reported', async () => {
+    engine.hold = true;
+    engine.onAsk = (task) => {
+      void (async () => {
+        for (const v of [true, false, true]) await engine.humanAnswers(task.id, v);
+        engine.release(task.id);
+      })();
+    };
+    let sends = 0;
+    node.onSend = () => {
+      sends += 1;
+      if (sends !== 1) node.failNextPayment = 'peer offline';
+    };
+    const r = await askHuman(three, deps, FAST);
+    expect(r).toMatchObject({ ok: false, reason: 'payment_failed', paid: 3 * CKB });
+    expect(node.sent).toHaveLength(3 + 2 + 2);
+  });
+  it('an invoice that comes in while the first two are paid: offered after the proofs, and paid too', async () => {
+    engine.hold = true;
+    engine.offerAt = 2; // the server offers once a majority of the 3 have invoices
+    let taskId = '';
+    engine.onAsk = (task) => {
+      taskId = task.id;
+      void (async () => {
+        for (const v of [true, true]) await engine.humanAnswers(task.id, v);
+        engine.release(task.id);
+      })();
+    };
+    let sends = 0;
+    node.onSend = () => {
+      sends += 1;
+      if (sends === 1) void engine.humanAnswers(taskId, true); // the third person's invoice arrives now
+    };
+    const r = await askHuman(three, deps, FAST);
+    expect(r).toMatchObject({ ok: true, answer: true, votes: 3, paid: 9 * CKB, proofSent: true });
+    expect(node.sent).toHaveLength(3);
+    expect(engine.proofs).toHaveLength(3);
+    expect([...engine.tasks.values()][0]?.state).toBe('settled');
+  });
   it('more invoices than workers asked for: refused, nothing paid', async () => {
     const r = await ask(yesNo, [[true], [true]]);
     expect(r).toMatchObject({ ok: false, reason: 'too_many_offers', paid: 0 });

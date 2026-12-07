@@ -88,6 +88,8 @@ export class FakeNode {
   refuseNextSend: string | null = null;
   /** The next payment is accepted and then fails. */
   failNextPayment: string | null = null;
+  /** Called at the start of every send_payment (a test can arrange a failure for that one send). */
+  onSend: (() => void) | null = null;
   channelReady = true;
   /** Every send_payment the node received, in order. */
   readonly sent: { invoice: string; hop_hints: unknown; max_fee_amount: string }[] = [];
@@ -184,6 +186,7 @@ export class FakeNode {
 
     if (method === 'send_payment') {
       this.sent.push({ invoice: String(p.invoice), hop_hints: p.hop_hints, max_fee_amount: String(p.max_fee_amount) });
+      this.onSend?.();
       if (this.refuseNextSend) {
         const why = this.refuseNextSend;
         this.refuseNextSend = null;
@@ -191,7 +194,8 @@ export class FakeNode {
       }
       const inv = this.invoices.get(String(p.invoice));
       if (!inv) return fail('Invalid parameter: invalid invoice');
-      if (this.payments.has(inv.paymentHash)) return fail('Payment session already exists');
+      // A session that failed may be tried again (NOT VERIFIED on a real node); any other is a second payment.
+      if (this.payments.has(inv.paymentHash) && this.payments.get(inv.paymentHash)!.status !== 'Failed') return fail('Payment session already exists');
       const hints = Array.isArray(p.hop_hints) ? p.hop_hints : [];
       // Seen on testnet: hints on an invoice made without allow_trampoline_routing are refused.
       if (hints.length > 0 && !inv.allowsHints) return fail('invoice does not support hop hints');
@@ -282,6 +286,8 @@ export class FakeEngine {
   down = false;
   /** New tasks say "waiting" until release(taskId), however many answers are in. Lets a test line up several offers. */
   hold = false;
+  /** Offer once this many invoices are in (the real server's majority rule), instead of waiting for every worker. */
+  offerAt: number | null = null;
   readonly tasks = new Map<string, FakeTask>();
   readonly proofs: { taskId: string; paymentHash: string; preimage: string }[] = [];
   /** Called when a question arrives, so a test can make its "human" answer. */
@@ -401,7 +407,7 @@ export class FakeEngine {
     if (task.state === 'expired' || task.state === 'cancelled') return send(410, { status: 'expired' });
     if (task.state === 'no_agreement') return send(422, { status: 'no_agreement' });
     const unpaid = task.offers.filter((o) => !task.paid.has(o.paymentHash));
-    if (task.released && (task.offers.length >= task.workers || (task.paid.size > 0 && unpaid.length > 0))) {
+    if (task.released && (task.offers.length >= (this.offerAt ?? task.workers) || (task.paid.size > 0 && unpaid.length > 0))) {
       return send(402, { status: 'payment_required', offers: unpaid, total: unpaid.reduce((s, o) => s + o.amount, 0) }, { 'WWW-Authenticate': `L402 invoice="${unpaid[0]?.invoice ?? ''}"` });
     }
     send(202, { status: 'waiting', answers: task.answersIn, needed: task.workers });

@@ -3,9 +3,8 @@
 //
 // This part never calls another part of the engine. It writes `tasks` rows (kind 'ai') and reads the
 // `answers` and `payments` rows the accounts and money parts write for them (docs/ARCHITECTURE.md,
-// "The database is the meeting point"). The only payments it changes are payer = 'ai' rows, and only to
-// record a proof the AI sent.
-import { createHash } from 'node:crypto';
+// "The database is the meeting point"). The only payments it changes are payer = 'ai' rows: to record a
+// proof the AI sent, and to hand our server the pay of an answer the AI no longer waits for.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
@@ -20,8 +19,11 @@ import {
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
+import { proofMatches } from '../fiber/swap.ts';
+import { findJudgeCode } from '../judge/access.ts';
 import { fail } from '../session.ts';
-import { newId, newToken, sha256Hex } from '../util.ts';
+import { newId, newToken, normHash, sha256Hex } from '../util.ts';
+import { afterPaid } from './after-paid.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Limits (our choice). Small on purpose: a task is one short question a person answers in seconds.
@@ -74,6 +76,8 @@ interface AskPaymentRow {
   id: string;
   answer_id: string;
   worker_id: string;
+  task_id: string;
+  payer: string;
   amount: number;
   state: string;
   invoice: string | null;
@@ -253,14 +257,12 @@ export function findAsk(taskId: string, aiClientId: string): AskTaskRow | null {
 // Where a question stands
 // ---------------------------------------------------------------------------------------------
 
-/** Hashes are compared in lower case with 0x in front, whatever the other parts stored. */
-const normHash = (h: string) => `0x${h.replace(/^0x/i, '').toLowerCase()}`;
 const HEX_32 = /^(0x)?[0-9a-fA-F]{64}$/;
 
 function paymentsOf(taskId: string): AskPaymentRow[] {
   return getDb()
     .prepare(
-      `SELECT id, answer_id, worker_id, amount, state, invoice, payment_hash, ciphertext, iv, last_hop, preimage, pay_started_at, created_at, invoiced_at
+      `SELECT id, answer_id, worker_id, task_id, payer, amount, state, invoice, payment_hash, ciphertext, iv, last_hop, preimage, pay_started_at, created_at, invoiced_at
        FROM payments WHERE task_id = ? AND payer = 'ai' ORDER BY created_at, rowid`,
     )
     .all(taskId) as AskPaymentRow[];
@@ -294,7 +296,10 @@ interface Progress {
   offers: { row: AskPaymentRow; offer: Offer }[];
   /** Passed answers whose invoice is not here yet. */
   pending: number;
-  /** True when checking is finished and every passed answer is either on offer or paid. */
+  /**
+   * True when checking is finished and the AI can decide: every passed answer is on offer or paid, or
+   * enough of them for a majority are. One worker whose invoice is late must not hold the AI up.
+   */
   ready: boolean;
 }
 
@@ -325,7 +330,9 @@ function progressOf(task: AskTaskRow): Progress {
   const decidedByAnswers =
     counts.pending === 0 && counts.passed > 0 && counts.passed + counts.failed >= task.workers_needed && live.length >= counts.passed;
   const decidedByCount = paid.length + offers.length >= task.workers_needed;
-  const ready = live.length > 0 && pending === 0 && (task.state === 'answered' || decidedByAnswers || decidedByCount);
+  const decided = task.state === 'answered' || decidedByAnswers || decidedByCount;
+  const majority = Math.max(1, Math.min(counts.passed, Math.floor(task.workers_needed / 2) + 1));
+  const ready = live.length > 0 && decided && (pending === 0 || paid.length + offers.length >= majority);
   return { answersIn: counts.passed + counts.pending, paid, offers, pending, ready };
 }
 
@@ -340,7 +347,31 @@ function payDeadline(task: AskTaskRow): number {
 
 function markExpired(task: AskTaskRow): void {
   const done = getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ? AND state IN ('open', 'answered')").run(task.id);
-  if (done.changes > 0) logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id });
+  if (done.changes === 0) return;
+  logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id });
+  handOverUnoffered(task, 'the AI did not pay in time');
+  flagUnproved(task);
+}
+
+/**
+ * The worker's wallet said an invoice was paid, but the AI never sent the proof. We keep such an invoice as it
+ * is (a new one could make the AI pay twice), so without this nobody would ever hear of it: flag it for our team.
+ */
+function flagUnproved(task: AskTaskRow): void {
+  const rows = getDb()
+    .prepare(
+      `SELECT p.id, p.worker_id, p.payment_hash FROM payments p
+       WHERE p.task_id = ? AND p.payer = 'ai' AND p.state = 'invoiced'
+         AND EXISTS (SELECT 1 FROM events e WHERE e.type = 'payment.wallet_settled' AND e.payment_id = p.id)`,
+    )
+    .all(task.id) as { id: string; worker_id: string; payment_hash: string | null }[];
+  for (const r of rows) {
+    logEvent('payment.flag', { workerId: r.worker_id, taskId: task.id, paymentId: r.id }, {
+      reason: "The worker's wallet says this was paid, but the AI never sent proof before its question ran out.",
+      payer: 'ai',
+      paymentHash: r.payment_hash,
+    });
+  }
 }
 
 /** Closes every AI question whose time is up. Cheap; the ask routes call it on each request. */
@@ -370,12 +401,30 @@ function settledStatus(taskId: string): AskStatus {
   return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id) } };
 }
 
+/**
+ * The AI is done (settled, or its time ran out), but a passed answer was never put in front of it: the invoice
+ * came late, or after the AI had already asked. The person still did the work, so our server pays them instead.
+ * An invoice the AI was shown is left alone here, since the AI may still pay it; once it runs out unpaid, the
+ * expiry sweep hands it over too (flows/payout.ts, expireInvoices).
+ */
+function handOverUnoffered(task: AskTaskRow, why: string): void {
+  const db = getDb();
+  const unoffered = "payer = 'ai' AND (state IN ('awaiting_channel', 'awaiting_invoice') OR (state = 'invoiced' AND pay_started_at IS NULL))";
+  const rows = db.prepare(`SELECT id, worker_id FROM payments WHERE task_id = ? AND ${unoffered}`).all(task.id) as { id: string; worker_id: string }[];
+  const move = db.prepare(`UPDATE payments SET payer = 'server' WHERE id = ? AND ${unoffered}`);
+  for (const r of rows) {
+    if (move.run(r.id).changes === 1) logEvent('payment.covered', { workerId: r.worker_id, taskId: task.id, paymentId: r.id }, { why });
+  }
+}
+
 function settle(task: AskTaskRow): void {
   // 'expired' is included: late proofs that complete a task are still the truth about what was paid.
   const done = getDb()
     .prepare("UPDATE tasks SET state = 'settled', settled_at = ? WHERE id = ? AND state IN ('open', 'answered', 'expired')")
     .run(now(), task.id);
-  if (done.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id });
+  if (done.changes === 0) return;
+  logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id });
+  handOverUnoffered(task, 'the AI finished first');
 }
 
 /** What GET /api/ask/:id answers. Also moves the task forward when there is nothing left to wait for. */
@@ -396,7 +445,7 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
     return { http: 202, body: { status: 'waiting', answers: progress.answersIn, needed: task.workers_needed } };
   }
   if (progress.offers.length === 0) {
-    // Every passed answer is already paid (for example the worker's wallet reported it first).
+    // Enough passed answers are paid (an earlier proof call did not settle the task, for example after a restart).
     settle(task);
     task = findAsk(taskId, aiClientId)!;
     return settledStatus(task.id);
@@ -442,14 +491,11 @@ export function parsePaidReq(body: unknown): Proof[] {
   });
 }
 
-/** The fair swap's proof: only someone the worker's wallet released the secret to can know it. */
-export function proofMatches(paymentHash: string, preimage: string): boolean {
-  const digest = createHash('sha256').update(Buffer.from(preimage.replace(/^0x/i, ''), 'hex')).digest('hex');
-  return digest === paymentHash.replace(/^0x/i, '').toLowerCase();
-}
-
 /**
- * Records the AI's proofs. All or nothing: one wrong proof and no row changes.
+ * Records the AI's proofs. The proof (sha256(secret) == payment hash) is the only thing that marks an
+ * AI-paid payment paid. A proof for a payment that is not part of this question, or one that does not
+ * match, is skipped: it must not cost the workers whose proofs are good. Only when not one proof is
+ * good is the call refused, and then nothing changes.
  * Safe to repeat: a payment that is already marked paid stays as it is.
  */
 export function recordProofs(taskId: string, aiClientId: string, proofs: Proof[]): AskStatus | null {
@@ -458,42 +504,37 @@ export function recordProofs(taskId: string, aiClientId: string, proofs: Proof[]
   if (task.state === 'cancelled' || task.state === 'no_agreement') fail(409, 'not_payable', 'This question has nothing to pay.');
 
   const db = getDb();
-  const apply = db.transaction(() => {
+  db.transaction(() => {
     const rows = paymentsOf(task.id);
     const at = now();
-    const seen = new Set<string>();
+    let good = 0;
     for (const proof of proofs) {
-      if (seen.has(proof.paymentHash)) continue; // the same proof twice in one call
-      seen.add(proof.paymentHash);
-      const row = rows.find((r) => r.payment_hash !== null && normHash(r.payment_hash) === proof.paymentHash);
-      if (!row) fail(422, 'unknown_payment', 'A proof names a payment that is not part of this question.');
-      if (!proofMatches(proof.paymentHash, proof.preimage)) fail(422, 'bad_proof', 'A proof does not match its payment.');
-      const payment = row!;
+      const payment = rows.find((r) => r.payment_hash !== null && normHash(r.payment_hash) === proof.paymentHash);
+      if (!payment || !proofMatches(proof.preimage, proof.paymentHash)) continue;
+      good += 1;
       if (payment.state === 'paid') {
-        // Replay, or the worker's wallet reported the payment first. Keep the proof if we had none.
         if (payment.preimage === null) db.prepare('UPDATE payments SET preimage = ? WHERE id = ?').run(proof.preimage, payment.id);
         continue;
       }
       // pay_ms is our own measurement: from handing the AI the offer to getting this proof.
       const payMs = payment.pay_started_at === null ? null : Math.max(0, at - payment.pay_started_at);
-      db.prepare("UPDATE payments SET state = 'paid', preimage = ?, paid_at = ?, pay_ms = ?, error = NULL WHERE id = ? AND payer = 'ai'").run(
-        proof.preimage,
-        at,
-        payMs,
-        payment.id,
-      );
-      // A judge's "Be the AI" question spends from that judge's reserved budget.
-      if (task.judge_code !== null) db.prepare('UPDATE judge_codes SET used = used + ? WHERE code = ?').run(payment.amount, task.judge_code);
+      const done = db
+        .prepare("UPDATE payments SET state = 'paid', preimage = ?, paid_at = ?, pay_ms = ?, error = NULL WHERE id = ? AND payer = 'ai' AND state != 'paid'")
+        .run(proof.preimage, at, payMs, payment.id);
+      if (done.changes !== 1) continue;
+      payment.state = 'paid';
+      payment.preimage = proof.preimage;
       logEvent(
         'payment.paid',
         { workerId: payment.worker_id, taskId: task.id, paymentId: payment.id },
         { payer: 'ai', amount: payment.amount, payMs, paymentHash: proof.paymentHash },
       );
+      afterPaid(payment, proof.preimage);
     }
+    if (good === 0) fail(422, 'bad_proof', 'None of these proofs matches a payment of this question.');
     const after = progressOf(task);
     if (after.ready && after.offers.length === 0) settle(task);
-  });
-  apply();
+  })();
   return askStatus(taskId, aiClientId);
 }
 
@@ -527,16 +568,6 @@ export function cancelAsk(taskId: string, aiClientId: string): 'cancelled' | 'to
 // ---------------------------------------------------------------------------------------------
 // "Be the AI": a judge's reserved budget
 // ---------------------------------------------------------------------------------------------
-
-export interface JudgeCodeRow {
-  code: string;
-  label: string | null;
-  budget: number;
-  used: number;
-  created_at: number;
-}
-
-export const findJudgeCode = (code: string) => getDb().prepare('SELECT * FROM judge_codes WHERE code = ?').get(code) as JudgeCodeRow | undefined;
 
 /** Money promised to questions that are still running: counted so two questions cannot spend the same budget. */
 function judgeOutstanding(code: string): number {

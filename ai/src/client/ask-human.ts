@@ -2,17 +2,20 @@
 //
 // The flow is the one we tested end to end on testnet in spike/ai-test/t3_ask_human.mjs:
 //   1. POST the question. The server answers with its price per worker.
-//   2. Poll. While people answer the server says 202; when every checked answer has an invoice it says 402.
+//   2. Poll. While people answer the server says 202; when enough checked answers have an invoice it says 402.
 //   3. For EACH invoice, on the AI's own node: read it, refuse it if it costs more than maxPrice or is
 //      not the invoice the offer described, ask the spending limit, then pay it with a routing hint.
 //   4. Paying returns the payment's secret. The secret opens the locked answer (the fair swap).
 //   5. The opened answer is kept only if it is a valid value for the question. Anything else is thrown away.
 //   6. Send the secrets back as proof, so the workers' receipts are final.
+//   7. Several workers, and something is still unpaid: a payment failed after another went through (so
+//      there is no majority yet), or the server still lists offers after our proofs (an invoice that came
+//      in while we were paying). Ask again for what is unpaid and pay it, at most twice more.
 //
 // Rule for this file: nothing a worker or the server wrote as text may reach the caller. The result
 // holds reason words, numbers, ids that look like ids, and one answer value. That is all.
 import { agreedAnswer, isAnswerType, isSafeId, isValidAnswer } from '../answers.ts';
-import { ServerUnreachableError, type BlitzApi, type StatusReply } from '../api.ts';
+import { ServerUnreachableError, type BlitzApi, type PaidReply, type StatusReply } from '../api.ts';
 import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
 import { acceptAnswer, secretMatchesHash, unlock } from '../unlock.ts';
@@ -51,6 +54,9 @@ type PayOutcome = { kind: 'paid'; preimage: string; fee: number; payMs: number }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const MAX_SERVER_FAILURES_IN_A_ROW = 20;
+/** After a failed payment on a several-worker question: how many more rounds of paying, and how long to wait for each offer list. */
+const MAX_RETRY_ROUNDS = 2;
+const RETRY_WAIT_MS = 30_000;
 
 /** The same rules the server applies, checked here first so a bad question never leaves the program. */
 function questionProblem(q: AskQuestion): boolean {
@@ -213,96 +219,160 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     await sleep(pollMs);
   }
 
-  // ---- 4. the offers: check every one before paying any ----
-  emit('offer', { count: rawOffers.length, total: offersTotal });
-  if (rawOffers.length === 0) return no('server_error');
-  // The AI agreed to pay at most `workers` people. More invoices than that is not what was asked.
-  if (rawOffers.length > workers) return no('too_many_offers');
-  const offers: Offer[] = [];
-  for (const raw of rawOffers) {
-    const offer = parseOffer(raw);
-    if (!offer) return no('offer_invalid');
-    // The same invoice twice would be one answer sold twice.
-    if (offers.some((o) => o.paymentHash === offer.paymentHash || o.paymentId === offer.paymentId)) return no('offer_invalid');
-    offers.push(offer);
-  }
+  /** Polls for the offers still unpaid after a failed payment. null when there are none to retry. */
+  const unpaidOffers = async (): Promise<unknown[] | null> => {
+    const until = Date.now() + RETRY_WAIT_MS;
+    while (Date.now() < until && !opts.signal?.aborted) {
+      await sleep(pollMs);
+      let reply: StatusReply | null = null;
+      try {
+        reply = await api.status(taskId as string);
+      } catch (e) {
+        if (!(e instanceof ServerUnreachableError)) throw e;
+      }
+      if (reply?.kind === 'offers') {
+        offersTotal = reply.total;
+        return reply.offers;
+      }
+      if (reply !== null && reply.kind !== 'waiting' && reply.kind !== 'server_error') return null;
+    }
+    return null;
+  };
 
   const secrets: { paymentHash: string; preimage: string }[] = [];
   const answers: AnswerValue[] = [];
   // Kept in one object because they are changed inside the locked section below.
-  const tally: { discarded: number; payProblem: Reason | null } = { discarded: 0, payProblem: null };
+  const tally: { discarded: number; failed: number; payProblem: Reason | null; proofReply: PaidReply | null } = {
+    discarded: 0,
+    failed: 0,
+    payProblem: null,
+    proofReply: null,
+  };
+  const paidIds = new Set<string>();
 
-  // From here to the last payment nothing else may spend: check, pay and record are one unit.
-  const refusal = await limit.exclusive(async (): Promise<Reason | null> => {
-    for (const [index, offer] of offers.entries()) {
-      let reason: Reason | null;
-      try {
-        reason = judgeInvoice(offer, await node.parseInvoice(offer.invoice), { maxPrice: q.maxPrice, currency });
-      } catch (e) {
-        debug(`parse_invoice: ${e instanceof Error ? e.message : String(e)}`);
-        // The node could not read it: not an invoice. The node not answering is our own problem.
-        reason = e instanceof NodeUnreachableError ? 'wallet_offline' : 'offer_invalid';
-      }
-      if (reason) return reason;
-      emit('checked', { index, amount: offer.amount });
+  /** Checks every offer, then pays them. Offers already paid in an earlier round are left out. Returns a refusal, or null. */
+  const payRound = async (raw: unknown[], firstRound: boolean): Promise<Reason | null> => {
+    // ---- 4. the offers: check every one before paying any ----
+    emit('offer', { count: raw.length, total: offersTotal });
+    if (raw.length === 0) return 'server_error';
+    const offers: Offer[] = [];
+    for (const item of raw) {
+      const offer = parseOffer(item);
+      if (!offer) return 'offer_invalid';
+      // The same invoice twice would be one answer sold twice.
+      if (offers.some((o) => o.paymentHash === offer.paymentHash || o.paymentId === offer.paymentId)) return 'offer_invalid';
+      if (!paidIds.has(offer.paymentId)) offers.push(offer);
     }
-    const amounts = offers.map((o) => o.amount);
-    const limitRefusal = limit.check(amounts, maxFee);
-    if (limitRefusal) return limitRefusal;
-    const total = amounts.reduce((s, a) => s + a, 0);
-    emit('limit_ok', { count: offers.length, total, left: Math.max(0, limit.status().left - total) });
+    // The AI agreed to pay at most `workers` people. More invoices than that is not what was asked.
+    if (offers.length + paidIds.size > workers) return 'too_many_offers';
+    if (offers.length === 0) return firstRound ? 'server_error' : null;
 
-    for (const [index, offer] of offers.entries()) {
-      emit('paying', { index, amount: offer.amount });
-      const outcome = await payOne(node, offer, maxFee, payPollMs, payTimeoutMs, debug);
-      if (outcome.kind === 'failed') {
-        tally.payProblem ??= 'payment_failed';
-        emit('failed', { index, reason: 'payment_failed' });
-        continue;
+    // From here to the last payment nothing else may spend: check, pay and record are one unit.
+    const refusal = await limit.exclusive(async (): Promise<Reason | null> => {
+      for (const [index, offer] of offers.entries()) {
+        let reason: Reason | null;
+        try {
+          reason = judgeInvoice(offer, await node.parseInvoice(offer.invoice), { maxPrice: q.maxPrice, currency });
+        } catch (e) {
+          debug(`parse_invoice: ${e instanceof Error ? e.message : String(e)}`);
+          // The node could not read it: not an invoice. The node not answering is our own problem.
+          reason = e instanceof NodeUnreachableError ? 'wallet_offline' : 'offer_invalid';
+        }
+        if (reason) return reason;
+        emit('checked', { index, amount: offer.amount });
       }
-      if (outcome.kind === 'unknown') {
-        // It may still land. Count the worst case against the limit, so the limit can never be beaten by a slow payment.
-        limit.record(offer.amount + maxFee);
-        tally.payProblem ??= 'payment_timeout';
-        emit('failed', { index, reason: 'payment_timeout' });
-        continue;
-      }
-      limit.record(offer.amount + outcome.fee);
-      payments.push({ paymentId: offer.paymentId, amount: offer.amount, fee: outcome.fee, payMs: outcome.payMs });
-      emit('paid', { index, amount: offer.amount, fee: outcome.fee, payMs: outcome.payMs });
+      const amounts = offers.map((o) => o.amount);
+      const limitRefusal = limit.check(amounts, maxFee);
+      if (limitRefusal) return limitRefusal;
+      const total = amounts.reduce((s, a) => s + a, 0);
+      emit('limit_ok', { count: offers.length, total, left: Math.max(0, limit.status().left - total) });
 
-      // ---- the fair swap: the secret that paying returned opens this worker's answer ----
-      if (secretMatchesHash(outcome.preimage, offer.paymentHash)) secrets.push({ paymentHash: offer.paymentHash, preimage: outcome.preimage });
-      const value = acceptAnswer(await unlock({ ciphertext: offer.ciphertext, iv: offer.iv, preimage: outcome.preimage }), {
-        taskId: taskId as string,
-        answerType: q.answerType,
-        optionCount,
-      });
-      if (value === null) {
-        tally.discarded += 1;
-        emit('discarded', { index });
-      } else {
-        answers.push(value);
-        emit('unlocked', { index });
-      }
-    }
-    return null;
-  });
-  if (refusal) return no(refusal);
+      for (const [index, offer] of offers.entries()) {
+        emit('paying', { index, amount: offer.amount });
+        const outcome = await payOne(node, offer, maxFee, payPollMs, payTimeoutMs, debug);
+        if (outcome.kind === 'failed') {
+          tally.failed += 1;
+          tally.payProblem ??= 'payment_failed';
+          emit('failed', { index, reason: 'payment_failed' });
+          continue;
+        }
+        if (outcome.kind === 'unknown') {
+          // It may still land. Count the worst case against the limit, so the limit can never be beaten by a slow payment.
+          limit.record(offer.amount + maxFee);
+          tally.failed += 1;
+          tally.payProblem ??= 'payment_timeout';
+          emit('failed', { index, reason: 'payment_timeout' });
+          continue;
+        }
+        limit.record(offer.amount + outcome.fee);
+        paidIds.add(offer.paymentId);
+        payments.push({ paymentId: offer.paymentId, amount: offer.amount, fee: outcome.fee, payMs: outcome.payMs });
+        emit('paid', { index, amount: offer.amount, fee: outcome.fee, payMs: outcome.payMs });
 
-  // ---- 5. proof: the worker's receipt becomes final ----
-  if (secrets.length > 0) {
-    for (let attempt = 0; attempt < 3 && !proofSent; attempt += 1) {
+        // ---- the fair swap: the secret that paying returned opens this worker's answer ----
+        if (secretMatchesHash(outcome.preimage, offer.paymentHash)) secrets.push({ paymentHash: offer.paymentHash, preimage: outcome.preimage });
+        const value = acceptAnswer(await unlock({ ciphertext: offer.ciphertext, iv: offer.iv, preimage: outcome.preimage }), {
+          taskId: taskId as string,
+          answerType: q.answerType,
+          optionCount,
+        });
+        if (value === null) {
+          tally.discarded += 1;
+          emit('discarded', { index });
+        } else {
+          answers.push(value);
+          emit('unlocked', { index });
+        }
+      }
+      return null;
+    });
+    if (refusal) return refusal;
+
+    // ---- 5. proof: the worker's receipt becomes final ----
+    const unsent = secrets.filter((x) => !sentProofs.has(x.paymentHash));
+    if (unsent.length === 0) return null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      let reply: PaidReply = 'server_error';
       try {
-        const reply = await api.paid(taskId, secrets);
-        if (reply === 'settled' || reply === 'partial') proofSent = true;
-        else if (reply === 'rejected') break; // sending the same thing again will not help
+        reply = await api.paid(taskId as string, unsent);
       } catch (e) {
         if (!(e instanceof ServerUnreachableError)) throw e;
       }
-      if (!proofSent) await sleep(300 * (attempt + 1));
+      tally.proofReply = reply;
+      if (reply === 'settled' || reply === 'partial') {
+        for (const x of unsent) sentProofs.add(x.paymentHash);
+        proofSent = true;
+        emit('proof_sent', { count: sentProofs.size });
+        break;
+      }
+      if (reply === 'rejected') break; // sending the same thing again will not help
+      await sleep(300 * (attempt + 1));
     }
-    if (proofSent) emit('proof_sent', { count: secrets.length });
+    return null;
+  };
+
+  const sentProofs = new Set<string>();
+  const firstRefusal = await payRound(rawOffers, true);
+  if (firstRefusal) return no(firstRefusal);
+
+  // Step 7. A failed payment with no majority yet: the answers we paid for are only worth something with
+  // the rest. Or the server still lists unpaid offers after our proofs: a person whose invoice came in while
+  // we were paying did the work too, and we agreed to pay up to `workers` people.
+  let failedLastRound = tally.failed;
+  const moreToPay = () =>
+    (failedLastRound > 0 && payments.length > 0 && !agreedAnswer(answers, workers)) || (tally.proofReply === 'partial' && paidIds.size < workers);
+  for (let round = 0; round < MAX_RETRY_ROUNDS && moreToPay(); round += 1) {
+    const again = await unpaidOffers();
+    if (again === null) break;
+    const before = tally.failed;
+    tally.proofReply = null;
+    const refusal = await payRound(again, false);
+    // A refusal now must not throw away an answer that was already paid for and agreed.
+    if (refusal) {
+      if (agreedAnswer(answers, workers)) break;
+      return no(refusal);
+    }
+    failedLastRound = tally.failed - before;
   }
 
   // ---- 6. the answer ----

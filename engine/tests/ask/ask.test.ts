@@ -2,8 +2,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDbForTests, getDb } from '../../src/db.ts';
 import { ASK_LIMITS, expireOverdueAsks } from '../../src/flows/ask.ts';
+import { SWAP_BLOCK_REASON } from '../../src/flows/after-paid.ts';
+import { lockAnswer } from '../../src/fiber/swap.ts';
 import { sha256Hex } from '../../src/util.ts';
-import { addAnswer, addOffer, addPayment, answerWithOffer, ask, call, events, newClient, newSecret, paid, paymentRow, YES, CHOICE, NUM, setTaskState, status, taskRow, type Client } from './helpers.ts';
+import { addAnswer, addJudgeCode, addOffer, addPayment, answerWithOffer, ask, call, events, newClient, newSecret, paid, paymentRow, judgeRow, YES, CHOICE, NUM, setTaskState, status, taskRow, type Client } from './helpers.ts';
 
 let ai: Client;
 beforeEach(() => {
@@ -151,6 +153,21 @@ describe('status', () => {
     expect(taskRow(id).state).toBe('settled');
   });
 
+  it('3 workers who all agree: once 2 of them have offers, the AI gets those; a late third is paid by our server', async () => {
+    const id = await asked({ ...yesNo, workers: 3 });
+    const a = answerWithOffer(id, true, YES);
+    const late = addPayment(id, addAnswer(id, true), YES); // this worker's wallet went offline before it made an invoice
+    expect((await status(ai, id)).status).toBe(202); // 1 offer is not a majority of 3
+    const b = answerWithOffer(id, true, YES);
+    setTaskState(id, 'answered');
+    const offered = await status(ai, id);
+    expect(offered.status).toBe(402);
+    expect(offered.json.offers.map((o: { paymentId: string }) => o.paymentId).sort()).toEqual([a.paymentId, b.paymentId].sort());
+    expect((await paid(ai, id, [a, b])).json).toMatchObject({ status: 'settled', paid: 2 * YES });
+    expect(paymentRow(late)).toMatchObject({ payer: 'server', state: 'awaiting_invoice' });
+    expect(events('payment.covered').map((e) => e.payment_id)).toEqual([late]);
+  });
+
   it("the accounts part's 'answered' mark is enough on its own", async () => {
     const id = await asked({ ...yesNo, workers: 3 });
     answerWithOffer(id, true, YES);
@@ -167,7 +184,7 @@ describe('status', () => {
     expect(await status(ai, id)).toMatchObject({ status: 422, json: { status: 'no_agreement' } });
   });
 
-  it('settles by itself when the worker\'s wallet reported the payment first', async () => {
+  it('settles by itself when every passed answer is already paid', async () => {
     const id = await asked();
     const { paymentId } = answerWithOffer(id, true, YES);
     getDb().prepare("UPDATE payments SET state = 'paid', paid_at = 1 WHERE id = ?").run(paymentId);
@@ -232,23 +249,58 @@ describe('proof of payment', () => {
     expect(paymentRow(secret.paymentId)).toMatchObject({ state: 'invoiced', preimage: null });
     expect(taskRow(id).state).toBe('open');
   });
-  it('one wrong proof among good ones: nothing changes (all or nothing)', async () => {
+  it('one wrong proof among good ones: the good ones count, the wrong one is skipped', async () => {
     const id = await asked({ ...yesNo, workers: 3 });
     const a = answerWithOffer(id, true, YES);
     const b = answerWithOffer(id, true, YES);
     answerWithOffer(id, true, YES);
-    const r = await paid(ai, id, [a, { paymentHash: b.paymentHash, preimage: a.preimage }]);
-    expect(r.status).toBe(422);
-    expect(paymentRow(a.paymentId).state).toBe('invoiced');
-    expect(events('payment.paid')).toHaveLength(0);
+    const unknown = newSecret();
+    const r = await paid(ai, id, [a, { paymentHash: b.paymentHash, preimage: a.preimage }, unknown]);
+    expect(r.status).toBe(402);
+    expect(paymentRow(a.paymentId).state).toBe('paid');
+    expect(paymentRow(b.paymentId).state).toBe('invoiced');
+    expect(events('payment.paid')).toHaveLength(1);
   });
-  it("a valid proof for another task's payment is refused", async () => {
+  it("a judge's budget is spent once, when the payment first becomes paid, never on a replay", async () => {
+    addJudgeCode('JUDGE-BUDGET-1', 10 * YES);
+    const id = await asked({ ...yesNo, workers: 3 });
+    getDb().prepare('UPDATE tasks SET judge_code = ? WHERE id = ?').run('JUDGE-BUDGET-1', id);
+    const a = answerWithOffer(id, true, YES);
+    const b = answerWithOffer(id, true, YES);
+    await paid(ai, id, [a]);
+    expect(judgeRow('JUDGE-BUDGET-1').used).toBe(YES);
+    await paid(ai, id, [a, b]);
+    await paid(ai, id, [a, b]);
+    expect(judgeRow('JUDGE-BUDGET-1').used).toBe(2 * YES);
+  });
+  it('not one good proof: refused and nothing changes', async () => {
     const id = await asked();
-    answerWithOffer(id, true, YES);
+    const mine = answerWithOffer(id, true, YES);
     const otherTask = await asked();
     const other = answerWithOffer(otherTask, true, YES);
-    expect(await paid(ai, id, [other])).toMatchObject({ status: 422, json: { error: 'unknown_payment' } });
+    expect(await paid(ai, id, [other, { paymentHash: mine.paymentHash, preimage: other.preimage }])).toMatchObject({ status: 422, json: { error: 'bad_proof' } });
     expect(paymentRow(other.paymentId).state).toBe('invoiced');
+    expect(paymentRow(mine.paymentId).state).toBe('invoiced');
+  });
+  it('the proof is checked against the answer: a wallet that locked something else is flagged and stopped, the AI still settles', async () => {
+    const id = await asked();
+    const answer = addAnswer(id, true);
+    const paymentId = addPayment(id, answer, YES);
+    const wrong = lockAnswer({ taskId: id, answerId: answer.answerId, type: 'yes_no', value: false });
+    addOffer(paymentId, { paymentHash: wrong.paymentHash, ciphertext: wrong.ciphertext, iv: wrong.iv });
+    expect((await paid(ai, id, [wrong])).json).toMatchObject({ status: 'settled', paid: YES });
+    expect(JSON.parse(events('payment.flag')[0]!.data)).toMatchObject({ problem: 'wrong_answer', payer: 'ai' });
+    expect(getDb().prepare('SELECT blocked, blocked_reason FROM workers WHERE id = ?').get(answer.workerId)).toEqual({ blocked: 1, blocked_reason: SWAP_BLOCK_REASON });
+  });
+  it('a wallet that locked the right answer is not flagged', async () => {
+    const id = await asked();
+    const answer = addAnswer(id, true);
+    const paymentId = addPayment(id, answer, YES);
+    const right = lockAnswer({ taskId: id, answerId: answer.answerId, type: 'yes_no', value: true });
+    addOffer(paymentId, { paymentHash: right.paymentHash, ciphertext: right.ciphertext, iv: right.iv });
+    await paid(ai, id, [right]);
+    expect(events('payment.flag')).toEqual([]);
+    expect((getDb().prepare('SELECT blocked FROM workers WHERE id = ?').get(answer.workerId) as { blocked: number }).blocked).toBe(0);
   });
   it('replay is harmless: same answer, no second event, timing untouched', async () => {
     const id = await asked();
@@ -320,10 +372,51 @@ describe('expiry', () => {
   it('a proof that arrives after expiry is still recorded: the worker was paid', async () => {
     const id = await asked();
     const secret = answerWithOffer(id, true, YES);
+    expect((await status(ai, id)).status).toBe(402); // the AI was shown the offer
     later(60 * 60_000);
     expect((await status(ai, id)).status).toBe(410);
     expect((await paid(ai, id, [secret])).json).toMatchObject({ status: 'settled', paid: YES });
     expect(paymentRow(secret.paymentId).state).toBe('paid');
+  });
+  it('when time runs out, passed answers the AI was never shown are paid by our server; one it was shown is left for now', async () => {
+    const id = await asked({ ...yesNo, workers: 3 });
+    const shown = answerWithOffer(id, true, YES);
+    setTaskState(id, 'answered');
+    expect((await status(ai, id)).status).toBe(402); // the AI is shown the first offer
+    const noInvoice = addPayment(id, addAnswer(id, true), YES);
+    const lateInvoice = answerWithOffer(id, true, YES); // its invoice came after the AI last asked
+    later(60 * 60_000);
+    expect(expireOverdueAsks()).toBe(1);
+    expect(paymentRow(noInvoice)).toMatchObject({ payer: 'server', state: 'awaiting_invoice' });
+    expect(paymentRow(lateInvoice.paymentId)).toMatchObject({ payer: 'server', state: 'invoiced' });
+    expect(paymentRow(shown.paymentId)).toMatchObject({ payer: 'ai', state: 'invoiced' });
+    expect(events('payment.covered').map((e) => e.payment_id).sort()).toEqual([noInvoice, lateInvoice.paymentId].sort());
+  });
+  it('a third invoice that arrives while the AI pays the first two is offered when the AI sends its proofs', async () => {
+    const id = await asked({ ...yesNo, workers: 3 });
+    const a = answerWithOffer(id, true, YES);
+    const b = answerWithOffer(id, true, YES);
+    const third = addPayment(id, addAnswer(id, true), YES);
+    setTaskState(id, 'answered');
+    expect((await status(ai, id)).json.offers).toHaveLength(2);
+    const c = newSecret();
+    addOffer(third, { paymentHash: c.paymentHash });
+    const after = await paid(ai, id, [a, b]);
+    expect(after.status).toBe(402);
+    expect(after.json.offers.map((o: { paymentId: string }) => o.paymentId)).toEqual([third]);
+    expect((await paid(ai, id, [c])).json).toMatchObject({ status: 'settled', paid: 3 * YES });
+  });
+  it("an invoice the worker's wallet says was paid, with no proof by the end, is flagged for our team", async () => {
+    const id = await asked();
+    const silent = answerWithOffer(id, true, YES);
+    expect((await status(ai, id)).status).toBe(402);
+    getDb().prepare("INSERT INTO events (at, type, payment_id) VALUES (?, 'payment.wallet_settled', ?)").run(Date.now(), silent.paymentId);
+    later(60 * 60_000);
+    expect(expireOverdueAsks()).toBe(1);
+    const flags = events('payment.flag');
+    expect(flags.map((e) => e.payment_id)).toEqual([silent.paymentId]);
+    expect(JSON.parse(flags[0].data).reason).toMatch(/never sent proof/);
+    expect(paymentRow(silent.paymentId)).toMatchObject({ payer: 'ai', state: 'invoiced' }); // left as it was
   });
   it('asking sweeps old tasks, so they stop counting as open', async () => {
     const id = await asked();

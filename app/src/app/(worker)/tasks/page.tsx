@@ -16,7 +16,7 @@ import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '@/components/ui/icons'
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import type { AnswerRes, AnswerValue, TaskView } from '@/lib/contract';
+import { PRICE_BY_TYPE, type AnswerRes, type AnswerValue, type TaskView } from '@/lib/contract';
 import { ANSWER_TYPE_LABEL } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
@@ -245,6 +245,22 @@ function TasksFlow() {
           </Notice>
         ) : (
           <>
+            {payLineNearlyUsed(session.worker?.payLineRoom ?? null) && (
+              <Notice
+                tone="wait"
+                title="Your pay line is nearly used up"
+                actions={
+                  <Button size="md" variant="secondary" onClick={() => router.push('/earnings')}>
+                    Go to cash out
+                  </Button>
+                }
+              >
+                <p>
+                  A pay line cannot be topped up, so tasks it could not pay for are hidden. Cash out: everything on it
+                  goes to your own address, and a fresh pay line opens by itself a couple of minutes later.
+                </p>
+              </Notice>
+            )}
             {openError && (
               <Notice tone="wait" title="That task could not be opened">
                 <p>{openError}</p>
@@ -320,4 +336,9 @@ function NoTasks({ isJudge }: { isJudge: boolean }) {
       )}
     </div>
   );
+}
+
+/** True when even the cheapest kind of task no longer fits on the pay line. */
+function payLineNearlyUsed(room: number | null): boolean {
+  return room !== null && room < Math.min(...Object.values(PRICE_BY_TYPE));
 }

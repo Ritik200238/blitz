@@ -37,6 +37,13 @@ export const NODE_NAMES = Object.keys(NODES);
 export const DOOR_PORT = 8439;
 
 export const CKB_RPC_URL = process.env.CKB_RPC_URL || 'https://testnet.ckbapp.dev/';
+// Both public testnet endpoints listed in the Nervos docs (docs.nervos.org, "Public RPC Nodes").
+export const CKB_UPSTREAMS = [CKB_RPC_URL, ...['https://testnet.ckbapp.dev/', 'https://testnet.ckb.dev/'].filter((u) => u !== CKB_RPC_URL)];
+// Our nodes talk to the CKB chain through ckb-rpc-cache.mjs (see the reason in that file).
+export const CKB_CACHE_PORT = 8409;
+export const CKB_CACHE_URL = `http://127.0.0.1:${CKB_CACHE_PORT}/`;
+export const ckbCachePidFile = path.join(nodesDir, 'ckb-rpc-cache.pid');
+export const ckbCacheLogFile = path.join(nodesDir, 'ckb-rpc-cache.log');
 
 export const nodeDir = (name) => path.join(nodesDir, name);
 export const rpcUrl = (name) => `http://127.0.0.1:${NODES[name].rpcPort}`;

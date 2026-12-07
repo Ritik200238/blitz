@@ -10,7 +10,7 @@
 //   node start-nodes.mjs --no-door  do not start the door
 import fs from 'node:fs';
 import path from 'node:path';
-import { NODES, nodeDir, rpcUrl, pidFile, logFile, fnnExe, opsEnvFile, opsDir, pickNodes, DOOR_PORT, doorPidFile, doorLogFile, nodesDir } from './lib/paths.mjs';
+import { NODES, nodeDir, rpcUrl, pidFile, logFile, fnnExe, opsEnvFile, opsDir, pickNodes, DOOR_PORT, doorPidFile, doorLogFile, nodesDir, CKB_CACHE_PORT, ckbCachePidFile, ckbCacheLogFile } from './lib/paths.mjs';
 import { readEnv } from './lib/env.mjs';
 import { fiber, sleep, answers, connectAndVerify, channelsWith, isReady, strip0x, peerIdFromPubkey } from './lib/rpc.mjs';
 import { ownedPid, startDetached, portInUse } from './lib/proc.mjs';
@@ -23,6 +23,15 @@ if (!password || !fs.existsSync(fnnExe)) throw new Error('not set up yet. Run: n
 
 let failed = false;
 const problem = (text) => { failed = true; console.log(`  PROBLEM: ${text}`); };
+
+console.log('0. Local CKB RPC cache (serves the genesis block the nodes need when funding a pay line)');
+if (ownedPid(ckbCachePidFile)) console.log(`  already running (PID ${ownedPid(ckbCachePidFile)})`);
+else if (await portInUse(CKB_CACHE_PORT)) throw new Error(`port ${CKB_CACHE_PORT} is used by another program that these scripts did not start. Stop it first.`);
+else {
+  const env = { ...process.env }; delete env.FIBER_SECRET_KEY_PASSWORD;
+  const pid = await startDetached({ exe: process.execPath, args: [path.join(opsDir, 'ckb-rpc-cache.mjs')], cwd: opsDir, env, logFile: ckbCacheLogFile, pidFile: ckbCachePidFile, what: 'ckb-rpc-cache' });
+  console.log(`  started (PID ${pid}) on 127.0.0.1:${CKB_CACHE_PORT}, log: ${ckbCacheLogFile}`);
+}
 
 console.log('1. Start nodes');
 for (const name of names) {

@@ -179,8 +179,10 @@ function tableFields(b: Uint8Array): Uint8Array[] {
   if (size !== b.length) throw new InvoiceReadError('table size does not match');
   if (size === 4) return [];
   const first = u32(b, 4);
+  if (first % 4 !== 0 || first < 8 || first > size) throw new InvoiceReadError('table header is damaged');
   const count = first / 4 - 1;
   const offsets = Array.from({ length: count }, (_, i) => u32(b, 4 + i * 4)).concat(size);
+  if (offsets[0] !== first || offsets.some((o, i) => i > 0 && o < offsets[i - 1])) throw new InvoiceReadError('table offsets are damaged');
   return offsets.slice(0, -1).map((start, i) => b.subarray(start, offsets[i + 1]));
 }
 
@@ -198,16 +200,34 @@ interface Attrs {
   payee: Uint8Array | null;
 }
 
+/** The single field of a one-field molecule table such as Description or PayeePublicKey. */
+function onlyField(body: Uint8Array): Uint8Array {
+  const fields = tableFields(body);
+  if (fields.length !== 1) throw new InvoiceReadError('attribute is damaged');
+  return fixBytes(fields[0]);
+}
+
+const LAST_ATTR_ID = 10; // TrampolineRouteHint, the last InvoiceAttr in schema/invoice.mol
+
 function readAttrs(vec: Uint8Array): Attrs {
   const attrs: Attrs = { expirySeconds: null, hashAlgorithm: 'ckb_hash', description: null, payee: null };
   for (const item of tableFields(vec)) {
     const id = u32(item, 0);
     const body = item.subarray(4);
-    // InvoiceAttr union order in schema/invoice.mol
-    if (id === 0) attrs.expirySeconds = Number(uintLE(body.subarray(0, 8)));
-    else if (id === 1) attrs.description = new TextDecoder().decode(fixBytes(tableFields(body)[0]));
-    else if (id === 7) attrs.payee = fixBytes(tableFields(body)[0]);
-    else if (id === 8) attrs.hashAlgorithm = body[0] === 1 ? 'sha256' : 'ckb_hash';
+    if (id > LAST_ATTR_ID) throw new InvoiceReadError('unknown invoice attribute');
+    // InvoiceAttr union order in schema/invoice.mol. Where an attribute repeats, the first one counts,
+    // as in Fiber's payee_pub_key().
+    if (id === 0 && attrs.expirySeconds === null) {
+      if (body.length !== 8) throw new InvoiceReadError('expiry is damaged');
+      attrs.expirySeconds = Number(uintLE(body));
+    } else if (id === 1 && attrs.description === null) {
+      attrs.description = new TextDecoder().decode(onlyField(body));
+    } else if (id === 7 && attrs.payee === null) {
+      attrs.payee = onlyField(body);
+    } else if (id === 8) {
+      if (body.length !== 1 || body[0] > 1) throw new InvoiceReadError('unknown payment code type');
+      attrs.hashAlgorithm = body[0] === 1 ? 'sha256' : 'ckb_hash';
+    }
   }
   return attrs;
 }
@@ -216,7 +236,11 @@ function readAttrs(vec: Uint8Array): Attrs {
 const SIGNATURE_GROUPS = 104;
 const CURRENCIES = { fibb: 'Fibb', fibt: 'Fibt', fibd: 'Fibd' } as const;
 
-/** Same padding as Fiber's construct_invoice_preimage: complete the last byte with zero groups. */
+/**
+ * Same padding as Fiber's construct_invoice_preimage: complete the last byte with zero groups.
+ * Fiber hashes its own re-encoding of the decoded data; we hash the groups as written. They are the same for
+ * every invoice fnn makes; a hand-made invoice with extra bytes after the end mark would pass here and not in fnn.
+ */
 function signedBytes(hrp: string, groups: number[]): Uint8Array {
   const padded = [...groups];
   const overhang = (padded.length * 5) % 8;
@@ -253,9 +277,10 @@ export function readFiberInvoice(text: string): ReadInvoice {
     const digest = sha256(signedBytes(hrp, data.slice(1, end)));
     const signature = secp256k1.Signature.fromCompact(sig.subarray(0, 64)).addRecoveryBit(sig[64]);
     const recovered = signature.recoverPublicKey(digest).toRawBytes(true);
-    const named = attrs.payee;
-    if (named && !secp256k1.verify(signature.toCompactRawBytes(), digest, named)) throw new InvoiceReadError('signature does not match the named wallet');
-    signer = toHex(named ?? recovered);
+    // Verify against the named or recovered key either way: verify() also refuses high-S signatures, as Fiber does.
+    const claimed = attrs.payee ?? recovered;
+    if (!secp256k1.verify(signature.toCompactRawBytes(), digest, claimed)) throw new InvoiceReadError('signature does not match the wallet');
+    signer = toHex(claimed);
   }
 
   return {

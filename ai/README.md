@@ -103,7 +103,7 @@ limit, starting from zero.
 Claude Code:
 
 ```
-claude mcp add blitz -e BLITZ_APP_URL=http://localhost:3000 -- node --experimental-strip-types --disable-warning=ExperimentalWarning C:/Users/ritik/FIBER/ai/src/mcp/main.ts
+claude mcp add blitz -e BLITZ_APP_URL=http://localhost:3000 -- node --experimental-strip-types --disable-warning=ExperimentalWarning C:/path/to/blitz/ai/src/mcp/main.ts
 ```
 
 Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`, then restart Claude Desktop):

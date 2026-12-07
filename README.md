@@ -39,7 +39,7 @@ included, has to be trusted for that part.
 | Browser node (`@nervosnetwork/fiber-js`, WASM) | `app/src/wallet/` | Each worker has a real Fiber node in their browser tab. Their key never leaves it |
 | Private channels funded by our hub | `engine/src/flows/onboarding.ts` | After the test passes, our hub opens a 250 CKB pay line to the worker, so they can be paid without any coins of their own |
 | Invoices with our own preimage (`payment_preimage`, `hash_algorithm: sha256`) | `app/src/wallet/`, `ops/demo-worker.mjs` | The preimage is the AES-256-GCM key that locks the answer (the "fair swap" above) |
-| Routing hints to a private channel (`hop_hints`, trampoline flag) | `engine/src/fiber/invoice.ts`, `ai/` | An AI's payment reaches a worker's private pay line through our hub |
+| Routing hints to a private channel (`hop_hints`, trampoline flag) | `engine/src/fiber/invoice.ts`, `ai/src/node-rpc.ts` | An AI's payment reaches a worker's private pay line through our hub |
 | `get_payment` preimage | `engine/src/flows/payout.ts`, `ai/` | Proof of payment, and the key that opens the answer |
 | Standalone watchtower | `ops/watch-door.mjs`, `app/src/wallet/` | A separate node watches every worker's pay line while their tab is closed |
 | Native nodes (fnn v0.10.1) | `ops/` | Our hub, the watchtower, the demo AI's wallet and the demo worker's wallet |
@@ -48,7 +48,7 @@ included, has to be trusted for that part.
 
 | What | Result |
 |---|---|
-| Our server pays a worker's browser wallet | 108–207 ms per payment (2 runs, 19 payments) |
+| Our server pays a worker's browser wallet | 108–207 ms per payment (2 full runs with a new worker each) |
 | An AI pays a worker through our hub, answer unlocked | 70–103 ms (command line), 72 ms (through MCP) |
 | New worker: open link to first pay line ready | 139 s (it opens while they answer; pay that is owed waits and goes out the moment it is ready) |
 | "Check it yourself", all three steps in the browser | 34 ms |
@@ -106,4 +106,5 @@ Or add Blitz to Claude Code as a tool (`ai/README.md`, "MCP server").
 - Fiber RPC ports listen on 127.0.0.1 only. Keys and passwords live in git-ignored `.env` files;
   `node ops/check-secrets.mjs` fails if one ever reaches a tracked file.
 - A worker's wallet key stays in their browser. Our server signs nothing for them.
-- The watchtower is a separate node from our hub, so it can act against our hub too.
+- The watchtower is a separate node from our hub. We still run both, so the next step is a watchtower
+  run by someone else, which would protect workers even from us.

@@ -3,6 +3,7 @@ import { config } from '../../src/config.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { setRpcFetchForTests, type FetchFn } from '../../src/judge/hub-read.ts';
 import { clearNodeCachesForTests } from '../../src/judge/nodes.ts';
+import { adminFailures } from '../../src/session.ts';
 import { sha256Hex } from '../../src/util.ts';
 
 export const ADMIN_PASSWORD = 'test-admin-password-7Qx';
@@ -91,7 +92,9 @@ export function installFakeWallets(): FakeWallets {
 /** Fresh database, test settings, fake wallets. Call in beforeEach. */
 export function freshWorld(): FakeWallets {
   resetDbForTests();
+  adminFailures.clear();
   config.ADMIN_PASSWORD = ADMIN_PASSWORD;
+  config.ENGINE_PROXY_SECRET = '';
   config.HUB_RPC_URL = HUB_URL;
   config.AI_RPC_URL = AI_URL;
   config.CKB_RPC_URL = CHAIN_URL;

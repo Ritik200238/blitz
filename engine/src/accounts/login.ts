@@ -9,11 +9,12 @@ import { randomBytes } from 'node:crypto';
 import type { RegisterRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
-import { fail, type WorkerRow } from '../session.ts';
+import { clientIp, fail, type WorkerRow } from '../session.ts';
 import { newId, newToken, normPubkey, sha256Hex } from '../util.ts';
 import { addressMatchesLock, normLockScript } from './address.ts';
 import { isWalletId, verifyLoginSignature } from './signature.ts';
 import { workerView } from './views.ts';
+import { findJudgeCode } from '../judge/access.ts';
 
 export const LOGIN_NONCE_TTL_MS = 5 * 60_000;
 /** A wallet asking again and again must not fill the table: only its newest few nonces are kept. */
@@ -75,8 +76,8 @@ function deviceIdFor(c: Context): string {
 
 /** We never store the address itself, only a salted hash (enough to spot many sign-ups from one place). */
 function ipHashFor(c: Context): string | null {
-  const ip = (c.req.header('x-forwarded-for') ?? '').split(',')[0]!.trim();
-  if (!ip) return null;
+  const ip = clientIp(c);
+  if (ip === 'unknown') return null;
   const db = getDb();
   let salt = (db.prepare("SELECT value FROM settings WHERE key = 'ip_salt'").get() as { value: string } | undefined)?.value;
   if (!salt) {
@@ -108,10 +109,8 @@ export async function register(c: Context, body: Record<string, unknown>): Promi
 
   const deviceId = deviceIdFor(c);
   const ipHash = ipHashFor(c);
-  const judge =
-    typeof judgeCode === 'string' && judgeCode.length > 0 && judgeCode.length <= 100
-      ? ((db.prepare('SELECT code FROM judge_codes WHERE code = ?').get(judgeCode) as { code: string } | undefined)?.code ?? null)
-      : null;
+  // Same rule as everywhere else a judge code is typed: spaces and lower case are forgiven.
+  const judge = typeof judgeCode === 'string' ? (findJudgeCode(judgeCode)?.code ?? null) : null;
 
   const workerId = db.transaction((): string => {
     const at = now();

@@ -13,6 +13,7 @@ import type {
   AdminStatusRes, AdminTasksRes, AdminWorkerRes,
 } from '../judge/judge-api.ts';
 import { addTask, cancelTask, listTasks } from '../judge/tasks.ts';
+import { Refusal, retryFailedPayment } from '../flows/payout.ts';
 
 export const adminRoutes = new Hono();
 
@@ -97,6 +98,31 @@ adminRoutes.post('/workers/:id/unblock', async (c) => {
   const body = await jsonBody(c);
   if (body.freshStart !== undefined && typeof body.freshStart !== 'boolean') return fail(422, 'bad_fresh_start', 'freshStart must be true or false.');
   return c.json<AdminWorkerRes>({ worker: unblockWorker(c.req.param('id'), body.freshStart !== false) });
+});
+
+/**
+ * Marks a worker as our demo worker (ops/demo-worker.mjs): labelled "demo" everywhere, no test task
+ * (it is our program), and from then on it is shown only AI questions. Safe to call again.
+ */
+adminRoutes.post('/workers/:id/demo', (c) => {
+  const id = c.req.param('id');
+  const db = getDb();
+  if (!db.prepare('SELECT 1 FROM workers WHERE id = ?').get(id)) return fail(404, 'no_worker', 'No such worker.');
+  const changed = db.prepare("UPDATE workers SET is_demo = 1, test_state = 'passed' WHERE id = ? AND (is_demo = 0 OR test_state != 'passed')").run(id);
+  if (changed.changes > 0) logEvent('worker.marked_demo', { workerId: id });
+  const w = db.prepare('SELECT id, is_demo, test_state FROM workers WHERE id = ?').get(id) as { id: string; is_demo: number; test_state: string };
+  return c.json({ worker: { id: w.id, isDemo: w.is_demo === 1, testState: w.test_state } });
+});
+
+// ---- payments ----
+adminRoutes.post('/payments/:id/retry', (c) => {
+  try {
+    const p = retryFailedPayment(c.req.param('id'));
+    return c.json({ payment: { id: p.id, state: p.state, attempts: p.attempts } });
+  } catch (e) {
+    if (e instanceof Refusal) return fail(e.status, e.error, e.message);
+    throw e;
+  }
 });
 
 // ---- budget (read-only) ----

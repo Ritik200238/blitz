@@ -14,20 +14,15 @@
 // (flows/ask.ts, recordProofs), not when the page says so.
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
 import { config } from '../config.ts';
-import type { AnswerType, AnswerValue, ApiError } from '../contract.ts';
+import type { AnswerType, AnswerValue } from '../contract.ts';
 import { expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
 import { findJudgeCode } from '../judge/access.ts';
-import { fail, isPaused, requireAdmin } from '../session.ts';
+import { clientIp, fail, isPaused, requireAdmin } from '../session.ts';
 import { logEvent } from '../events.ts';
+import { FailureLimiter } from '../util.ts';
 
 export const beTheAiRoutes = new Hono();
-
-beTheAiRoutes.use(
-  '*',
-  bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json<ApiError>({ error: 'too_large', message: 'That request is too big.' }, 413) }),
-);
 
 // ---- shapes sent to the page (kept here because contract.ts is frozen; the page has a copy) ----
 export interface BeTheAiStep {
@@ -70,22 +65,23 @@ export interface BeTheAiStatusRes {
 // ---- who is asking ----
 type Asker = { kind: 'judge'; code: string } | { kind: 'admin' };
 
-// Wrong codes are counted so the endpoint cannot be used to guess codes quickly.
-const badCodes: number[] = [];
-function noteBadCode(): void {
-  const cutoff = Date.now() - 60_000;
-  while (badCodes.length > 0 && (badCodes[0] as number) < cutoff) badCodes.shift();
-  badCodes.push(Date.now());
-}
-const tooManyBadCodes = () => badCodes.filter((t) => t > Date.now() - 60_000).length >= 30;
+// Wrong codes are counted so the endpoint cannot be used to guess codes quickly. Per address, so one
+// guesser cannot lock every judge out, plus a ceiling for all addresses together. A valid code is looked
+// at first and always passes: the limits only ever slow down wrong codes. (Codes are about 98 random bits,
+// so being told a guess was right is not a real risk.)
+const BAD_CODE_WINDOW_MS = 60_000;
+export const badCodesByIp = new FailureLimiter(30, BAD_CODE_WINDOW_MS);
+export const badCodesAll = new FailureLimiter(300, BAD_CODE_WINDOW_MS);
 
 function whoIsAsking(c: Context): Asker {
   const given = c.req.header('x-judge-code');
   if (given) {
-    if (tooManyBadCodes()) return fail(429, 'slow_down', 'Too many wrong codes. Wait a minute and try again.');
     const row = findJudgeCode(given);
     if (row) return { kind: 'judge', code: row.code };
-    noteBadCode();
+    const ip = clientIp(c);
+    if (badCodesByIp.blocked(ip) || badCodesAll.blocked('all')) return fail(429, 'slow_down', 'Too many wrong codes. Wait a minute and try again.');
+    badCodesByIp.note(ip);
+    badCodesAll.note('all');
     return fail(401, 'bad_judge_code', 'This judge code is not valid. Open your judge link again.');
   }
   if (c.req.header('authorization')) {

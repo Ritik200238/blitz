@@ -28,7 +28,8 @@ const ROUTES: [string, string][] = [
   ['GET', '/status'], ['POST', '/pause'], ['POST', '/resume'],
   ['GET', '/tasks'], ['POST', '/tasks'], ['POST', '/tasks/t_x/cancel'],
   ['GET', '/judge-codes'], ['POST', '/judge-codes'], ['POST', '/judge-codes/ABCD/budget'], ['DELETE', '/judge-codes/ABCD'],
-  ['GET', '/flags'], ['POST', '/workers/w_x/block'], ['POST', '/workers/w_x/unblock'],
+  ['GET', '/flags'], ['POST', '/workers/w_x/block'], ['POST', '/workers/w_x/unblock'], ['POST', '/workers/w_x/demo'],
+  ['POST', '/payments/p_x/retry'],
   ['GET', '/budget'], ['GET', '/no-such-route'],
 ];
 
@@ -68,6 +69,16 @@ describe('admin: the password lock', () => {
     for (const headers of tries) {
       expect((await app.request('/api/admin/status', { headers })).status).toBe(401);
     }
+  });
+
+  it('too many wrong passwords from one address: that address waits, even with the right one; others do not', async () => {
+    config.ENGINE_PROXY_SECRET = 'test-secret';
+    const from = (ip: string, password: string) => ({ authorization: `Bearer ${password}`, 'x-blitz-client-ip': ip, 'x-blitz-proxy-secret': 'test-secret' });
+    for (let i = 0; i < 10; i++) expect((await get('/status', from('198.51.100.1', 'guess'))).status).toBe(401);
+    const locked = await get('/status', from('198.51.100.1', ADMIN_PASSWORD));
+    expect(locked.status).toBe(429);
+    expect(((await locked.json()) as { error: string }).error).toBe('slow_down');
+    expect((await get('/status', from('198.51.100.2', ADMIN_PASSWORD))).status).toBe(200);
   });
 
   it('nothing changes when the lock refuses', async () => {
@@ -369,5 +380,30 @@ describe('admin: budget (read-only numbers)', () => {
     expect(b.walletReachable).toBe(true);
     expect(b.serverWallet.address).toMatch(/^ckt1/);
     expect(b.serverWallet.onChain).toBeNull();
+  });
+});
+
+describe('admin: demo worker and payment retry', () => {
+  it('marks a worker as our demo worker: labelled demo, test passed, logged once, safe to repeat', async () => {
+    const w = addWorker();
+    for (let i = 0; i < 2; i++) {
+      const res = await post(`/workers/${w.id}/demo`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ worker: { id: w.id, isDemo: true, testState: 'passed' } });
+    }
+    expect(getDb().prepare('SELECT is_demo, test_state FROM workers WHERE id = ?').get(w.id)).toEqual({ is_demo: 1, test_state: 'passed' });
+    expect(getDb().prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'worker.marked_demo' AND worker_id = ?").get(w.id)).toEqual({ n: 1 });
+    expect((await post('/workers/w_nobody/demo')).status).toBe(404);
+  });
+
+  it('tries a failed payment of our server again; refuses anything else', async () => {
+    const w = addWorker();
+    const t = addTaskRow();
+    const p = addPayment(addAnswer(t, w.id, true), w.id, t, { state: 'failed', attempts: 3 });
+    const res = await post(`/payments/${p}/retry`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ payment: { id: p, state: 'awaiting_invoice', attempts: 0 } });
+    expect((await post(`/payments/${p}/retry`)).status).toBe(409);
+    expect((await post('/payments/p_nothing/retry')).status).toBe(404);
   });
 });

@@ -10,21 +10,11 @@
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
-import type { ApiError, AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
+import type { AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
 import { askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
 import { fail, isPaused, requireAiClient } from '../session.ts';
 
 export const askRoutes = new Hono();
-
-// A question is a few hundred characters. Anything bigger is a mistake or an attack.
-askRoutes.use(
-  '*',
-  bodyLimit({
-    maxSize: 16 * 1024,
-    onError: (c) => c.json<ApiError>({ error: 'too_large', message: 'That request is too big.' }, 413),
-  }),
-);
 
 async function jsonBody(c: Context): Promise<unknown> {
   try {

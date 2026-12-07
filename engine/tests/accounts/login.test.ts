@@ -2,6 +2,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app.ts';
+import { config } from '../../src/config.ts';
 import type { RegisterRes, WorkerView } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { LOGIN_NONCE_TTL_MS } from '../../src/accounts/login.ts';
@@ -16,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  config.ENGINE_PROXY_SECRET = '';
 });
 
 const registerBody = (w: TestWallet, nonce: string, signature: string, extra: Record<string, unknown> = {}) => ({
@@ -305,6 +307,12 @@ describe('judge code and ip', () => {
     expect(row<{ judge_code: string | null }>('SELECT judge_code FROM workers WHERE id = ?', notJudge.id).judge_code).toBeNull();
   });
 
+  it('forgives spaces and lower case in a typed judge code, like every other place a code is typed', async () => {
+    getDb().prepare("INSERT INTO judge_codes (code, label, budget, created_at) VALUES ('JUDGE-1', 'Judge one', 1000, 1)").run();
+    const judge = await registerWorker(app, { judgeCode: '  judge-1 ' });
+    expect(row<{ judge_code: string }>('SELECT judge_code FROM workers WHERE id = ?', judge.id).judge_code).toBe('JUDGE-1');
+  });
+
   it('an existing worker can add a judge code by logging in again with it', async () => {
     getDb().prepare("INSERT INTO judge_codes (code, label, budget, created_at) VALUES ('JUDGE-1', 'Judge one', 1000, 1)").run();
     const w = await registerWorker(app);
@@ -314,9 +322,10 @@ describe('judge code and ip', () => {
   });
 
   it('stores a hash of the address the request came from, never the address itself', async () => {
+    config.ENGINE_PROXY_SECRET = 'test-secret';
     const w = makeWallet();
     const nonce = await challenge(app, w.pubkey);
-    await register(registerBody(w, nonce, signLogin(w.priv, nonce)), { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' });
+    await register(registerBody(w, nonce, signLogin(w.priv, nonce)), { 'x-blitz-client-ip': '203.0.113.9', 'x-blitz-proxy-secret': 'test-secret' });
     const stored = row<{ ip_hash: string }>('SELECT ip_hash FROM workers').ip_hash;
     expect(stored).toMatch(/^[0-9a-f]{64}$/);
     expect(stored).not.toBe(sha256Hex('203.0.113.9'));

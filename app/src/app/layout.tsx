@@ -1,9 +1,19 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Blitz: help AI, get paid in 1 second',
-  description: 'AI helpers pay real people a few cents for small tasks. Paid within a second. Practice money only.',
+  title: { default: 'Blitz: help AI, get paid in 1 second', template: '%s · Blitz' },
+  description:
+    'AI helpers pay real people a few cents for small tasks they cannot do alone. Paid within a second of passing the check. Practice money for now.',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f5f2ea' },
+    { media: '(prefers-color-scheme: dark)', color: '#141310' },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

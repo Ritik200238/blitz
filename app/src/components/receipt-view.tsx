@@ -1,0 +1,271 @@
+'use client';
+// The public receipt for one payment: proof that a real task was paid, and how fast.
+// Anyone with the link can read it; no wallet and no sign-in are involved.
+// If the page was rendered while our server was unreachable, the browser keeps trying.
+
+import Link from 'next/link';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, hasSavedSession, isFailure } from '@/lib/api';
+import type { PaymentView, ReceiptRes } from '@/lib/contract';
+import { answerText, coins, demoUsd, seconds, shortId } from '@/lib/format';
+import { LocalTime } from './local-time';
+import { ButtonLink } from './ui/button';
+import { ArrowRightIcon, BoltMark, Spinner } from './ui/icons';
+import { Notice } from './ui/notice';
+
+interface ReceiptViewProps {
+  id: string;
+  initial: ReceiptRes | null;
+  /** The server already told us this receipt does not exist. */
+  missing: boolean;
+  /** Demo dollars per practice coin, if the server render could get it. */
+  rate: number | null;
+}
+
+const UNFINISHED: Record<Exclude<PaymentView['state'], 'paid'>, { title: string; text: string }> = {
+  awaiting_channel: {
+    title: 'Not paid yet',
+    text: "The answer passed its check. The pay is waiting for the worker's pay line to be ready.",
+  },
+  awaiting_invoice: { title: 'Being paid', text: 'The answer passed its check and the payment is being prepared.' },
+  invoiced: { title: 'Being paid', text: 'The answer passed its check and the payment is on its way.' },
+  paying: { title: 'Being paid', text: 'The answer passed its check and the payment is on its way.' },
+  failed: { title: 'Payment failed', text: 'The answer passed its check, but the payment did not go through.' },
+};
+
+export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAtFirst }: ReceiptViewProps) {
+  const [receipt, setReceipt] = useState(initial);
+  const [missing, setMissing] = useState(missingAtFirst);
+  const [rate, setRate] = useState(rateAtFirst);
+  const [isWorker, setIsWorker] = useState(false);
+  useEffect(() => setIsWorker(hasSavedSession()), []);
+
+  // Keep asking while there is nothing to show, or while the payment has not finished.
+  const state = receipt?.payment.state ?? null;
+  const settled = state === 'paid' || state === 'failed';
+  useEffect(() => {
+    if (missing || settled) return;
+    let alive = true;
+    const pull = async () => {
+      try {
+        const res = await api.receipt(id);
+        if (alive) setReceipt(res);
+      } catch (e) {
+        if (alive && isFailure(e, 'not_found')) setMissing(true);
+      }
+    };
+    if (!receipt) void pull();
+    const timer = setInterval(() => void pull(), 2_500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [id, missing, settled, receipt]);
+
+  useEffect(() => {
+    if (rate !== null) return;
+    let alive = true;
+    api
+      .config()
+      .then((c) => alive && setRate(c.demoUsdPerCkb))
+      .catch(() => undefined); // no rate: the receipt simply shows coins only
+    return () => {
+      alive = false;
+    };
+  }, [rate]);
+
+  return (
+    <div className="min-h-dvh">
+      <header className="border-b border-line">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link href="/" className="flex items-center gap-1.5 rounded-control font-display text-lg font-bold tracking-tight">
+            <BoltMark className="size-5 text-money" />
+            Blitz
+          </Link>
+          <p className="text-sm text-ink-3">Help AI, get paid in 1 second</p>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
+        {missing ? (
+          <Notice
+            tone="info"
+            title="We could not find that receipt"
+            actions={
+              <ButtonLink href="/" variant="secondary" size="md">
+                Go to the first page
+              </ButtonLink>
+            }
+          >
+            <p>The link may be cut short or mistyped. Check it and try again.</p>
+          </Notice>
+        ) : !receipt ? (
+          <div role="status" className="flex items-center gap-2 text-ink-2">
+            <Spinner />
+            Loading the receipt. If our server is busy this can take a few seconds; the page keeps trying.
+          </div>
+        ) : (
+          <Slip receipt={receipt} rate={rate} />
+        )}
+
+        {!missing && (
+          <div className="mt-10">
+            {isWorker ? (
+              <ButtonLink href="/earnings" variant="secondary">
+                Back to your earnings
+              </ButtonLink>
+            ) : (
+              <>
+                <p className="text-ink-2">
+                  A real person answered a small question for an AI and was paid for it, here, in about a second.
+                </p>
+                <div className="mt-4">
+                  <ButtonLink href="/start">
+                    Start earning
+                    <ArrowRightIcon />
+                  </ButtonLink>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
+  const p = receipt.payment;
+  const paid = p.state === 'paid';
+  const unfinished = p.state === 'paid' ? null : UNFINISHED[p.state];
+  const human = answerText(p.answer, p.answerType, p.options);
+  const ai = p.aiGuess !== null ? answerText(p.aiGuess, p.answerType, p.options) : null;
+  const agree = p.aiGuess !== null && p.aiGuess === p.answer;
+
+  return (
+    <article className="slip-wrap" aria-labelledby="receipt-title">
+      <div className="slip px-6 pb-10 pt-6 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 id="receipt-title" className="text-xs font-bold uppercase tracking-widest text-ink-2">
+            Receipt
+          </h1>
+          <div className="flex flex-wrap gap-2 text-xs font-semibold">
+            {p.isDemoWorker && (
+              <span className="rounded-full border border-wait/40 bg-wait-soft px-2 py-0.5 text-wait">
+                Demo worker: answered by our own demo account, not a member of the public
+              </span>
+            )}
+            <span className="rounded-full border border-line-strong px-2 py-0.5 text-ink-2">Practice money</span>
+          </div>
+        </div>
+
+        {paid ? (
+          <>
+            <p className="mt-4 flex flex-wrap items-baseline gap-x-3">
+              <span className="font-mono text-5xl font-semibold tracking-tight text-money tabular-nums sm:text-6xl">
+                +{coins(p.amount)}
+              </span>
+              <span className="text-lg font-semibold">practice coins</span>
+              {rate !== null && (
+                <span className="text-sm text-ink-3">
+                  ≈ <span className="font-mono tabular-nums">{demoUsd(p.amount, rate)}</span> demo
+                </span>
+              )}
+            </p>
+            <p className="mt-2 font-display text-2xl font-bold tracking-tight">
+              {p.payMs !== null ? (
+                <>
+                  Paid in <span className="tabular-nums">{seconds(p.payMs)}</span>
+                </>
+              ) : (
+                'Paid'
+              )}
+            </p>
+            {p.paidAt !== null && (
+              <p className="mt-1 text-sm text-ink-2">
+                <LocalTime ms={p.paidAt} />
+              </p>
+            )}
+          </>
+        ) : (
+          <div className="mt-4" role="status">
+            <p className="font-display text-2xl font-bold tracking-tight">{unfinished?.title}</p>
+            <p className="mt-1 text-ink-2">{unfinished?.text}</p>
+            <p className="mt-2 text-sm text-ink-2">
+              Amount: <span className="font-mono tabular-nums">{coins(p.amount)}</span> practice coins
+              {rate !== null && (
+                <>
+                  {' '}
+                  ≈ <span className="font-mono tabular-nums">{demoUsd(p.amount, rate)}</span> demo
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        <div className="slip-rule mt-6 pt-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">The question</p>
+          <p className="mt-1 break-words text-lg font-semibold leading-7">{p.question}</p>
+
+          <dl className={`mt-4 grid gap-3 ${ai !== null ? 'sm:grid-cols-2' : ''}`}>
+            <div className="rounded-control border border-ink bg-card p-3">
+              <dt className="text-xs font-semibold uppercase tracking-wider text-ink-3">A person answered</dt>
+              <dd className="mt-1 break-words text-lg font-semibold">{human}</dd>
+            </div>
+            {ai !== null && (
+              <div className="rounded-control border border-line p-3">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-ink-3">The AI had guessed</dt>
+                <dd className="mt-1 break-words text-lg font-semibold text-ink-2">{ai}</dd>
+              </div>
+            )}
+          </dl>
+          {ai !== null && (
+            <p className="mt-2 text-sm text-ink-2">
+              {agree
+                ? 'The person agreed with the AI, so the AI can now be sure.'
+                : 'The person corrected the AI. That correction is what the AI paid for.'}
+            </p>
+          )}
+        </div>
+
+        <dl className="slip-rule mt-6 space-y-2 pt-5 text-sm">
+          <Row term="Paid by">{p.payer === 'ai' ? 'An AI, through our server' : 'Our server (a Blitz task)'}</Row>
+          {p.fee !== null && p.fee > 0 && (
+            <Row term="Fee, paid by the payer">
+              <span className="font-mono tabular-nums">{coins(p.fee)}</span> practice coins
+            </Row>
+          )}
+          <Row term="Worker's wallet">
+            <span className="font-mono" title={receipt.workerPubkey}>
+              {shortId(receipt.workerPubkey, 8, 6)}
+            </span>
+          </Row>
+          {p.paymentHash && (
+            <Row term="Payment proof code">
+              <span className="font-mono" title={p.paymentHash}>
+                {shortId(p.paymentHash, 10, 6)}
+              </span>
+            </Row>
+          )}
+          <Row term="Receipt number">
+            <span className="break-all font-mono">{p.id}</span>
+          </Row>
+        </dl>
+
+        <p className="slip-rule mt-6 pt-4 text-xs leading-5 text-ink-3">
+          Practice money: these coins have no real value yet. The payment itself really happened, in the time
+          shown; the dollar figure uses a demo rate.
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function Row({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap justify-between gap-x-4 gap-y-0.5">
+      <dt className="text-ink-2">{term}</dt>
+      <dd className="min-w-0 text-right font-medium">{children}</dd>
+    </div>
+  );
+}

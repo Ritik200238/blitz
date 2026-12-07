@@ -1,1 +1,230 @@
 @import "tailwindcss";
+
+/*
+  Blitz look: a pay slip, not a crypto app.
+  Warm paper, dark ink, and ONE colour with a job: green means money. Amber means "waiting",
+  red means "this did not work". Nothing is coloured for decoration.
+
+  No web fonts: the wallet needs a cross-origin isolated page, so nothing may load from another
+  site. System fonts also cover Hindi, Tamil and the other scripts our questions use.
+*/
+
+:root {
+  color-scheme: light;
+  --paper: #f5f2ea;
+  --card: #fffdf8;
+  --sunk: #ebe6da;
+  --ink: #1b1915;
+  --ink-2: #575147; /* 6.9:1 on paper */
+  --ink-3: #6b6558; /* 5.1:1 on paper: small labels still pass AA */
+  --line: #ddd6c6;
+  --line-strong: #b9b09c;
+  --money: #0b6b36; /* 5.9:1 on paper */
+  --money-soft: #dcefdf;
+  --on-money: #ffffff;
+  --wait: #7d4a00;
+  --wait-soft: #f8ead0;
+  --bad: #a3251a;
+  --bad-soft: #fae3df;
+  --focus: #1b1915;
+  --slip-shadow: rgb(27 25 21 / 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Not an inverted copy: surfaces get lighter as they come forward, and the ink is a soft white. */
+  :root {
+    color-scheme: dark;
+    --paper: #141310;
+    --card: #1e1c18;
+    --sunk: #0f0e0c;
+    --ink: #f2eee5;
+    --ink-2: #bbb4a5;
+    --ink-3: #a09989;
+    --line: #322f28;
+    --line-strong: #575245;
+    --money: #62d08c;
+    --money-soft: #143021;
+    --on-money: #0b1a11;
+    --wait: #f0bb58;
+    --wait-soft: #32260c;
+    --bad: #ff9a8b;
+    --bad-soft: #3a1713;
+    --focus: #f2eee5;
+    --slip-shadow: rgb(0 0 0 / 0.4);
+  }
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-sunk: var(--sunk);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-money: var(--money);
+  --color-money-soft: var(--money-soft);
+  --color-on-money: var(--on-money);
+  --color-wait: var(--wait);
+  --color-wait-soft: var(--wait-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
+    "Nirmala UI", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
+    sans-serif;
+  /* Money and times are set in mono so digits never jump when a number changes. */
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Radius by role: things you press, things that hold content, small labels. */
+  --radius-control: 0.75rem;
+  --radius-card: 1.125rem;
+  --radius-slip: 0.375rem;
+
+  /* One curve for everything that arrives. */
+  --ease-arrive: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  /* One focus style everywhere, only for keyboard users. Ink on paper: always more than 3:1. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: var(--money-soft);
+    color: var(--ink);
+  }
+}
+
+/* ---- the pay slip: a torn-off paper edge, used for the Paid moment and receipts ---- */
+.slip-wrap {
+  filter: drop-shadow(0 1px 0 var(--line-strong)) drop-shadow(0 12px 20px var(--slip-shadow));
+}
+.slip {
+  --tooth: 14px;
+  background: var(--card);
+  border-radius: var(--radius-slip) var(--radius-slip) 0 0;
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
+}
+.slip-rule {
+  border-top: 1px dashed var(--line-strong);
+}
+
+/* ---- motion: only where it says something, and never for people who asked for none ---- */
+.sweep-fill {
+  transform-origin: left center;
+}
+.tick-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .anim-rise {
+    animation: rise 320ms var(--ease-arrive) both;
+  }
+  .anim-pop {
+    animation: pop 380ms var(--ease-arrive) both;
+  }
+  /* The bar crosses in exactly the time the payment took (--pay-ms comes from the measured time). */
+  .sweep-fill {
+    animation: sweep var(--pay-ms, 400ms) linear both;
+  }
+  .tick-path {
+    stroke-dashoffset: 24;
+    animation: draw 260ms var(--ease-arrive) forwards;
+    animation-delay: var(--pay-ms, 400ms);
+  }
+  .anim-flash {
+    animation: flash 900ms ease-out both;
+  }
+  .anim-breathe {
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+  .anim-slide {
+    animation: slide 1.4s ease-in-out infinite;
+  }
+  .anim-spin {
+    animation: spin 0.8s linear infinite;
+  }
+  .anim-toast {
+    animation: toast-in 300ms var(--ease-arrive) both;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+}
+@keyframes sweep {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes flash {
+  from {
+    background-color: var(--money-soft);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}

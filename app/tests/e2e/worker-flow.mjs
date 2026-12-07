@@ -72,7 +72,7 @@ try {
   while (paid < WANT_PAID && Date.now() < deadline) {
     const main = await page.locator('main').innerText();
     const firstTask = page.locator('main ul li button').first();
-    if (await firstTask.isVisible().catch(() => false) && answered < WANT_PAID + 6) {
+    if (await firstTask.isVisible().catch(() => false) && answered < WANT_PAID + 20) {
       await firstTask.click();
       await page.locator('article').first().waitFor({ timeout: 20_000 });
       const a = await answerShown(page);
@@ -91,6 +91,8 @@ try {
     const w = db.prepare(`SELECT coins_state, channel_state, channel_error FROM workers ORDER BY created_at DESC LIMIT 1`).get();
     const p = db.prepare(`SELECT state, count(*) n, min(pay_ms) mn, max(pay_ms) mx FROM payments GROUP BY state`).all();
     log('engine', { worker: w, payments: p });
+    // Queued pay lands without a 'Paid in' screen, so count what the engine actually paid this worker.
+    paid = Math.max(paid, db.prepare(`SELECT count(*) n FROM payments WHERE state = 'paid' AND worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1)`).get().n);
   }
   await page.goto(BASE + '/earnings'); await sleep(3000); await shot(page, 'earnings');
   const pays = db.prepare(`SELECT pay_ms, amount, fee, state FROM payments ORDER BY created_at`).all();

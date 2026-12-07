@@ -17,8 +17,14 @@ Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Netwo
   speaks MCP (Claude Code, Claude Desktop). The AI pays the person from its own Fiber wallet, within a
   spending limit it sets, and only then can it read the answer.
 - **Check any receipt yourself.** Every paid receipt has a "Check it yourself" button. The visitor's own
-  browser proves, without asking our server, that the worker's wallet asked for exactly this payment,
-  that the payer really paid, and that the payment is what unlocked the answer.
+  browser checks, without asking our server, that the worker's wallet signed the request for exactly
+  this payment, that the key matches the payment's proof code, and that this key is what unlocks the
+  answer shown. (That the money moved is our record; see the limits below.)
+- **Fair to workers when things go wrong.** If a task closes while someone is on it, they get a small
+  fee for their time. If an AI goes quiet and does not pay, our server pays the person instead, and the
+  receipt says so. Our books are checked every 30 s against the money that really reached each pay line.
+- **Cash out, and check the chain.** One button closes the pay line and sends everything to the worker's
+  own address; the page then reads that address's balance from the CKB chain, with an explorer link.
 
 ## Why this needs Fiber
 
@@ -65,9 +71,9 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
 | Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |
 | | Tested on desktop Chrome. Phones can pause a browser wallet in the background (Fiber docs); not tested |
-| | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet |
+| | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet; the setup kit is in `ops/deploy/` (NOT TESTED) |
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
-| | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money |
+| | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money. Our hub's view of each pay line catches it within about 90 s and flags the worker (`engine/src/flows/reconcile.ts`; the balance rule was checked on 3 live pay lines, the flag itself NOT VERIFIED live) |
 | | The AI's spending limit lives in its own program, one per running copy. The money in its pay line is the hard cap |
 
 ## Run it locally

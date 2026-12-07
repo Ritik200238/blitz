@@ -1,0 +1,147 @@
+// Database tables (SQLite). The database is the meeting point between the parts of the engine:
+// one part writes a row, another part's ticker notices it. See docs/ARCHITECTURE.md.
+// Amounts are shannons (INTEGER). Times are ms since 1970 (INTEGER). JSON is stored as TEXT.
+
+export const SCHEMA = `
+CREATE TABLE IF NOT EXISTS workers (
+  id TEXT PRIMARY KEY,                       -- 'w_' + random
+  pubkey TEXT NOT NULL UNIQUE,               -- wallet id: Fiber node pubkey, 66 hex chars, no 0x, lowercase
+  address TEXT NOT NULL,                     -- the wallet's CKB testnet address
+  lock_script TEXT NOT NULL,                 -- JSON {code_hash, hash_type, args}
+  device_id TEXT NOT NULL,                   -- from the httpOnly device cookie (one wallet per browser gets coins)
+  ip_hash TEXT,
+  session_hash TEXT NOT NULL,                -- sha256 hex of the bearer token
+  is_demo INTEGER NOT NULL DEFAULT 0,        -- our own demo worker; labelled "demo" everywhere
+  judge_code TEXT,                           -- set when registered through a judge link
+  test_state TEXT NOT NULL DEFAULT 'none',   -- none | passed | failed
+  test_attempts INTEGER NOT NULL DEFAULT 0,
+  coins_state TEXT NOT NULL DEFAULT 'none',  -- none | sending | sent | confirmed | failed | denied
+  coins_tx TEXT,
+  coins_denied_reason TEXT,                  -- device | daily_cap
+  coins_sent_at INTEGER,
+  channel_state TEXT NOT NULL DEFAULT 'none',-- none | opening | ready | closing | closed | failed
+  channel_id TEXT,
+  channel_outpoint TEXT,
+  channel_attempts INTEGER NOT NULL DEFAULT 0,
+  channel_error TEXT,
+  channel_opened_at INTEGER,
+  channel_ready_at INTEGER,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  blocked_reason TEXT,
+  golden_seen INTEGER NOT NULL DEFAULT 0,    -- hidden checks answered
+  golden_correct INTEGER NOT NULL DEFAULT 0,
+  hub_connected INTEGER NOT NULL DEFAULT 0,  -- from the last sync
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS workers_device ON workers(device_id);
+CREATE INDEX IF NOT EXISTS workers_session ON workers(session_hash);
+
+CREATE TABLE IF NOT EXISTS login_nonces (
+  nonce TEXT PRIMARY KEY,
+  pubkey TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,                       -- 't_' + random
+  kind TEXT NOT NULL,                        -- platform | ai | golden | test
+  question TEXT NOT NULL,
+  context TEXT,
+  answer_type TEXT NOT NULL,                 -- yes_no | choice | number
+  options TEXT,                              -- JSON string[] for choice
+  price INTEGER NOT NULL,                    -- per worker
+  workers_needed INTEGER NOT NULL DEFAULT 1, -- 1, or 3 for majority
+  ai_client_id TEXT,                         -- kind = ai
+  ai_guess TEXT,                             -- JSON AnswerValue; never sent to workers
+  max_price INTEGER,
+  judge_code TEXT,                           -- "Be the AI" asks made with a judge code
+  state TEXT NOT NULL DEFAULT 'open',        -- open | answered | settled | expired | cancelled | no_agreement
+  result TEXT,                               -- JSON AnswerValue: the agreed answer
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  settled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state, kind);
+
+-- Right answers live in their own table so a task row can be sent to a browser without leaking them.
+CREATE TABLE IF NOT EXISTS known_answers (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id),
+  answer TEXT NOT NULL,                      -- JSON AnswerValue
+  use TEXT NOT NULL                          -- test | hidden
+);
+
+CREATE TABLE IF NOT EXISTS answers (
+  id TEXT PRIMARY KEY,                       -- 'a_' + random
+  task_id TEXT NOT NULL REFERENCES tasks(id),
+  worker_id TEXT NOT NULL REFERENCES workers(id),
+  value TEXT,                                -- JSON AnswerValue; NULL while only started
+  check_state TEXT NOT NULL DEFAULT 'started', -- started | pending | passed | failed
+  check_reason TEXT,
+  started_at INTEGER NOT NULL,
+  submitted_at INTEGER,
+  duration_ms INTEGER,
+  UNIQUE(task_id, worker_id)
+);
+CREATE INDEX IF NOT EXISTS answers_worker ON answers(worker_id);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,                       -- 'p_' + random
+  answer_id TEXT NOT NULL UNIQUE REFERENCES answers(id),
+  worker_id TEXT NOT NULL REFERENCES workers(id),
+  task_id TEXT NOT NULL REFERENCES tasks(id),
+  payer TEXT NOT NULL,                       -- 'server' | 'ai'
+  amount INTEGER NOT NULL,
+  fee INTEGER,
+  state TEXT NOT NULL,                       -- awaiting_channel | awaiting_invoice | invoiced | paying | paid | failed
+  invoice TEXT,
+  payment_hash TEXT,
+  ciphertext TEXT,
+  iv TEXT,
+  last_hop TEXT,                             -- JSON LastHop
+  preimage TEXT,                             -- proof of payment, known once paid
+  pay_started_at INTEGER,
+  pay_ms INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  invoiced_at INTEGER,
+  paid_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS payments_worker ON payments(worker_id, state);
+CREATE INDEX IF NOT EXISTS payments_hash ON payments(payment_hash);
+CREATE INDEX IF NOT EXISTS payments_task ON payments(task_id);
+
+CREATE TABLE IF NOT EXISTS ai_clients (
+  id TEXT PRIMARY KEY,                       -- 'ai_' + random
+  name TEXT NOT NULL,
+  api_key_hash TEXT NOT NULL UNIQUE,         -- sha256 hex of the api key
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS judge_codes (
+  code TEXT PRIMARY KEY,
+  label TEXT,
+  budget INTEGER NOT NULL,                   -- shannons reserved for this judge
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+-- Feed for the Inside view and for debugging. Never put secrets here.
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,
+  type TEXT NOT NULL,                        -- e.g. worker.registered, test.passed, coins.sent, payline.ready, answer.passed, payment.paid
+  worker_id TEXT,
+  task_id TEXT,
+  payment_id TEXT,
+  data TEXT                                  -- JSON
+);
+CREATE INDEX IF NOT EXISTS events_at ON events(at);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,                      -- paused ('1'|'0'), ...
+  value TEXT NOT NULL
+);
+`;

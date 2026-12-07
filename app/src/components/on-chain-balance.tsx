@@ -1,0 +1,64 @@
+'use client';
+// What the worker's own address holds on the CKB chain, read from the chain through our server.
+// Shown once the pay line is closing or closed: the wallet's own view of a pay line can lag after a forced
+// close, the chain does not (BUILD-PLAN section 9).
+
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
+import type { OnChainRes } from '@/lib/contract';
+import { coins } from '@/lib/format';
+import { ExternalIcon, Spinner } from './ui/icons';
+
+const REFRESH_MS = 15_000;
+
+export function OnChainBalance() {
+  const [res, setRes] = useState<OnChainRes | null>(null);
+  const [problem, setProblem] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const pull = async () => {
+      try {
+        const r = await api.onChain();
+        if (alive) {
+          setRes(r);
+          setProblem(false);
+        }
+      } catch {
+        if (alive) setProblem(true);
+      }
+    };
+    void pull();
+    const timer = setInterval(() => void pull(), REFRESH_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  if (!res) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-ink-2" role="status">
+        {problem ? 'We could not read the chain just now; trying again.' : (<><Spinner /> Reading your address on the chain…</>)}
+      </p>
+    );
+  }
+  return (
+    <div className="rounded-control border border-line p-3 text-sm">
+      <p className="text-ink-2">Your own wallet address holds, on the chain right now</p>
+      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">{coins(res.shannons)} practice coins</p>
+      <p className="mt-1 text-xs text-ink-3">
+        Read from block {res.blockNumber.toLocaleString('en-US')}, refreshed every {REFRESH_MS / 1000} s.{' '}
+        <a
+          href={`https://testnet.explorer.nervos.org/address/${res.address}`}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-ink"
+        >
+          Check it on the public record
+          <ExternalIcon className="size-3.5" />
+        </a>
+      </p>
+    </div>
+  );
+}

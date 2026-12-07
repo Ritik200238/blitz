@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { CashOut } from '@/components/cash-out';
+import { OnChainBalance } from '@/components/on-chain-balance';
 import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
@@ -158,6 +159,12 @@ function Earnings() {
           <div className="mt-3">
             <CashOut />
           </div>
+          {/* After a close, forced or not, the chain is the truth about what reached the worker's address. */}
+          {worker && (worker.payLineState === 'closing' || worker.payLineState === 'closed') && (
+            <div className="mt-3">
+              <OnChainBalance />
+            </div>
+          )}
         </div>
       </div>
     </section>

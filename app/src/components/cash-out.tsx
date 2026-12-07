@@ -9,6 +9,7 @@
 
 import { useState } from 'react';
 import { useWallet } from '@/wallet/react';
+import { OnChainBalance } from './on-chain-balance';
 import { useSession } from '@/lib/session';
 import { shortId } from '@/lib/format';
 import { Button } from './ui/button';
@@ -115,7 +116,7 @@ export function CashOut() {
           <p className="text-sm font-semibold">Before you do this</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6 text-ink-2">
             <li>It takes about 70 seconds. Keep this page open until it says it is done.</li>
-            <li>Your pay line closes. You cannot be paid for tasks with this wallet afterwards.</li>
+            <li>Your pay line closes. A new one opens by itself a couple of minutes later while this page is open, so you can keep earning.</li>
             <li>
               This is the least-tested part of Blitz. If it fails, your money stays on your pay line and we say so
               here.
@@ -217,7 +218,11 @@ function Finished({ closed, txHash, address }: { closed: boolean; txHash: string
           <span className="font-mono text-xs">({shortId(txHash, 10, 6)})</span>
         </p>
       )}
-      <p>To be paid for tasks again, this wallet would need a new pay line. Blitz cannot reopen one yet.</p>
+      <OnChainBalance />
+      <p>
+        Want to keep earning? Leave this page open: a new pay line opens by itself a couple of minutes after this one
+        has closed, and pay for any work you do meanwhile waits for it.
+      </p>
     </Notice>
   );
 }

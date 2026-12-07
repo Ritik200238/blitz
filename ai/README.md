@@ -80,6 +80,49 @@ npm run service        # listens on 127.0.0.1:8450
   from a web page (any `Origin` header is refused), so a page in a browser cannot make it pay.
   The engine's `/api/be-the-ai` is the only door for judges.
 
+## MCP server: let any AI assistant ask a human
+
+`npm run mcp` starts an MCP server over stdio (`src/mcp/main.ts`). Any MCP client (Claude Code,
+Claude Desktop, ...) can then hire a person through Blitz and pay them from the AI's own wallet.
+
+- `ask_human`: `question`, `answerType` (`yes_no` | `choice` | `number`), `options` (choice only),
+  `context`, `maxPriceCkb`, `workers` (1 or 3), `guess`. Runs the whole ask-and-pay flow above and
+  returns the answer, the AI's guess next to it, what was paid plus fee, the payment time in ms and
+  the receipt links (`<BLITZ_APP_URL>/receipt/<paymentId>`). A call takes about 20-60 s; when the
+  client asks for progress, every step is sent as a progress note, and a "still waiting" note at
+  least every 10 s.
+- `spending_status`: the limit per payment and per hour, what was spent this hour, what is left, and
+  the money in the wallet.
+
+Refusals and failures (over the limit, nobody answered, engine down, bad arguments) come back as
+tool errors in plain words. Logs go to stderr. The settings are the ones below, read from `ai/.env`,
+so the API key does not go into the client's config. `BLITZ_APP_URL` (default `http://localhost:3000`)
+sets the receipt links. Each client starts its own server process, so each has its own spending
+limit, starting from zero.
+
+Claude Code:
+
+```
+claude mcp add blitz -e BLITZ_APP_URL=http://localhost:3000 -- node --experimental-strip-types --disable-warning=ExperimentalWarning C:/Users/ritik/FIBER/ai/src/mcp/main.ts
+```
+
+Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`, then restart Claude Desktop):
+
+```json
+{
+  "mcpServers": {
+    "blitz": {
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "C:\\Users\\ritik\\FIBER\\ai\\src\\mcp\\main.ts"],
+      "env": { "BLITZ_APP_URL": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+Check it against the real engine and wallet (asks one yes/no question, pays up to 1 CKB of practice
+money, checks the receipt): `npm run e2e:mcp`.
+
 ## Settings (environment or `ai/.env`, never committed)
 
 | Name | Meaning | Default |
@@ -93,6 +136,7 @@ npm run service        # listens on 127.0.0.1:8450
 | `AI_MAX_PER_PAYMENT_CKB` | limit for one payment | `1` |
 | `AI_MAX_PER_HOUR_CKB` | limit for one hour, with fees | `10` |
 | `AI_MAX_FEE_CKB` | most one payment may cost in fees | `0.01` |
+| `BLITZ_APP_URL` | the app, for receipt links (MCP server) | `http://localhost:3000` |
 
 Make a key (shown once; only its hash is stored). Use `--demo` for the demo AI that serves judges:
 
@@ -114,9 +158,10 @@ the limit, to stay on the safe side.
 ## Tests
 
 ```
-npm test            # fake node + fake server: the 7 cases, 3 workers, limits, the demo program
+npm test            # fake node + fake server: the 7 cases, 3 workers, limits, the demo program, the MCP server
 npm run typecheck
 npm run e2e         # REAL testnet nodes; needs ops/nodes/state.json. See the top of test/e2e-native.mjs
+npm run e2e:mcp     # the MCP server against the REAL running engine and AI wallet (pays up to 1 CKB)
 ```
 
 The real-node run starts its own worker node (`ops/nodes/askworker`, ports 8477/8478) and its own

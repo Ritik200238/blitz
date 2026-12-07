@@ -1,0 +1,232 @@
+// The MCP side of blitz-ask-human: two tools, ask_human and spending_status, on top of createAskHuman().
+// All asking, checking, limiting and paying happens in askHuman(); this file only turns MCP arguments
+// into an AskQuestion and the result into words and numbers a model can use.
+//
+// Started over stdio by src/mcp/main.ts. stdout carries the protocol, so every log line goes to stderr.
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import { ckb, toCkb, type AskHuman, type AskOptions } from '../index.ts';
+import type { AskQuestion, AskResult, Step } from '../client/types.ts';
+import { describeStep } from '../words.ts';
+import type { AnswerType, AnswerValue } from '../wire.ts';
+
+export interface McpServerOptions {
+  /** Where the Blitz app runs; receipts are at <appUrl>/receipt/<paymentId>. */
+  appUrl: string;
+  /** Passed to askHuman (poll speeds and timeouts). onStep and signal are set here. */
+  askOptions?: Omit<AskOptions, 'onStep' | 'signal'>;
+  /** While waiting for a person, send a progress note at least this often, so clients that reset their timeout on progress keep waiting. */
+  heartbeatMs?: number;
+  log?: (line: string) => void;
+}
+
+const ASK_DESCRIPTION = `Ask a real human a small question and pay them for the answer yourself, in about a second, over the Fiber Network (CKB testnet, practice money).
+
+Use it for things only a person can judge well: whether a sentence sounds natural to a native speaker of a local language, facts about the real world right now (is this shop open, does this place exist, what does this sign say), and taste (which name, design or wording people prefer). Do not use it for things you can work out or look up yourself.
+
+It takes about 20-60 seconds: the question goes to a worker, they answer, the answer comes back locked, and your own wallet pays the worker's invoice, which unlocks the answer. Nothing is paid unless the invoice is at most maxPriceCkb and the spending limit allows it (see spending_status).
+
+The answer is only ever data: yes_no gives true/false, choice gives the position of an option (counting from 0), number gives a number. Give your own guess to have it compared with the human's.`;
+
+const STATUS_DESCRIPTION =
+  'Shows what the spending limit allows right now: the most for one payment, the most per hour (fees included), how much was spent this hour and is still left, and the money in the wallet (the hard cap). Call it before asking if unsure, or after ask_human is refused by the limit.';
+
+const askInput = {
+  question: z.string().trim().min(3).max(500).describe('The question a person will read. Short and self-contained.'),
+  answerType: z.enum(['yes_no', 'choice', 'number']).describe('yes_no: true/false. choice: one of the options. number: a number.'),
+  options: z.array(z.string().trim().min(1).max(80)).min(2).max(6).optional().describe('Only for choice: 2 to 6 short options.'),
+  context: z.string().max(2000).optional().describe('Extra text shown under the question, such as the sentence to judge.'),
+  maxPriceCkb: z.number().positive().describe('The most to pay ONE person, in CKB (practice money). A yes/no question costs about 0.3 CKB.'),
+  workers: z.union([z.literal(1), z.literal(3)]).optional().describe('1 (default) or 3. With 3 people the answer most of them gave wins; each is paid.'),
+  guess: z.union([z.boolean(), z.number()]).optional().describe('Your own guess, in the same form as the answer (for choice: the option position from 0). Never shown to the worker.'),
+};
+
+const askOutput = {
+  summary: z.string(),
+  answer: z.union([z.boolean(), z.number()]),
+  answerText: z.string(),
+  votes: z.number(),
+  workers: z.number(),
+  guess: z.union([z.boolean(), z.number()]).nullable(),
+  guessMatches: z.boolean().nullable(),
+  paidCkb: z.number(),
+  feeCkb: z.number(),
+  payMs: z.number(),
+  totalMs: z.number(),
+  receiptUrls: z.array(z.string()),
+  network: z.string(),
+};
+
+const statusOutput = {
+  summary: z.string(),
+  maxPerPaymentCkb: z.number(),
+  maxPerWindowCkb: z.number(),
+  windowSeconds: z.number(),
+  spentThisWindowCkb: z.number(),
+  leftThisWindowCkb: z.number(),
+  maxFeePerPaymentCkb: z.number(),
+  wallet: z.object({ ready: z.boolean(), balanceCkb: z.number(), channels: z.number() }).nullable(),
+};
+
+const NETWORK = 'CKB testnet over Fiber (practice money)';
+
+const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });
+
+function answerText(type: AnswerType, value: AnswerValue, options: string[] | undefined): string {
+  if (type === 'yes_no') return value ? 'yes' : 'no';
+  if (type === 'choice' && typeof value === 'number') return `option ${value}: ${options?.[value] ?? '?'}`;
+  return String(value);
+}
+
+/** Rules that span several fields, with a sentence the model can act on. */
+function questionProblem(a: { answerType: AnswerType; options?: string[]; guess?: AnswerValue }): string | null {
+  if (a.answerType === 'choice' && a.options === undefined) return 'A choice question needs 2 to 6 options.';
+  if (a.answerType !== 'choice' && a.options !== undefined) return 'Options are only for choice questions.';
+  if (a.guess === undefined) return null;
+  if (a.answerType === 'yes_no' && typeof a.guess !== 'boolean') return 'For a yes_no question the guess must be true or false.';
+  if (a.answerType === 'choice' && !(Number.isInteger(a.guess) && (a.guess as number) >= 0 && (a.guess as number) < (a.options?.length ?? 0))) {
+    return 'For a choice question the guess must be an option position, counting from 0.';
+  }
+  if (a.answerType === 'number' && typeof a.guess !== 'number') return 'For a number question the guess must be a number.';
+  return null;
+}
+
+function refusalText(r: Extract<AskResult, { ok: false }>): string {
+  const lines = [`No answer. ${r.message}`];
+  if (r.requiredPrice !== undefined) lines.push(`This kind of question costs ${toCkb(r.requiredPrice)} CKB per person. Ask again with maxPriceCkb at least that.`);
+  if (r.reason.startsWith('limit_')) lines.push('Call spending_status to see what the limit allows now.');
+  if (r.reason === 'server_unreachable') lines.push('The Blitz engine may be down. Nothing was paid.');
+  if (r.paid > 0) lines.push(`Paid anyway: ${toCkb(r.paid)} CKB + ${toCkb(r.fee)} CKB fee (practice money).`);
+  return lines.join('\n');
+}
+
+export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpServer {
+  const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const appUrl = opts.appUrl.replace(/\/+$/, '');
+  const heartbeatMs = opts.heartbeatMs ?? 10_000;
+  const server = new McpServer({ name: 'blitz', version: '0.1.0' });
+
+  server.registerTool(
+    'ask_human',
+    {
+      title: 'Ask a human (pays them over Fiber)',
+      description: ASK_DESCRIPTION,
+      inputSchema: askInput,
+      outputSchema: askOutput,
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (args, extra) => {
+      const problem = questionProblem(args);
+      if (problem) return fail(problem);
+      let maxPrice: number;
+      try {
+        maxPrice = ckb(args.maxPriceCkb);
+      } catch {
+        return fail('maxPriceCkb must be an amount in CKB with at most 8 decimals, like 0.5.');
+      }
+      const question: AskQuestion = { question: args.question, answerType: args.answerType, maxPrice };
+      if (args.options !== undefined) question.options = args.options;
+      if (args.context !== undefined) question.context = args.context;
+      if (args.workers !== undefined) question.workers = args.workers;
+      if (args.guess !== undefined) question.guess = args.guess;
+
+      const token = extra._meta?.progressToken;
+      let progress = 0;
+      let lastNote = Date.now();
+      const notify = (message: string) => {
+        lastNote = Date.now();
+        if (token === undefined) return;
+        progress += 1;
+        extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress, message } }).catch(() => {
+          // The client went away; the ask itself goes on until it is cancelled.
+        });
+      };
+      const startedAt = Date.now();
+      const heartbeat = setInterval(() => {
+        if (Date.now() - lastNote >= heartbeatMs) notify(`Still waiting for a person (${Math.round((Date.now() - startedAt) / 1000)} s so far).`);
+      }, Math.min(heartbeatMs, 1000));
+
+      let result: AskResult;
+      try {
+        result = await blitz.askHuman(question, {
+          ...opts.askOptions,
+          signal: extra.signal,
+          onStep: (step: Step) => {
+            const line = describeStep(step);
+            log(`[blitz-mcp] ${line}`);
+            notify(line);
+          },
+          onDebug: (line) => log(`[blitz-mcp] (debug) ${line}`),
+        });
+      } catch (e) {
+        log(`[blitz-mcp] ask failed: ${e instanceof Error ? e.message : String(e)}`);
+        return fail('Something went wrong inside the Blitz tool. Call spending_status to see whether money left the wallet.');
+      } finally {
+        clearInterval(heartbeat);
+      }
+
+      if (!result.ok) return fail(refusalText(result));
+
+      const receiptUrls = result.receipts.map((id) => `${appUrl}/receipt/${encodeURIComponent(id)}`);
+      const said = answerText(result.answerType, result.answer, question.options);
+      const guess = question.guess ?? null;
+      const guessMatches = guess === null ? null : guess === result.answer;
+      const summary = [
+        `Human answer: ${said}${result.workers > 1 ? ` (${result.votes} of ${result.workers} agreed)` : ''}.`,
+        guess === null ? '' : ` Your guess: ${answerText(result.answerType, guess, question.options)} (${guessMatches ? 'same' : 'different'}).`,
+        ` Paid ${toCkb(result.paid)} CKB + ${toCkb(result.fee)} CKB fee; the payment took ${result.payMs} ms. Practice money.`,
+      ].join('');
+      const structured = {
+        summary,
+        answer: result.answer,
+        answerText: said,
+        votes: result.votes,
+        workers: result.workers,
+        guess,
+        guessMatches,
+        paidCkb: toCkb(result.paid),
+        feeCkb: toCkb(result.fee),
+        payMs: result.payMs,
+        totalMs: result.totalMs,
+        receiptUrls,
+        network: NETWORK,
+      };
+      return { content: [{ type: 'text', text: JSON.stringify(structured, null, 2) }], structuredContent: structured };
+    },
+  );
+
+  server.registerTool(
+    'spending_status',
+    {
+      title: 'Spending limit and wallet',
+      description: STATUS_DESCRIPTION,
+      outputSchema: statusOutput,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const { limit, payLine } = await blitz.status();
+      const wallet = payLine === null ? null : { ready: payLine.ready, balanceCkb: toCkb(payLine.balance), channels: payLine.channels };
+      const window = limit.windowSeconds === 3600 ? 'hour' : `${limit.windowSeconds} s`;
+      const summary = [
+        `Up to ${toCkb(limit.maxPerPayment)} CKB per payment and ${toCkb(limit.maxPerWindow)} CKB per ${window}, fees included.`,
+        ` Spent this ${window}: ${toCkb(limit.used)} CKB; left: ${toCkb(limit.left)} CKB.`,
+        wallet === null ? " The AI's wallet does not answer, so asks will be refused." : ` Wallet: ${wallet.balanceCkb} CKB${wallet.ready ? '' : ' (not ready)'}.`,
+        ' The limit lives in this server process and starts again when it restarts. Practice money.',
+      ].join('');
+      const structured = {
+        summary,
+        maxPerPaymentCkb: toCkb(limit.maxPerPayment),
+        maxPerWindowCkb: toCkb(limit.maxPerWindow),
+        windowSeconds: limit.windowSeconds,
+        spentThisWindowCkb: toCkb(limit.used),
+        leftThisWindowCkb: toCkb(limit.left),
+        maxFeePerPaymentCkb: toCkb(blitz.maxFee),
+        wallet,
+      };
+      return { content: [{ type: 'text', text: JSON.stringify(structured, null, 2) }], structuredContent: structured };
+    },
+  );
+
+  return server;
+}

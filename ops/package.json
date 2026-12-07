@@ -1,0 +1,24 @@
+{
+  "name": "blitz-ops",
+  "private": true,
+  "type": "module",
+  "description": "Sets up and runs the three Fiber nodes (hub, watch, ai), the safety watcher door, and the funding wallet.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "setup": "node setup-nodes.mjs",
+    "start": "node start-nodes.mjs",
+    "stop": "node stop-nodes.mjs",
+    "status": "node status.mjs",
+    "fund": "node fund.mjs",
+    "open-ai-channel": "node open-ai-channel.mjs",
+    "write-env": "node write-env.mjs",
+    "pay-test": "node pay-test.mjs",
+    "door-test": "node door-test.mjs",
+    "check-secrets": "node check-secrets.mjs",
+    "check-contract": "node check-contract.mjs"
+  },
+  "dependencies": {
+    "@ckb-ccc/core": "^1.24.0",
+    "ws": "^8.18.0"
+  }
+}

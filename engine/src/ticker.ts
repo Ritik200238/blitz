@@ -7,6 +7,7 @@
 import { verifyHubPeers } from './fiber/peers.ts';
 import { coinsStep, payLineStep } from './flows/onboarding.ts';
 import { paymentsStep } from './flows/payout.ts';
+import { reconcileStep } from './flows/reconcile.ts';
 
 export interface LaneDef {
   name: string;
@@ -124,6 +125,8 @@ const engineTicker = createTicker(
     { name: 'payline', everyMs: 2_000, step: payLineStep, afterBefore: true },
     // Finish payments nobody is watching, recycle invoices that ran out.
     { name: 'payments', everyMs: 1_000, step: paymentsStep, afterBefore: true },
+    // Compare our books with each pay line's balance at the hub (flows/reconcile.ts).
+    { name: 'reconcile', everyMs: 30_000, step: reconcileStep, afterBefore: true },
   ],
   checkHubFirst,
 );

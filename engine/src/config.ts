@@ -25,6 +25,8 @@ const schema = z.object({
   CKB_RPC_URL: z.string().default('https://testnet.ckbapp.dev/'),
   FUNDING_PRIVATE_KEY: z.string().default(''),
   ADMIN_PASSWORD: z.string().default(''),
+  // Shared with the screens' proxy (app/src/proxy.ts). Only a request carrying it may tell us the caller's address.
+  ENGINE_PROXY_SECRET: z.string().default(''),
   START_COINS_CKB: z.coerce.number().default(163), // tested: 163 works, 101 fails (FIBER-GUIDE block 4)
   WORKER_CHANNEL_CKB: z.coerce.number().default(250), // tested range 200-300 (FIBER-GUIDE block 5)
   MAX_NEW_WORKERS_PER_DAY: z.coerce.number().default(40),

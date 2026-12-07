@@ -180,19 +180,24 @@ describe('inside: live feed', () => {
       answer: 918273645, value: 918273645, knownAnswer: 918273645, guess: 918273645, kind: 'golden', golden: true,
       nested: { secret: 'NESTEDSECRET' }, question: 'GOLDENQUESTIONTEXT',
     };
+    // Every event about the hidden check is left out, whatever its type, found by the task (or its payment).
     addEvent('answer.passed', { workerId: w.id, taskId: golden }, leaky);
-    addEvent('payment.paid', { workerId: w.id, taskId: golden, paymentId: p }, leaky);
-    addEvent('payment.failed', { workerId: w.id, taskId: golden, paymentId: p }, leaky);
-    addEvent('hidden.checked', { workerId: w.id, taskId: golden }, { correct: true });
-    addEvent('golden.failed', { workerId: w.id, taskId: golden }, { correct: false });
-    addEvent('check.known_answer', { workerId: w.id, taskId: golden });
-    const last = addEvent('some.new_type', { workerId: w.id, taskId: golden }, leaky);
+    addEvent('payment.paid', { workerId: w.id, paymentId: p }, leaky);
+    addEvent('payment.created', { workerId: w.id, taskId: golden, paymentId: p }, leaky);
+    // Events about one of our normal tasks show, without what they must not show.
+    const own = addTaskRow({ kind: 'platform', answer_type: 'number', question: 'OWNQUESTIONTEXT how many?' });
+    const a2 = addAnswer(own, w.id, 918273645, { check_reason: 'CHECKREASONTEXT' });
+    const p2 = addPayment(a2, w.id, own);
+    addEvent('answer.passed', { workerId: w.id, taskId: own }, leaky);
+    addEvent('payment.paid', { workerId: w.id, taskId: own, paymentId: p2 }, leaky);
+    addEvent('payment.failed', { workerId: w.id, taskId: own, paymentId: p2 }, leaky);
+    const last = addEvent('some.new_type', { workerId: w.id, taskId: own }, leaky);
 
     const res = await app.request('/api/inside/feed', { headers: judgeHeaders(code) });
     const text = await res.text();
     for (const secret of [
       '918273645', 'f00d', 'fibt1', 'SECRET', 'GOLDENQUESTIONTEXT', 'CHECKREASONTEXT', 'golden', 'hidden', 'known',
-      golden, p, a, w.id, w.pubkey, 'preimage', 'ciphertext', 'session', 'lock_script', 'device', 'apiKey', 'nested',
+      'OWNQUESTIONTEXT', golden, p, a, own, p2, a2, w.id, w.pubkey, 'preimage', 'ciphertext', 'session', 'lock_script', 'device', 'apiKey', 'nested',
     ]) {
       expect(text, `feed must not contain "${secret}"`).not.toContain(secret);
     }

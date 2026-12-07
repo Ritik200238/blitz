@@ -9,8 +9,9 @@ import { validateAnswer } from '../checks/validate.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
-import { newId, parseJson } from '../util.ts';
+import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
 import { createPayment } from './pay.ts';
+import { syncedRecently } from './presence.ts';
 import { invoiceRequestFor, taskView, type TaskRow } from './views.ts';
 
 /**
@@ -23,8 +24,10 @@ export const BLOCKED_MESSAGE =
   'Too many of your answers to tasks with a known right answer were wrong, so new tasks are stopped for this wallet. Money you already earned is still yours.';
 
 /** Stored in answers.check_reason (short codes); the worker sees the sentence. */
+// The wording for a wrong hidden check must not say it was a hidden check: that would teach a worker which
+// tasks to take care over.
 const REASON_TEXT: Record<string, string> = {
-  wrong_known_answer: 'This task has a known right answer and yours did not match it, so it is not paid.',
+  wrong_known_answer: 'Your answer did not pass our check, so it is not paid.',
   disagreed: 'Most people gave a different answer to this task, so it is not paid.',
   no_agreement: 'People gave too many different answers to this task, so nobody is paid for it.',
 };
@@ -45,8 +48,31 @@ interface AnswerRow {
 function requireCanWork(w: WorkerRow): void {
   if (w.test_state !== 'passed') fail(403, 'test_required', 'Please pass the test first.');
   if (w.blocked === 1) fail(403, 'blocked', w.blocked_reason ?? BLOCKED_MESSAGE);
+  // A closing or closed pay line does not stop work: a new one opens (flows/onboarding.ts) and the pay waits for it.
   if (isPaused()) fail(503, 'paused', 'We are taking a short break. Please come back soon.');
 }
+
+/**
+ * An AI pays from its own wallet, through our server, straight into the worker's pay line, and only
+ * while the worker's wallet is connected. So an AI's question goes only to someone it can pay right now.
+ * Our own tasks are different: their pay waits in line until the pay line is ready.
+ */
+const canBePaidByAi = (w: WorkerRow) => w.channel_state === 'ready' && w.hub_connected === 1 && syncedRecently(w.id);
+
+const FROM_DEMO_AI = 'ai_client_id IN (SELECT id FROM ai_clients WHERE is_demo = 1)';
+
+/**
+ * The tasks this worker may see and start, as SQL on `t`. Our demo worker (ops/demo-worker.mjs) is a program
+ * that answers at random so the demo AI is never left waiting. It only ever gets questions from a demo AI
+ * client: a paying AI must never be sold a random answer, and our own tasks need real people.
+ */
+function scopeFor(w: WorkerRow): string {
+  if (w.is_demo === 1) return canBePaidByAi(w) ? `t.kind = 'ai' AND t.${FROM_DEMO_AI}` : '0';
+  return canBePaidByAi(w) ? "t.kind IN ('platform', 'ai')" : "t.kind = 'platform'";
+}
+
+const isFromDemoAi = (taskId: string) =>
+  getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
 
 // ---- list ----
 
@@ -71,7 +97,7 @@ export function listTasks(w: WorkerRow): TasksRes {
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > @cutoff) AS others_working,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > @cutoff) AS mine_working
          FROM tasks t
-         WHERE t.state = 'open' AND t.kind IN ('platform', 'ai')
+         WHERE t.state = 'open' AND (${scopeFor(w)})
            AND (t.expires_at IS NULL OR t.expires_at > @now)
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
       )
@@ -79,7 +105,8 @@ export function listTasks(w: WorkerRow): TasksRes {
   ).filter((t) => t.mine_working > 0 || hasFreeSlot(t.submitted, t.others_working, t.workers_needed));
 
   // Hidden checks I have not answered yet. Every worker gets each one once, so no place rule applies.
-  const hidden = db
+  // Our demo worker answers at random by design: checking it would only block it.
+  const hidden = w.is_demo === 1 ? [] : db
     .prepare(
       `SELECT t.* FROM tasks t JOIN known_answers k ON k.task_id = t.id AND k.use = 'hidden'
        WHERE t.kind = 'golden' AND t.state = 'open'
@@ -87,7 +114,20 @@ export function listTasks(w: WorkerRow): TasksRes {
     )
     .all({ w: w.id }) as TaskRow[];
 
-  return { tasks: mixTaskList(w.id, real, hidden, normalAnswersSinceLastHiddenCheck(w.id)).map(taskView) };
+  return { tasks: mixTaskList(mixSeed(w.id), real, hidden, normalAnswersSinceLastHiddenCheck(w.id)).map(taskView) };
+}
+
+/** The secret behind every mix seed, kept in our database so it survives restarts. Read once per database. */
+let mixSalt: { db: ReturnType<typeof getDb>; salt: string } | null = null;
+
+/** The worker id mixed with that secret, so a worker cannot work out the list order (checks/mix.ts). */
+function mixSeed(workerId: string): string {
+  const db = getDb();
+  if (mixSalt?.db !== db) {
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('mix_salt', ?)").run(newToken());
+    mixSalt = { db, salt: (db.prepare("SELECT value FROM settings WHERE key = 'mix_salt'").get() as { value: string }).value };
+  }
+  return sha256Hex(`${mixSalt.salt}:${workerId}`);
 }
 
 function normalAnswersSinceLastHiddenCheck(workerId: string): number {
@@ -120,6 +160,10 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   requireCanWork(w);
   const db = getDb();
   const task = loadOpenTask(taskId);
+  if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
+  if (task.kind === 'ai' && !canBePaidByAi(w)) {
+    return fail(409, 'cannot_pay_you_yet', 'This task is paid straight to your wallet, so it needs your pay line ready and this page open. Please pick another one.');
+  }
   const at = now();
   return db.transaction((): StartRes => {
     const mine = myAnswer(task.id, w.id);

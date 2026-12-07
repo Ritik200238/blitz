@@ -1,10 +1,12 @@
 // The task list and starting a task.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAiClient } from '../../src/flows/ask.ts';
 import { buildApp } from '../../src/app.ts';
 import type { StartRes, TasksRes } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { START_CLAIM_MS } from '../../src/accounts/tasks.ts';
-import { addTask, answer, auth, listTaskIds, readyWorker, registerWorker, row, start, type App } from './helpers.ts';
+import { noteSync } from '../../src/accounts/presence.ts';
+import { addTask, answer, auth, goOnline, listTaskIds, readyWorker, registerWorker, row, start, type App } from './helpers.ts';
 
 const T0 = 1_800_000_000_000;
 let app: App;
@@ -49,7 +51,7 @@ describe('GET /api/worker/tasks: who may see it', () => {
 
 describe('GET /api/worker/tasks: what is in it', () => {
   it('lists open platform and AI tasks with price, type and time estimate, and nothing that gives the kind away', async () => {
-    const w = await readyWorker(app);
+    const w = await readyWorker(app, { payLine: 'ready' });
     const p = addTask({ kind: 'platform', type: 'choice', options: ['Red', 'Green'], price: 400_000_000 });
     const a = addTask({ kind: 'ai', type: 'number', price: 500_000_000, aiGuess: 7 });
     const res = await tasksRes(w.token);
@@ -65,6 +67,7 @@ describe('GET /api/worker/tasks: what is in it', () => {
       price: 400_000_000,
       estSeconds: 10,
       workersNeeded: 1,
+      fromAi: false,
     });
     expect(tasks.find((t) => t.id === a)).toMatchObject({ answerType: 'number', options: null, price: 500_000_000, estSeconds: 15 });
     // No kind, no AI guess, no known answer, no state.
@@ -79,7 +82,8 @@ describe('GET /api/worker/tasks: what is in it', () => {
   });
 
   it('hides tasks that are closed or past their expiry', async () => {
-    const w = await readyWorker(app);
+    const w = await readyWorker(app, { payLine: 'ready' });
+    noteSync(w.id, T0 + 60_000); // still online when the clock moves on below
     const open = addTask();
     const expired = addTask({ kind: 'ai', expiresAt: T0 - 1 });
     const later = addTask({ kind: 'ai', expiresAt: T0 + 60_000 });
@@ -90,6 +94,60 @@ describe('GET /api/worker/tasks: what is in it', () => {
     expect(expired).toBeTruthy();
     vi.setSystemTime(T0 + 60_000);
     expect(await listTaskIds(app, w)).toEqual([open]);
+  });
+
+  it("shows an AI's question only to a worker it can pay now: pay line ready, wallet connected, page open", async () => {
+    const own = addTask({ kind: 'platform' });
+    const ai = addTask({ kind: 'ai' });
+    const notReady = await readyWorker(app, { payLine: 'opening' });
+    expect(await listTaskIds(app, notReady)).toEqual([own]);
+    expect((await start(app, notReady, ai)).status).toBe(409);
+
+    const w = await readyWorker(app, { payLine: 'ready' });
+    expect((await listTaskIds(app, w)).sort()).toEqual([own, ai].sort());
+    getDb().prepare('UPDATE workers SET hub_connected = 0 WHERE id = ?').run(w.id);
+    expect(await listTaskIds(app, w)).toEqual([own]);
+    const startRes = await start(app, w, ai);
+    expect(startRes.status).toBe(409);
+    expect(((await startRes.json()) as { error: string }).error).toBe('cannot_pay_you_yet');
+
+    getDb().prepare('UPDATE workers SET hub_connected = 1 WHERE id = ?').run(w.id);
+    vi.setSystemTime(T0 + 31_000); // no sync for 31 s: the page is gone
+    expect(await listTaskIds(app, w)).toEqual([own]);
+    goOnline(w);
+    expect((await listTaskIds(app, w)).sort()).toEqual([own, ai].sort());
+    expect((await start(app, w, ai)).status).toBe(200);
+  });
+
+  it('says which tasks an AI asked; hidden checks look exactly like our own tasks', async () => {
+    const w = await readyWorker(app, { payLine: 'ready' });
+    const own = addTask({ kind: 'platform' });
+    const ai = addTask({ kind: 'ai' });
+    const check = addTask({ kind: 'golden', known: true });
+    const { tasks } = (await (await tasksRes(w.token)).json()) as TasksRes;
+    const fromAi = Object.fromEntries(tasks.map((t) => [t.id, t.fromAi]));
+    expect(fromAi).toEqual({ [own]: false, [ai]: true, [check]: false });
+  });
+
+  it("our demo worker sees only our demo AI's questions: never a paying AI's, our own tasks, or hidden checks", async () => {
+    const w = await readyWorker(app, { payLine: 'ready' });
+    getDb().prepare('UPDATE workers SET is_demo = 1 WHERE id = ?').run(w.id);
+    const demoAi = createAiClient('Demo AI', { isDemo: true }).id;
+    const payingAi = createAiClient('Paying customer').id;
+    const own = addTask({ kind: 'platform' });
+    const ai = addTask({ kind: 'ai' });
+    const paying = addTask({ kind: 'ai' });
+    const check = addTask({ kind: 'golden', known: true });
+    getDb().prepare('UPDATE tasks SET ai_client_id = ? WHERE id = ?').run(demoAi, ai);
+    getDb().prepare('UPDATE tasks SET ai_client_id = ? WHERE id = ?').run(payingAi, paying);
+    expect(await listTaskIds(app, w)).toEqual([ai]);
+    for (const t of [own, paying, check]) expect(await errorOf(await start(app, w, t))).toBe('not_for_demo');
+    // A real person still gets the paying AI's question.
+    const person = await readyWorker(app, { payLine: 'ready' });
+    expect(await listTaskIds(app, person)).toContain(paying);
+    expect((await start(app, w, ai)).status).toBe(200);
+    getDb().prepare('UPDATE workers SET hub_connected = 0 WHERE id = ?').run(w.id);
+    expect(await listTaskIds(app, w)).toEqual([]);
   });
 
   it('hides a task once I have answered it', async () => {
@@ -157,6 +215,16 @@ describe('hidden checks in the list', () => {
     expect(ids.filter((id) => hidden.includes(id))).toHaveLength(2);
   });
 
+  it('the list order secret is made once and kept, not written again on every list', async () => {
+    const { w } = await setup(8, 10);
+    const first = await listTaskIds(app, w);
+    const salt = getDb().prepare("SELECT value FROM settings WHERE key = 'mix_salt'").get();
+    expect(salt).toBeDefined();
+    getDb().prepare("DELETE FROM settings WHERE key = 'mix_salt'").run();
+    expect(await listTaskIds(app, w)).toEqual(first); // read from memory: same order, nothing written
+    expect(getDb().prepare("SELECT value FROM settings WHERE key = 'mix_salt'").get()).toBeUndefined();
+  });
+
   it('a hidden check looks exactly like a normal task', async () => {
     const { w, hidden } = await setup(4, 3);
     const { tasks } = (await (await tasksRes(w.token)).json()) as TasksRes;
@@ -191,11 +259,11 @@ describe('hidden checks in the list', () => {
     expect(row<{ state: string }>('SELECT state FROM tasks WHERE id = ?', g).state).toBe('open');
   });
 
-  it('after 4 normal answers in a row, the next hidden check is the top task', async () => {
+  it('within 6 normal answers in a row, a hidden check is the top task', async () => {
     const { w, real, hidden } = await setup(12, 10);
     let list = await listTaskIds(app, w);
     let done = 0;
-    while (done < 4) {
+    while (done < 6 && !(done > 0 && hidden.includes(list[0]!))) {
       vi.setSystemTime(T0 + (done + 1) * 1000);
       const next = list.find((id) => real.includes(id))!;
       await answer(app, w, next, true);

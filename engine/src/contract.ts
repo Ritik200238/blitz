@@ -109,6 +109,8 @@ export interface TaskView {
   estSeconds: number;
   /** How many workers must agree before pay (1 = paid right after the check). */
   workersNeeded: number;
+  /** Asked by an AI (paid by that AI). Our own tasks and hidden checks are both false, so checks stay hidden. */
+  fromAi: boolean;
 }
 
 export type CheckResult = 'passed' | 'failed' | 'pending';

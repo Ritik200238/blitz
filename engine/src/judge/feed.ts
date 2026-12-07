@@ -5,7 +5,8 @@
 //  - never which task an event belongs to (no task id, no question, no payment id): together with
 //    "passed at once" that would tell a worker which tasks are hidden checks, and a payment id opens a receipt
 //    that shows the answer;
-//  - events about hidden checks are left out completely;
+//  - events about hidden checks are left out completely: no event type names them, so they are found by
+//    the kind of task the event (or its payment) belongs to;
 //  - nothing from the event's free-form data except a short reason and on-chain transaction hashes;
 //  - a worker is shown by a short wallet id only;
 //  - 'hub.peers_checked' (a routine check written every few seconds) is left out so it does not drown the feed.
@@ -58,6 +59,11 @@ const TITLES: Record<string, [string, Tone]> = {
   'payment.paid': ['Paid', 'money'],
   'payment.failed': ['Payment did not go through', 'bad'],
   'payment.flag': ['Payment flagged for our team to look at', 'bad'],
+  'payment.wallet_settled': ["The worker's wallet says it was paid; waiting for the AI's proof", 'info'],
+  'payment.revived': ['Trying a failed payment again', 'info'],
+  'payment.covered': ['Our server pays an answer the AI no longer waited for', 'money'],
+  'coins.resent': ['Starting coins sent again (the same transfer)', 'info'],
+  'worker.marked_demo': ['Our demo worker joined', 'info'],
   'ask.created': ['An AI asked a question', 'info'],
   'ask.settled': ['An AI paid and got its answer', 'money'],
   'ask.expired': ['An AI question ran out of time', 'info'],
@@ -176,7 +182,7 @@ export function insideFeed(after: number, limit: number): InsideFeedRes {
      LEFT JOIN ai_clients ac ON ac.id = t.ai_client_id
      WHERE e.id > ?
        AND e.type != 'hub.peers_checked'
-       AND e.type NOT LIKE '%golden%' AND e.type NOT LIKE '%hidden%' AND e.type NOT LIKE '%known%'
+       AND (t.kind IS NULL OR t.kind != 'golden')
      ORDER BY e.id DESC
      LIMIT ?`,
     after,

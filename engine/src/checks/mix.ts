@@ -6,7 +6,11 @@
 //     visibly jump around (and give themselves away).
 //  3. A worker who always takes the top task must still meet hidden checks. So tasks never change
 //     their order relative to each other (every task has a fixed per-worker place), and when a
-//     worker has gone a full round without a check, the next check moves to the top.
+//     worker has gone long enough without a check, the next check moves to the top. "Long enough"
+//     differs per worker and per check (2 to 6 answers, 4 on average), so it is not a rhythm to learn.
+//
+// The caller passes a seed made from the worker id and a server secret, not the bare worker id: a worker
+// knows their own id and every task id, and could otherwise work out where the checks are.
 import { createHash } from 'node:crypto';
 import { HIDDEN_CHECK_EVERY } from '../contract.ts';
 
@@ -16,9 +20,9 @@ export interface Mixable {
   created_at: number;
 }
 
-/** A fixed pseudo-random place in [0, 1) for one (worker, task, purpose). Not secret, only stable. */
-export function stablePlace(workerId: string, taskId: string, purpose: string): number {
-  const h = createHash('sha256').update(`${purpose}:${workerId}:${taskId}`).digest();
+/** A fixed pseudo-random place in [0, 1) for one (worker, task, purpose). Stable; secret only if the seed is. */
+export function stablePlace(seed: string, taskId: string, purpose: string): number {
+  const h = createHash('sha256').update(`${purpose}:${seed}:${taskId}`).digest();
   return h.readUIntBE(0, 6) / 2 ** 48;
 }
 
@@ -32,16 +36,25 @@ export function hiddenChecksWanted(realCount: number, hiddenAvailable: number): 
   return Math.min(hiddenAvailable, wanted);
 }
 
+const DUE_MIN = 2;
+const DUE_MAX = 2 * (HIDDEN_CHECK_EVERY - 1) - DUE_MIN;
+
+/** After how many normal answers this check moves to the top: DUE_MIN..DUE_MAX, HIDDEN_CHECK_EVERY - 1 on average. */
+export function dueAfter(seed: string, checkId: string): number {
+  return DUE_MIN + Math.floor(stablePlace(seed, checkId, 'due') * (DUE_MAX - DUE_MIN + 1));
+}
+
 /**
+ * @param seed a per-worker seed (see the note at the top)
  * @param real    normal tasks this worker may see (kind 'ai' or 'platform')
  * @param hidden  hidden checks this worker has not answered yet (kind 'golden')
  * @param sinceLastHidden  normal answers this worker gave since their last hidden check
  */
-export function mixTaskList<T extends Mixable>(workerId: string, real: readonly T[], hidden: readonly T[], sinceLastHidden: number): T[] {
+export function mixTaskList<T extends Mixable>(seed: string, real: readonly T[], hidden: readonly T[], sinceLastHidden: number): T[] {
   // Sort by a fixed per-worker place. Each place is worked out once, not on every comparison.
   const byPlace = (items: readonly T[], purpose: string): T[] =>
     items
-      .map((t) => ({ t, place: stablePlace(workerId, t.id, purpose) }))
+      .map((t) => ({ t, place: stablePlace(seed, t.id, purpose) }))
       .sort((a, b) => a.place - b.place || a.t.id.localeCompare(b.t.id))
       .map((x) => x.t);
 
@@ -59,10 +72,8 @@ export function mixTaskList<T extends Mixable>(workerId: string, real: readonly 
 
   const list = [...ai, ...rest];
 
-  // Overdue: a full round of normal answers without a check. Put the next check on top.
-  if (sinceLastHidden >= HIDDEN_CHECK_EVERY - 1) {
-    const i = list.findIndex((t) => t.kind === 'golden');
-    if (i > 0) list.unshift(...list.splice(i, 1));
-  }
+  // Overdue: enough normal answers without a check. Put the next check on top.
+  const i = list.findIndex((t) => t.kind === 'golden');
+  if (i > 0 && sinceLastHidden >= dueAfter(seed, list[i]!.id)) list.unshift(...list.splice(i, 1));
   return list;
 }

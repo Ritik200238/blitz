@@ -2,7 +2,8 @@
 // Every part of the engine that answers a worker's page uses these, so a worker, a task and a
 // payment always look the same no matter which route sent them.
 //
-// Safety: a TaskView never carries `kind`, the AI's guess or a known answer. That is why right
+// Safety: a TaskView never carries `kind` (only whether an AI asked, which is false for hidden checks and our
+// own tasks alike), the AI's guess or a known answer. That is why right
 // answers live in their own table and why this file never reads it.
 import {
   EST_SECONDS_BY_TYPE,
@@ -83,6 +84,7 @@ export function taskView(t: TaskRow): TaskView {
     price: t.price,
     estSeconds: EST_SECONDS_BY_TYPE[answerType],
     workersNeeded: t.workers_needed,
+    fromAi: t.kind === 'ai',
   };
 }
 

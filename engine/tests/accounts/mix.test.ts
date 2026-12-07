@@ -1,7 +1,7 @@
 // Mixing hidden checks into the list: about 1 in 5, stable, and not avoidable by always taking the top task.
 import { describe, expect, it } from 'vitest';
 import { HIDDEN_CHECK_EVERY } from '../../src/contract.ts';
-import { hiddenChecksWanted, mixTaskList, stablePlace, type Mixable } from '../../src/checks/mix.ts';
+import { dueAfter, hiddenChecksWanted, mixTaskList, stablePlace, type Mixable } from '../../src/checks/mix.ts';
 
 const tasks = (kind: string, n: number, prefix = kind): Mixable[] =>
   Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, kind, created_at: 1000 + i }));
@@ -85,19 +85,31 @@ describe('mixTaskList', () => {
     expect(ids(list).slice(0, 2)).toEqual(['ai_old', 'ai_new']);
   });
 
-  it('after 4 normal answers without a check, a hidden check is on top (even above AI tasks)', () => {
+  it('once a worker is due a check, it goes on top (even above AI tasks), and only it moves', () => {
     const ai = [{ id: 'ai_1', kind: 'ai', created_at: 1 }];
-    const notDue = mixTaskList('w_1', [...real, ...ai], hidden, 3);
+    const notDue = mixTaskList('w_1', [...real, ...ai], hidden, 0);
     expect(notDue[0]!.id).toBe('ai_1');
-    const due = mixTaskList('w_1', [...real, ...ai], hidden, 4);
-    expect(due[0]!.kind).toBe('golden');
+    const next = notDue.find((t) => t.kind === 'golden')!;
+    const due = mixTaskList('w_1', [...real, ...ai], hidden, dueAfter('w_1', next.id));
+    expect(due[0]!.id).toBe(next.id);
     expect(due[1]!.id).toBe('ai_1');
-    // Only the one check moved: everything else is in the same order as before.
-    expect(ids(due.slice(1))).toEqual(ids(notDue).filter((id) => id !== due[0]!.id));
+    expect(ids(due.slice(1))).toEqual(ids(notDue).filter((id) => id !== next.id));
+    expect(mixTaskList('w_1', [...real, ...ai], hidden, dueAfter('w_1', next.id) - 1)[0]!.id).toBe('ai_1');
   });
 
-  it('a worker who always takes the top task meets a hidden check at least every 5th task', () => {
-    for (const workerId of ['w_a', 'w_b', 'w_c', 'w_d', 'w_e']) {
+  it('"due" is not one fixed number: it differs by worker and check, stays 2 to 6, and is 4 on average', () => {
+    const values = Array.from({ length: 2000 }, (_, i) => dueAfter(`w_${i}`, `g_${i % 7}`));
+    expect(Math.min(...values)).toBe(2);
+    expect(Math.max(...values)).toBe(2 * (HIDDEN_CHECK_EVERY - 1) - 2);
+    expect(new Set(values).size).toBe(5);
+    expect(values.reduce((a, b) => a + b, 0) / values.length).toBeCloseTo(HIDDEN_CHECK_EVERY - 1, 0);
+    expect(dueAfter('w_1', 'g_1')).toBe(dueAfter('w_1', 'g_1')); // stable between polls
+  });
+
+  it('a worker who always takes the top task meets a hidden check at least every 7th task, about every 5th on average', () => {
+    let checks = 0;
+    let tasks = 0;
+    for (const workerId of ['w_a', 'w_b', 'w_c', 'w_d', 'w_e', 'w_f', 'w_g', 'w_h']) {
       let realLeft = [...real];
       let hiddenLeft = [...hidden];
       let since = 0;
@@ -105,17 +117,20 @@ describe('mixTaskList', () => {
       for (let step = 0; step < 45; step++) {
         const top = mixTaskList(workerId, realLeft, hiddenLeft, since)[0];
         if (!top) break;
+        tasks += 1;
         if (top.kind === 'golden') {
           hiddenLeft = hiddenLeft.filter((t) => t.id !== top.id);
           since = 0;
+          checks += 1;
         } else {
           realLeft = realLeft.filter((t) => t.id !== top.id);
           since += 1;
           longestRun = Math.max(longestRun, since);
         }
       }
-      expect(longestRun).toBeLessThanOrEqual(HIDDEN_CHECK_EVERY - 1);
+      expect(longestRun).toBeLessThanOrEqual(2 * (HIDDEN_CHECK_EVERY - 1) - 2);
     }
+    expect(checks / tasks).toBeGreaterThan(0.12);
   });
 
   it('with no normal tasks, shows one hidden check at a time', () => {

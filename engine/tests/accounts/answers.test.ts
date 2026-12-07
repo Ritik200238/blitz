@@ -252,7 +252,8 @@ describe('hidden checks', () => {
     const g = addTask({ kind: 'golden', known: true });
     const res = await answer(app, w, g, false);
     expect(res).toMatchObject({ check: 'failed', invoiceRequest: null, queued: false });
-    expect(res.reason).toMatch(/known right answer/);
+    expect(res.reason).toBe('Your answer did not pass our check, so it is not paid.');
+    expect(res.reason).not.toMatch(/known|hidden|check task/i);
     expect(payments()).toEqual([]);
     expect(answerRow(g, w)).toMatchObject({ check_state: 'failed', check_reason: 'wrong_known_answer', value: 'false' });
     expect((await me(w)).trust).toEqual({ seen: 1, correct: 0, percent: 0 });

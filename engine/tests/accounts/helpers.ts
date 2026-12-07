@@ -6,6 +6,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { createHash, randomBytes } from 'node:crypto';
 import { buildApp } from '../../src/app.ts';
 import type { AnswerRes, AnswerType, AnswerValue, RegisterRes, TasksRes, WorkerView } from '../../src/contract.ts';
+import { noteSync } from '../../src/accounts/presence.ts';
 import { getDb } from '../../src/db.ts';
 
 export type App = ReturnType<typeof buildApp>;
@@ -75,7 +76,15 @@ export async function registerWorker(app: App, opts: { wallet?: TestWallet; cook
 export async function readyWorker(app: App, opts: { payLine?: string } = {}): Promise<TestWorker> {
   const w = await registerWorker(app);
   getDb().prepare("UPDATE workers SET test_state = 'passed', channel_state = ? WHERE id = ?").run(opts.payLine ?? 'none', w.id);
+  // A ready pay line in these tests also means the page is open and the wallet connected, as in real use.
+  if (opts.payLine === 'ready') goOnline(w);
   return w;
+}
+
+/** The worker's page synced just now and its wallet is connected to our server. */
+export function goOnline(w: TestWorker): void {
+  getDb().prepare('UPDATE workers SET hub_connected = 1 WHERE id = ?').run(w.id);
+  noteSync(w.id);
 }
 
 let taskCounter = 0;

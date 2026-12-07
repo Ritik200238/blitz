@@ -188,11 +188,8 @@ export const api = {
 
   challenge: (pubkey: string) => post<ChallengeRes>('/worker/challenge', { pubkey }, { auth: false }),
   register: (req: RegisterReq) => post<RegisterRes>('/worker/register', req, { auth: false }),
-  /** The contract has no named shape for this one; accept the worker bare or wrapped. */
-  me: async (): Promise<WorkerView> => {
-    const res = await call<WorkerView | { worker: WorkerView }>('/worker/me');
-    return 'worker' in res ? res.worker : res;
-  },
+  /** The engine answers with the bare WorkerView. */
+  me: () => call<WorkerView>('/worker/me'),
 
   getTest: () => call<TestGetRes>('/worker/test'),
   postTest: (req: TestPostReq) => post<TestPostRes>('/worker/test', req),
@@ -201,7 +198,9 @@ export const api = {
   startTask: (taskId: string) => post<StartRes>(`/worker/tasks/${id(taskId)}/start`, {}),
   answerTask: (taskId: string, req: AnswerReq) => post<AnswerRes>(`/worker/tasks/${id(taskId)}/answer`, req),
 
-  postInvoice: (req: InvoiceReq) => post<InvoiceRes>('/worker/invoices', req),
+  // Our own tasks are paid before the server answers, and it waits up to 20 s for that (engine/src/flows/payout.ts,
+  // ANSWER_WAIT_MS). Giving up sooner would show "unreachable" for a payment that is going through.
+  postInvoice: (req: InvoiceReq) => post<InvoiceRes>('/worker/invoices', req, { timeoutMs: 30_000 }),
   sync: (req: SyncReq) => post<SyncRes>('/worker/sync', req, { timeoutMs: 8_000 }),
   payments: () => call<PaymentsRes>('/worker/payments'),
 

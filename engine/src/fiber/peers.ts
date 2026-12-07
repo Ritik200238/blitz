@@ -21,11 +21,14 @@ export interface PeerCheck {
   offline: string[];
 }
 
-/** Where the demo AI's node listens, or null when it is not running. Its own RPC tells us; nothing is guessed. */
+/**
+ * Where the demo AI's node listens, or null when it is not running. Its own RPC tells us who it is; the address
+ * is the one it announces, else the one ops recorded when it started it (AI_P2P_ADDR). Nothing is guessed.
+ */
 async function aiNodeAddress(ai: Hub): Promise<{ pubkey: string; address: string | null } | null> {
   try {
     const info = await ai.nodeInfo();
-    return { pubkey: normPubkey(info.pubkey), address: info.addresses?.[0] ?? null };
+    return { pubkey: normPubkey(info.pubkey), address: info.addresses?.[0] ?? (config.AI_P2P_ADDR || null) };
   } catch {
     return null;
   }

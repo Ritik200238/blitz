@@ -89,6 +89,7 @@ export async function writeEnvAndState({ log = console.log } = {}) {
     HUB_WS_ADDR: hubWsAddr,
     WATCH_DOOR_URL: publicDoorUrl,
     AI_RPC_URL: rpcUrl('ai'),
+    AI_P2P_ADDR: nodes.ai?.p2pAddr ?? '',
     CKB_RPC_URL,
     FUNDING_PRIVATE_KEY: settings.FUNDING_PRIVATE_KEY,
     // Made once and then kept: changing it on every refresh would lock the admin out.

@@ -21,6 +21,9 @@ const schema = z.object({
   HUB_WS_ADDR: z.string().default(''),
   WATCH_DOOR_URL: z.string().default(''),
   AI_RPC_URL: z.string().default('http://127.0.0.1:8447'),
+  // Where the demo AI's node listens for peers (multiaddr). Its node_info lists no address unless it announces
+  // one, so the hub could not redial it after a restart without this. Written by ops/write-env.mjs.
+  AI_P2P_ADDR: z.string().default(''),
   DEMO_AI_URL: z.string().default('http://127.0.0.1:8450'),
   CKB_RPC_URL: z.string().default('https://testnet.ckbapp.dev/'),
   FUNDING_PRIVATE_KEY: z.string().default(''),

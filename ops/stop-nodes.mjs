@@ -15,8 +15,8 @@ const stopDoor = everything && !args.includes('--keep-door');
 const report = (label, r) => console.log(`  ${label.padEnd(10)} ${r.stopped ? `stopped (PID ${r.pid}${r.forced ? ', had to force' : ''})` : r.reason}`);
 
 if (stopDoor) report('watch-door', await stopOwned(doorPidFile, { graceMs: 5000 }));
-// The AI and watch nodes first, the hub last: the hub is what the others are connected to.
-for (const name of ['ai', 'watch', 'hub'].filter((n) => names.includes(n))) {
+// The demo, AI and watch nodes first, the hub last: the hub is what the others are connected to.
+for (const name of ['demo', 'ai', 'watch', 'hub'].filter((n) => names.includes(n))) {
   report(name, await stopOwned(pidFile(name)));
 }
 // The nodes need the cache while they run, so it stops after them.

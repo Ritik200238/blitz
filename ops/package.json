@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "description": "Sets up and runs the three Fiber nodes (hub, watch, ai), the safety watcher door, and the funding wallet.",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "setup": "node setup-nodes.mjs",
     "start": "node start-nodes.mjs",
@@ -19,6 +21,8 @@
   },
   "dependencies": {
     "@ckb-ccc/core": "^1.24.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
     "ws": "^8.18.0"
   }
 }

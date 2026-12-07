@@ -32,6 +32,7 @@ export const NODES = {
   hub: { rpcPort: 8427, p2pPort: 8428, role: 'our server: has a pay line with every worker and every AI' },
   watch: { rpcPort: 8437, p2pPort: 8438, role: 'safety watcher (watchtower), kept separate from the hub on purpose' },
   ai: { rpcPort: 8447, p2pPort: 8448, role: "the demo AI's own wallet" },
+  demo: { rpcPort: 8487, p2pPort: 8488, role: 'the demo worker wallet: answers AI questions when no person is online, labelled demo' },
 };
 export const NODE_NAMES = Object.keys(NODES);
 export const DOOR_PORT = 8439;

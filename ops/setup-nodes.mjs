@@ -1,7 +1,8 @@
 // Creates everything the three Fiber nodes need, once:
 //   ops/bin/fnn(.exe)            the node program, v0.10.1
 //   ops/.env                     a random node password (FIBER_SECRET_KEY_PASSWORD)
-//   ops/nodes/{hub,watch,ai}/    config.yml + ckb/key (a fresh random CKB key each)
+//   ops/nodes/{hub,watch,ai,demo}/  config.yml + ckb/key (a fresh random CKB key each);
+//                                the demo node also gets fiber/sk so the demo worker can sign in
 // Safe to run again: it never replaces an existing key, config or password, and never prints one.
 //
 // Options (only matter when a node's config.yml is first written):
@@ -15,6 +16,7 @@ import { NODES, NODE_NAMES, nodeDir, nodesDir, opsEnvFile, fnnExe } from './lib/
 import { readEnv, upsertEnv } from './lib/env.mjs';
 import { ensureFnn } from './lib/fnn-binary.mjs';
 import { renderNodeConfig, newCkbKeyHex } from './lib/node-config.mjs';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
 
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
 const p2pBind = flag('p2p-bind') || '127.0.0.1';
@@ -78,6 +80,15 @@ for (const name of NODE_NAMES) {
     // Format from the Fiber docs: one line, 64 hex characters, no 0x. fnn encrypts the file on first start.
     fs.writeFileSync(keyFile, newCkbKeyHex() + '\n', { mode: 0o600, flag: 'wx' });
     notes.push('new random key (not shown)');
+  }
+
+  if (name === 'demo' && !fs.existsSync(path.join(dir, 'fiber'))) {
+    // fnn v0.10.1 reads fiber/sk as the raw 32-byte node key and keeps it in that form (checked
+    // 7 Dec 2026: node_info's pubkey equals the key's public key). The demo worker signs in to the
+    // engine with this key, the same way a browser wallet signs with its own.
+    fs.mkdirSync(path.join(dir, 'fiber'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'fiber', 'sk'), Buffer.from(secp256k1.utils.randomSecretKey()), { mode: 0o600, flag: 'wx' });
+    notes.push('new node key for signing in (not shown)');
   }
 
   if (fs.existsSync(configFile)) {

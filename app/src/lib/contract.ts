@@ -90,6 +90,9 @@ export interface WorkerView {
   /** Payments waiting for the pay line to be ready. */
   queuedPayments: number;
   queuedAmount: number;
+  /** What our hub can still pay over this pay line after what it already owes (shannons); null when unknown.
+   *  A pay line cannot be topped up, so tasks costing more are not offered: cash out and a fresh line opens. */
+  payLineRoom: number | null;
 }
 
 export interface EarningsView {

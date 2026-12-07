@@ -19,7 +19,8 @@ import {
   type TestState,
   type WorkerView,
 } from '../contract.ts';
-import { getDb } from '../db.ts';
+import { getDb, now } from '../db.ts';
+import { spareRoom } from '../flows/payline-room.ts';
 import type { WorkerRow } from '../session.ts';
 import { parseJson } from '../util.ts';
 import { earningsFor } from './earnings.ts';
@@ -73,6 +74,7 @@ export function workerView(w: WorkerRow): WorkerView {
     earnings: earningsFor(w.id),
     queuedPayments: queued.n,
     queuedAmount: queued.amount,
+    payLineRoom: w.channel_state === 'ready' ? spareRoom(w.id, now()) : null,
   };
 }
 

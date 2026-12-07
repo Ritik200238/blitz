@@ -12,6 +12,7 @@ import { fail, isPaused, type WorkerRow } from '../session.ts';
 import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
 import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
+import { spareRoom } from '../flows/payline-room.ts';
 import { invoiceRequestFor, SCREENED_OUT, taskView, type TaskRow } from './views.ts';
 
 /**
@@ -115,7 +116,12 @@ export function listTasks(w: WorkerRow): TasksRes {
     )
     .all({ w: w.id }) as TaskRow[];
 
-  return { tasks: mixTaskList(mixSeed(w.id), real, hidden, normalAnswersSinceLastHiddenCheck(w.id)).map(taskView) };
+  // Only work we can still pay for over this pay line (flows/payline-room.ts).
+  const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
+  const payable = <T extends { price: number }>(t: T) => spare === null || t.price <= spare;
+  return {
+    tasks: mixTaskList(mixSeed(w.id), real.filter(payable), hidden.filter(payable), normalAnswersSinceLastHiddenCheck(w.id)).map(taskView),
+  };
 }
 
 /** The secret behind every mix seed, kept in our database so it survives restarts. Read once per database. */
@@ -166,6 +172,10 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
     return fail(409, 'cannot_pay_you_yet', 'This task is paid straight to your wallet, so it needs your pay line ready and this page open. Please pick another one.');
   }
   const at = now();
+  const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
+  if (spare !== null && task.price > spare) {
+    return fail(409, 'pay_line_full', 'Your pay line has too little left to pay for this task. Cash out on your earnings page; a fresh pay line opens by itself a couple of minutes later.');
+  }
   return db.transaction((): StartRes => {
     const mine = myAnswer(task.id, w.id);
     if (mine && mine.check_state !== 'started') return fail(409, 'already_answered', 'You already answered this task.');

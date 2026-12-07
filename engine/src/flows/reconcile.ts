@@ -7,10 +7,11 @@
 // This closes the gap an AI's proof leaves: a proof only shows someone holds the key, and the worker's own
 // wallet always does. A "paid" with no money behind it shows up here as recorded > delivered.
 // The opposite, delivered > recorded, is real pay we never wrote down (an AI paid and never sent its proof).
-import { getDb } from '../db.ts';
+import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getHub, type FiberChannel } from '../fiber/hub.ts';
 import { isChannelReady } from '../util.ts';
+import { noteRoom } from './payline-room.ts';
 
 interface ReadyLine { id: string; channel_outpoint: string; channel_ready_at: number }
 
@@ -45,7 +46,10 @@ export async function reconcileStep(): Promise<void> {
 
   for (const w of lines) {
     const ch = byOutpoint.get(w.channel_outpoint.toLowerCase());
-    if (!ch || !isChannelReady(ch.state.state_name) || !settledOnly(ch)) continue;
+    if (!ch || !isChannelReady(ch.state.state_name)) continue;
+    // What the hub can still send on this line (flows/payline-room.ts), in flight or not.
+    noteRoom(w.id, Number(BigInt(ch.local_balance) - BigInt(ch.offered_tlc_balance)), now());
+    if (!settledOnly(ch)) continue;
     const delivered = Number(BigInt(ch.remote_balance));
     const recorded = recordedSince(w.id, w.channel_ready_at);
     const diff = delivered - recorded;

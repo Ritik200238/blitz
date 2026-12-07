@@ -1,6 +1,6 @@
 // Public routes, mounted at /api. No login: only things anyone may see.
 import { Hono } from 'hono';
-import type { ConfigRes, ReceiptRes } from '../contract.ts';
+import type { ConfigRes, ReceiptRes, SwapProof } from '../contract.ts';
 import { paymentView } from '../accounts/views.ts';
 import { config } from '../config.ts';
 import { getDb } from '../db.ts';
@@ -30,8 +30,16 @@ publicRoutes.get('/config', (c) =>
 publicRoutes.get('/receipts/:paymentId', (c) => {
   const payment = paymentView(c.req.param('paymentId'));
   if (!payment || payment.state !== 'paid') return fail(404, 'no_receipt', 'There is no receipt with that number.');
-  const w = getDb()
-    .prepare('SELECT w.pubkey FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.id = ?')
-    .get(payment.id) as { pubkey: string };
-  return c.json<ReceiptRes>({ payment, workerPubkey: w.pubkey });
+  const r = getDb()
+    .prepare(
+      `SELECT w.pubkey, p.invoice, p.payment_hash, p.preimage, p.iv, p.ciphertext
+         FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.id = ?`,
+    )
+    .get(payment.id) as { pubkey: string; invoice: string | null; payment_hash: string | null; preimage: string | null; iv: string | null; ciphertext: string | null };
+  // Safe to publish: once paid, the answer is on the receipt anyway, and the preimage is spent.
+  const proof: SwapProof | null =
+    r.invoice && r.payment_hash && r.preimage && r.iv && r.ciphertext
+      ? { invoice: r.invoice, paymentHash: r.payment_hash, preimage: r.preimage, iv: r.iv, ciphertext: r.ciphertext }
+      : null;
+  return c.json<ReceiptRes>({ payment, workerPubkey: r.pubkey, proof });
 });

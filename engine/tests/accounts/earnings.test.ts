@@ -6,6 +6,7 @@ import type { ConfigRes, PaymentsRes, ReceiptRes, WorkerView } from '../../src/c
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { EARNINGS_DAY_OFFSET_MS, earningsFor, hourlyUsd, startOfDay } from '../../src/accounts/earnings.ts';
 import { invoiceRequestFor, paymentView } from '../../src/accounts/views.ts';
+import { checkSwap, lockAnswer } from '../../src/fiber/swap.ts';
 import { addTask, answerRaw, auth, readyWorker, row, rows, start, type App, type TestWorker } from './helpers.ts';
 
 // 2027-01-15 12:00:00 in India (06:30 UTC).
@@ -245,10 +246,26 @@ describe('GET /api/receipts/:paymentId (public)', () => {
     const body = JSON.parse(text) as ReceiptRes;
     expect(body.workerPubkey).toBe(w.wallet.pubkey);
     expect(body.payment).toMatchObject({ id: p, amount: 400_000_000, fee: 400_000, payer: 'ai', state: 'paid', paymentHash: '0xbeef', payMs: 420, aiGuess: 2, answer: 5 });
-    expect(Object.keys(body).sort()).toEqual(['payment', 'workerPubkey']);
+    expect(Object.keys(body).sort()).toEqual(['payment', 'proof', 'workerPubkey']);
+    // No invoice or locked answer stored for this payment, so there is nothing to prove with.
+    expect(body.proof).toBeNull();
     expect(text).not.toContain('secret-preimage');
     expect(text).not.toContain(w.token);
     expect(text).not.toContain(w.wallet.address);
+  });
+
+  it('carries a proof that anyone can check: the preimage hashes to the payment hash and opens the shown answer', async () => {
+    const w = await readyWorker(app, { payLine: 'ready' });
+    const p = await doTask(w, { price: 400_000_000, durationMs: 9_000, kind: 'ai' });
+    const row = getDb().prepare('SELECT task_id, answer_id FROM payments WHERE id = ?').get(p) as { task_id: string; answer_id: string };
+    const lock = lockAnswer({ taskId: row.task_id, answerId: row.answer_id, type: 'number', value: 5 });
+    getDb()
+      .prepare("UPDATE payments SET state = 'paid', paid_at = ?, invoice = 'fibt1example', payment_hash = ?, preimage = ?, iv = ?, ciphertext = ? WHERE id = ?")
+      .run(Date.now(), lock.paymentHash, lock.preimage, lock.iv, lock.ciphertext, p);
+    const body = (await (await app.request(`/api/receipts/${p}`)).json()) as ReceiptRes;
+    expect(body.proof).toEqual({ invoice: 'fibt1example', paymentHash: lock.paymentHash, preimage: lock.preimage, iv: lock.iv, ciphertext: lock.ciphertext });
+    const want = { taskId: row.task_id, answerId: row.answer_id, type: 'number' as const, value: body.payment.answer };
+    expect(checkSwap(body.proof!, want)).toBeNull();
   });
 
   it('404 for a payment that is not paid yet (in every earlier state), and for an unknown id', async () => {

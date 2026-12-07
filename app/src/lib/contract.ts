@@ -208,7 +208,21 @@ export interface SyncRes {
   paused: boolean;
 }
 export interface PaymentsRes { payments: PaymentView[] }
-export interface ReceiptRes { payment: PaymentView; workerPubkey: string }
+/**
+ * Everything needed to check, without trusting us, that the payment is what unlocked the answer:
+ * sha256(preimage) = paymentHash (Fiber hands the payer the preimage only when the money arrives), and the
+ * preimage, used as an AES-256-GCM key, opens ciphertext (auth tag at the end) into the LockedAnswerPayload.
+ * Hex strings are 0x-prefixed. invoice is the worker wallet's signed Fiber invoice; any node's parse_invoice reads it.
+ */
+export interface SwapProof {
+  invoice: string;
+  paymentHash: string;
+  preimage: string;
+  iv: string;
+  ciphertext: string;
+}
+/** proof is null when a piece is missing (payments made before proofs were kept). */
+export interface ReceiptRes { payment: PaymentView; workerPubkey: string; proof: SwapProof | null }
 
 // ---- "Ask a human" (AI side). Calls send `Authorization: Bearer <api key>`. ----
 export interface AskReq {

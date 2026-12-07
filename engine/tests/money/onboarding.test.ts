@@ -12,7 +12,8 @@ import { config } from '../../src/config.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { FundingError, lockScriptProblem, setFunderForTests } from '../../src/fiber/funding.ts';
 import { setHubForTests } from '../../src/fiber/hub.ts';
-import { coinsStep, payLineStep, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
+import { noteSync, resetPresenceForTests } from '../../src/accounts/presence.ts';
+import { coinsStep, payLineStep, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
 import { addPayment, addWorker, CKB, events, FakeFiber, FakeFunder, lockFor, payment, setWorker, worker } from './helpers.ts';
 
 let funder: FakeFunder;
@@ -22,6 +23,7 @@ const realCap = config.MAX_NEW_WORKERS_PER_DAY;
 beforeEach(() => {
   resetDbForTests();
   resetOnboardingForTests();
+  resetPresenceForTests();
   funder = new FakeFunder();
   fiber = new FakeFiber();
   setFunderForTests(funder);
@@ -75,8 +77,8 @@ describe('starting coins', () => {
     let seen: { state: string; tx: string | null } | null = null;
     const real = funder.sendCoins.bind(funder);
     funder.sendCoins = (outputs, before) =>
-      real(outputs, (tx) => {
-        before(tx);
+      real(outputs, (tx, signed) => {
+        before(tx, signed);
         seen = { state: worker(w.id).coins_state, tx: worker(w.id).coins_tx };
       });
     await coinsStep();
@@ -144,30 +146,78 @@ describe('starting coins', () => {
     expect(worker(b.id).coins_state).toBe('sent');
   });
 
-  it('a broadcast the chain never saw is sent again after the grace time', async () => {
+  it('a broadcast the chain never saw is sent again byte for byte, only after several "unknown" answers in a row', async () => {
     const a = addWorker();
     funder.nextError = new FundingError('timeout', true);
     await coinsStep();
-    later(30_000);
+    const tx = worker(a.id).coins_tx!;
+    later(70_000);
+    for (let i = 0; i < 4; i++) await coinsStep();
+    expect(funder.rebroadcasts).toEqual([]); // 4 answers are not enough
     await coinsStep();
-    expect(worker(a.id).coins_state).toBe('sending');
-    later(40_000);
+    expect(funder.rebroadcasts).toEqual([tx]);
+    expect(funder.sends).toHaveLength(0); // never a new, different transaction
+    expect(worker(a.id)).toMatchObject({ coins_state: 'sent', coins_tx: tx });
+    expect(events('coins.resent')).toHaveLength(1);
+  });
+
+  it('a lost send is never replaced by a new transaction while it could still commit', async () => {
+    const w = addWorker();
     await coinsStep();
-    expect(worker(a.id).coins_state).toBe('sent');
+    const tx = worker(w.id).coins_tx!;
+    funder.states.delete(tx); // the chain node forgot it
+    later(11 * 60_000);
+    funder.rebroadcastResult = 'unclear';
+    for (let i = 0; i < 10; i++) await coinsStep();
+    expect(funder.sends).toHaveLength(1);
+    expect(worker(w.id)).toMatchObject({ coins_state: 'sent', coins_tx: tx });
+    // Only when the chain says its coins were spent elsewhere can it never commit: then a new send is safe.
+    funder.rebroadcastResult = 'cannot_commit';
+    await coinsStep();
+    expect(funder.sends).toHaveLength(2);
+    expect(worker(w.id).coins_tx).not.toBe(tx);
     expect(events('coins.retry')).toHaveLength(1);
   });
 
-  it('a rejected transaction is retried, and after 3 sends the coins are marked failed', async () => {
+  it('a rejected transaction is sent again unchanged; a new one only when it cannot commit, and after 3 sends the coins are failed', async () => {
     const w = addWorker();
+    await coinsStep();
+    funder.states.set(worker(w.id).coins_tx!, 'rejected');
+    await coinsStep();
+    expect(funder.rebroadcasts).toHaveLength(1);
+    expect(funder.sends).toHaveLength(1);
+    expect(worker(w.id).coins_state).toBe('sent');
+
+    funder.rebroadcastResult = 'cannot_commit';
     for (let i = 0; i < 3; i++) {
-      await coinsStep();
-      expect(worker(w.id).coins_state).toBe('sent');
       funder.states.set(worker(w.id).coins_tx!, 'rejected');
-      await coinsStep(); // sees the rejection; a retry is sent in the same pass
+      await coinsStep(); // sees the rejection; a new send follows in the same pass
     }
     expect(worker(w.id).coins_state).toBe('failed');
     expect(funder.sends).toHaveLength(3);
     expect(events('coins.failed')).toHaveLength(1);
+  });
+
+  it('a lost transaction sent by an engine that did not keep its bytes is never sent again', async () => {
+    const tx = '0x' + 'dd'.repeat(32);
+    const w = addWorker({ coins_state: 'sent', coins_tx: tx, coins_sent_at: Date.now() });
+    funder.known.add(tx);
+    later(11 * 60_000);
+    for (let i = 0; i < 5; i++) await coinsStep();
+    expect(funder.sends).toHaveLength(0);
+    expect(worker(w.id).coins_state).toBe('failed');
+  });
+
+  it('the signed bytes are kept until the transaction is on-chain', async () => {
+    const w = addWorker();
+    await coinsStep();
+    const tx = worker(w.id).coins_tx!;
+    const kept = () => getDb().prepare('SELECT value FROM settings WHERE key = ?').get(`coins_signed:${tx}`);
+    expect(kept()).toEqual({ value: `signed:${tx}` });
+    funder.commit(tx);
+    await coinsStep();
+    expect(worker(w.id).coins_state).toBe('confirmed');
+    expect(kept()).toBeUndefined();
   });
 
   it('holds new sends while a transaction from an earlier run is unconfirmed', async () => {
@@ -235,18 +285,18 @@ describe('starting coins', () => {
 
 describe('pay line', () => {
   const online = (over = {}) => {
-    const w = addWorker({ coins_state: 'confirmed', hub_connected: 1, last_seen_at: Date.now(), ...over });
+    const w = addWorker({ coins_state: 'confirmed', hub_connected: 1, ...over });
     fiber.peers.add(w.pubkey);
+    noteSync(w.id);
     return w;
   };
-  const seen = () => setWorker; // keeps the import used when a test needs it
-  void seen;
-  const keepOnline = (id: string) => setWorker(id, { last_seen_at: Date.now() });
+  const keepOnline = (id: string) => noteSync(id);
 
   it('opens only when coins are confirmed, the page is online and the hub sees the wallet', async () => {
     const noCoins = online({ coins_state: 'sent' });
     const pageOff = online({ hub_connected: 0 });
-    const stale = online({ last_seen_at: Date.now() - 60_000 });
+    const stale = online();
+    noteSync(stale.id, Date.now() - 60_000); // its page last synced a minute ago
     const notPeer = online();
     fiber.peers.delete(notPeer.pubkey);
     await payLineStep();
@@ -390,5 +440,107 @@ describe('pay line', () => {
     await payLineStep();
     expect(worker(a.id).channel_state).toBe('ready');
     expect(worker(b.id).channel_state).toBe('none');
+  });
+});
+
+describe('pay line closing (the worker cashed out)', () => {
+  const readyWorker = () => {
+    const pubkey = '03' + 'cd'.repeat(32);
+    const ch = fiber.setChannel(pubkey, 'ChannelReady');
+    return { w: addWorker({ pubkey, test_state: 'passed', coins_state: 'confirmed', channel_state: 'ready', channel_id: ch.channel_id, channel_outpoint: ch.channel_outpoint }), ch };
+  };
+
+  it('moves a ready pay line to closing, then closed, and records the closing transaction', async () => {
+    const { w, ch } = readyWorker();
+    await payLineStep();
+    expect(worker(w.id).channel_state).toBe('ready');
+
+    ch.state = { state_name: 'ShuttingDown' };
+    await payLineStep();
+    expect(worker(w.id).channel_state).toBe('closing');
+    expect(events('payline.closing')).toHaveLength(1);
+
+    ch.state = { state_name: 'Closed' };
+    ch.shutdown_transaction_hash = '0x' + 'ab'.repeat(32);
+    await payLineStep();
+    expect(worker(w.id).channel_state).toBe('closed');
+    expect(JSON.parse(events('payline.closed')[0].data!)).toMatchObject({ closeTx: '0x' + 'ab'.repeat(32) });
+    await payLineStep();
+    expect(events('payline.closed')).toHaveLength(1);
+    // One question to our server covers every worker, and it includes closed pay lines.
+    expect(fiber.callsTo('list_channels').some((c) => c.include_closed === true && c.pubkey === undefined)).toBe(true);
+  });
+
+  it("our server's unpaid pay waits in line again; AI pay that has not started is given up", async () => {
+    const { w, ch } = readyWorker();
+    const own = addPayment(w.id, { state: 'awaiting_invoice' });
+    const ai = addPayment(w.id, { payer: 'ai', state: 'invoiced' });
+    const paid = addPayment(w.id, { state: 'paid' });
+    ch.state = { state_name: 'ShuttingDown' };
+    await payLineStep();
+    expect(payment(own.paymentId).state).toBe('awaiting_channel');
+    expect(payment(ai.paymentId)).toMatchObject({ state: 'failed', error: 'the pay line closed' });
+    expect(payment(paid.paymentId).state).toBe('paid');
+    // Queued pay is not released while the pay line is closing.
+    await payLineStep();
+    expect(payment(own.paymentId).state).toBe('awaiting_channel');
+  });
+
+  it('a pay line our server does not list at all is left alone', async () => {
+    const { w } = readyWorker();
+    fiber.channels.clear();
+    await payLineStep();
+    expect(worker(w.id).channel_state).toBe('ready');
+  });
+
+  /** A ready worker whose pay line has just closed, page open, with our server's pay still owed. */
+  const closedWithPayOwed = async () => {
+    const { w, ch } = readyWorker();
+    setWorker(w.id, { hub_connected: 1, channel_attempts: 3 });
+    fiber.peers.add(w.pubkey);
+    noteSync(w.id);
+    const owed = addPayment(w.id, { state: 'invoiced' });
+    ch.state = { state_name: 'Closed' };
+    await payLineStep();
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: PAY_LINE_REOPENING_MESSAGE });
+    return { w, owed };
+  };
+
+  it('a closed pay line gets a new one after a short wait, and the pay owed goes out over it', async () => {
+    const { w, owed } = await closedWithPayOwed();
+    later(60_000);
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(0); // the cash-out screen finishes first
+
+    later(61_000);
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(1);
+    expect(worker(w.id)).toMatchObject({ channel_state: 'opening', channel_attempts: 1, channel_error: null });
+    expect(JSON.parse(events('payline.opening')[0].data!)).toMatchObject({ reopen: true });
+    expect(payment(owed.paymentId).state).toBe('awaiting_channel');
+
+    const fresh = fiber.setChannel(w.pubkey, 'ChannelReady', { channel_outpoint: '0x' + 'ef'.repeat(36) });
+    await payLineStep();
+    expect(worker(w.id)).toMatchObject({ channel_state: 'ready', channel_outpoint: fresh.channel_outpoint });
+    expect(payment(owed.paymentId).state).toBe('awaiting_invoice');
+  });
+
+  it('no new pay line while the page is closed, or after 3 closes in one day', async () => {
+    const { w } = await closedWithPayOwed();
+    later(5 * 60_000);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(0); // page not open
+
+    for (let i = 0; i < 2; i++) getDb().prepare("INSERT INTO events (at, type, worker_id) VALUES (?, 'payline.closed', ?)").run(Date.now() - 1_000_000, w.id);
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(0);
+
+    later(24 * 3600_000); // a new day
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(1);
   });
 });

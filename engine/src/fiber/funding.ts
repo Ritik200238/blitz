@@ -12,6 +12,12 @@
 //      does not have to wait for the first to confirm.
 // What the cache cannot know is a transaction broadcast by an earlier process. The caller asks
 // knows(txHash) and holds new sends until such a transaction is on-chain (see flows/onboarding.ts).
+//
+// A transaction the chain node "forgot" may still be in another node's pool and still commit. Building
+// a NEW one then could pay the same workers twice. So the caller keeps every signed transaction and, for
+// a forgotten one, sends exactly the same bytes again (rebroadcast): the same transaction can only commit
+// once. Only when the chain says its inputs are already spent can it never commit, and only then is a
+// new one built.
 import { ccc } from '@ckb-ccc/core';
 import { config } from '../config.ts';
 import type { FiberScript } from './hub.ts';
@@ -57,7 +63,12 @@ export interface Funder {
    * `beforeBroadcast` is called with the final transaction hash BEFORE anything is sent, so the
    * caller can write it down first. A crash after that point leaves a hash we can look up.
    */
-  sendCoins(outputs: CoinOutput[], beforeBroadcast: (txHash: string) => void): Promise<SentCoins>;
+  sendCoins(outputs: CoinOutput[], beforeBroadcast: (txHash: string, signedTx: string) => void): Promise<SentCoins>;
+  /**
+   * Sends an earlier signed transaction again, byte for byte.
+   * accepted = the node has it now; cannot_commit = its inputs are spent, so it can never commit; unclear = anything else.
+   */
+  rebroadcast(signedTx: string): Promise<'accepted' | 'cannot_commit' | 'unclear'>;
   status(txHash: string): Promise<TxStatus>;
   /** True when this process broadcast the transaction, so its spent cells and change are tracked. */
   knows(txHash: string): boolean;
@@ -134,7 +145,7 @@ class CccFunder implements Funder {
     return run;
   }
 
-  sendCoins(outputs: CoinOutput[], beforeBroadcast: (txHash: string) => void): Promise<SentCoins> {
+  sendCoins(outputs: CoinOutput[], beforeBroadcast: (txHash: string, signedTx: string) => void): Promise<SentCoins> {
     return this.exclusive(async () => {
       if (outputs.length === 0) throw new FundingError('nothing to send', false);
       const { client, signer } = this.wire();
@@ -159,7 +170,7 @@ class CccFunder implements Funder {
       }
 
       const txHash = signed.hash();
-      beforeBroadcast(txHash);
+      beforeBroadcast(txHash, ccc.hexFrom(signed.toBytes()));
 
       try {
         await client.sendTransaction(signed);
@@ -180,6 +191,25 @@ class CccFunder implements Funder {
       }
       this.sentHere.add(txHash);
       return { txHash, feeShannons: Number(fee), outputs: outputs.length };
+    });
+  }
+
+  rebroadcast(signedTx: string): Promise<'accepted' | 'cannot_commit' | 'unclear'> {
+    return this.exclusive(async () => {
+      const { client } = this.wire();
+      const tx = ccc.Transaction.fromBytes(signedTx);
+      try {
+        await client.sendTransaction(tx);
+      } catch (e) {
+        if (!(e instanceof ccc.ErrorClientDuplicatedTransaction)) {
+          // CKB says Resolve(Dead(OutPoint(..))) when an input was spent by a transaction already on-chain.
+          const data = e instanceof ccc.ErrorClientBase ? e.data : errorText(e);
+          return /Dead\(OutPoint/.test(data) ? 'cannot_commit' : 'unclear';
+        }
+      }
+      await client.cache.markTransactions(tx);
+      this.sentHere.add(tx.hash());
+      return 'accepted';
     });
   }
 

@@ -4,15 +4,27 @@
 //
 // Two lanes, each a function the ticker calls again and again and never runs twice at once:
 //   coinsStep()   coins_state:   none -> sending -> sent -> confirmed | failed | denied
-//   payLineStep() channel_state: none -> opening -> ready | failed
+//   payLineStep() channel_state: none -> opening -> ready | failed;  ready -> closing -> closed (the worker cashed out)
+//                                closed -> opening again (a new pay line, so pay still owed and new work can be paid)
 // All state lives in the database, so a restart continues where it stopped.
 import { config } from '../config.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getFunder, FundingError, lockScriptProblem, type CoinOutput, type TxStatus } from '../fiber/funding.ts';
-import { getHub, liveChannels, peerConnected, readyChannel, type FiberChannel, type FiberScript, type PeerInfo } from '../fiber/hub.ts';
+import {
+  getHub,
+  isChannelClosed,
+  isChannelEnding,
+  liveChannels,
+  peerConnected,
+  readyChannel,
+  type FiberChannel,
+  type FiberScript,
+  type PeerInfo,
+} from '../fiber/hub.ts';
+import { syncedRecently } from '../accounts/presence.ts';
 import { isPaused, type WorkerRow } from '../session.ts';
-import { ckbToShannons, parseJson } from '../util.ts';
+import { ckbToShannons, errorText as short, parseJson } from '../util.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Settings (ours; the Fiber facts behind them are in FIBER-GUIDE blocks 4 and 5)
@@ -30,9 +42,9 @@ const UNCLEAR_SEND_GRACE_MS = 60_000;
 const LOST_TX_MS = 10 * 60_000;
 /** Sends per worker before we stop and mark the coins as failed. */
 const COINS_MAX_SENDS = 3;
+/** "The chain does not know it" must be the answer this many times in a row before we act on it. */
+const LOST_ANSWERS = 5;
 
-/** A worker counts as online when their page synced this recently (it syncs every ~2 s). */
-const ONLINE_WINDOW_MS = 30_000;
 /** "The first try can fail": tries per round, and rounds before we give up for good. */
 const OPEN_TRIES_PER_ROUND = 5;
 const OPEN_ROUNDS = 4;
@@ -46,12 +58,14 @@ const OPEN_LANE_MS = 3 * 60_000;
 const OPEN_APPEAR_GRACE_MS = 15_000;
 /** An opening that is still not ready after this long is marked failed (the worker probably left). */
 const OPEN_GIVE_UP_MS = 15 * 60_000;
+/** After a pay line closed, wait this long before opening a new one (the cash-out screen finishes first). */
+const REOPEN_AFTER_MS = 2 * 60_000;
+/** Pay lines of one worker that may close in a day before we stop opening new ones until tomorrow (each locks our coins). */
+const MAX_CLOSES_PER_DAY = 3;
 
 const DAY_MS = 86_400_000;
 /** "Today" for the daily cap is the UTC calendar day. */
 const dayStart = (t: number) => Math.floor(t / DAY_MS) * DAY_MS;
-
-const short = (e: unknown) => ((e as Error)?.message ?? String(e)).slice(0, 300);
 
 // ---------------------------------------------------------------------------------------------
 // Coins
@@ -59,9 +73,31 @@ const short = (e: unknown) => ((e as Error)?.message ?? String(e)).slice(0, 300)
 
 /** After a failed build, do not try again before this time. Only in memory: a restart may try at once. */
 let nextSendAt = 0;
+/** How many times in a row the chain said it does not know each transaction. */
+const unknownStreak = new Map<string, number>();
 
 export function resetOnboardingForTests(): void {
   nextSendAt = 0;
+  unknownStreak.clear();
+}
+
+// Every signed coins transaction is kept until it is on-chain, so a lost one can be sent again byte for
+// byte (fiber/funding.ts explains why that is the only safe "again"). It is public once broadcast: no secret.
+const signedKey = (tx: string) => `coins_signed:${tx}`;
+const keepSigned = (tx: string, signed: string) =>
+  getDb().prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(signedKey(tx), signed);
+const signedOf = (tx: string) => (getDb().prepare('SELECT value FROM settings WHERE key = ?').get(signedKey(tx)) as { value: string } | undefined)?.value ?? null;
+const forgetSigned = (tx: string) => getDb().prepare('DELETE FROM settings WHERE key = ?').run(signedKey(tx));
+
+/** Counts one more "unknown" for this transaction (or clears the count) and says whether there were enough in a row. */
+function lostLongEnough(tx: string, st: TxStatus): boolean {
+  if (st.state !== 'unknown') {
+    unknownStreak.delete(tx);
+    return false;
+  }
+  const n = (unknownStreak.get(tx) ?? 0) + 1;
+  unknownStreak.set(tx, n);
+  return n >= LOST_ANSWERS;
 }
 
 const workersWhere = (where: string, ...args: unknown[]): WorkerRow[] =>
@@ -89,7 +125,52 @@ export function coinsVerdict(w: WorkerRow, at = now()): CoinsVerdict {
   return { ok: true };
 }
 
-/** A send for this worker did not make it on-chain. Try again, or stop after COINS_MAX_SENDS. */
+/**
+ * A transaction looks lost (the chain keeps saying it does not know it) or was rejected. It may still be
+ * in another node's pool, so it is never replaced by a new one while it could commit: the same signed
+ * bytes are sent again. Only when the chain says its inputs are spent elsewhere are its workers freed
+ * for a new send.
+ */
+async function sendAgainOrRelease(tx: string, rows: WorkerRow[], why: string): Promise<void> {
+  const db = getDb();
+  const signed = signedOf(tx);
+  if (!signed) {
+    // Sent by an engine that did not keep the bytes. A new send could pay these workers twice.
+    for (const w of rows) {
+      db.prepare("UPDATE workers SET coins_state = 'failed' WHERE id = ? AND coins_tx = ?").run(w.id, tx);
+      logEvent('coins.failed', { workerId: w.id }, { why: `${why}; not sent again, so nobody is paid twice`, tx });
+    }
+    return;
+  }
+  const outcome = await getFunder().rebroadcast(signed).catch(() => 'unclear' as const);
+  if (outcome === 'unclear') return; // asked again on a later pass
+  unknownStreak.delete(tx);
+  if (outcome === 'cannot_commit') {
+    forgetSigned(tx);
+    for (const w of rows) coinsSendLost(w, `${why}; its coins were spent elsewhere`);
+    return;
+  }
+  for (const w of rows) {
+    const resent = (db.prepare("SELECT COUNT(*) AS n FROM events WHERE worker_id = ? AND type = 'coins.resent'").get(w.id) as { n: number }).n;
+    if (resent >= COINS_MAX_SENDS) {
+      // Still the same transaction, so it can still arrive; we only stop watching it.
+      db.prepare("UPDATE workers SET coins_state = 'failed' WHERE id = ? AND coins_tx = ?").run(w.id, tx);
+      logEvent('coins.failed', { workerId: w.id }, { why: `${why}, again and again`, tx, sends: resent + 1 });
+      continue;
+    }
+    db.prepare("UPDATE workers SET coins_state = 'sent', coins_sent_at = ? WHERE id = ? AND coins_tx = ? AND coins_state IN ('sending', 'sent')").run(now(), w.id, tx);
+    logEvent('coins.resent', { workerId: w.id }, { why, tx });
+  }
+}
+
+/** Workers grouped by the transaction that pays them. */
+function byTx(rows: WorkerRow[]): Map<string, WorkerRow[]> {
+  const out = new Map<string, WorkerRow[]>();
+  for (const w of rows) out.set(w.coins_tx!, [...(out.get(w.coins_tx!) ?? []), w]);
+  return out;
+}
+
+/** The transaction for this worker can never commit. Try again, or stop after COINS_MAX_SENDS. */
 function coinsSendLost(w: WorkerRow, why: string): void {
   const db = getDb();
   const lostBefore = (db.prepare("SELECT COUNT(*) AS n FROM events WHERE worker_id = ? AND type = 'coins.retry'").get(w.id) as { n: number }).n;
@@ -127,20 +208,23 @@ async function settleSending(): Promise<void> {
     logEvent('coins.reset', { workerId: w.id }, { why: 'marked for sending but never sent' });
   }
 
-  const withTx = rows.filter((r) => r.coins_tx);
-  const seen = await statuses(withTx.map((r) => r.coins_tx!));
-  for (const w of withTx) {
-    const st = seen.get(w.coins_tx!);
+  const groups = byTx(rows.filter((r) => r.coins_tx));
+  const seen = await statuses(groups.keys());
+  for (const [tx, group] of groups) {
+    const st = seen.get(tx);
     if (!st) continue;
+    const lost = lostLongEnough(tx, st);
     if (st.state === 'pending' || st.state === 'proposed' || st.state === 'committed') {
       // It did reach the pool. Track its cells like any other send of ours, then carry on as 'sent'.
-      await getFunder().adopt(w.coins_tx!).catch(() => false);
-      db.prepare("UPDATE workers SET coins_state = 'sent' WHERE id = ? AND coins_state = 'sending'").run(w.id);
-      logEvent('coins.sent', { workerId: w.id }, { tx: w.coins_tx, ckb: config.START_COINS_CKB, recovered: true });
+      await getFunder().adopt(tx).catch(() => false);
+      for (const w of group) {
+        db.prepare("UPDATE workers SET coins_state = 'sent' WHERE id = ? AND coins_state = 'sending'").run(w.id);
+        logEvent('coins.sent', { workerId: w.id }, { tx, ckb: config.START_COINS_CKB, recovered: true });
+      }
     } else if (st.state === 'rejected') {
-      coinsSendLost(w, `rejected: ${st.reason ?? 'no reason given'}`);
-    } else if (now() - (w.coins_sent_at ?? 0) > UNCLEAR_SEND_GRACE_MS) {
-      coinsSendLost(w, 'the chain never saw the transaction');
+      await sendAgainOrRelease(tx, group, `rejected: ${st.reason ?? 'no reason given'}`);
+    } else if (lost && now() - Math.max(...group.map((w) => w.coins_sent_at ?? 0)) > UNCLEAR_SEND_GRACE_MS) {
+      await sendAgainOrRelease(tx, group, 'the chain never saw the transaction');
     }
   }
 }
@@ -150,17 +234,22 @@ async function confirmSent(): Promise<void> {
   const db = getDb();
   const rows = workersWhere("coins_state = 'sent' AND coins_tx IS NOT NULL");
   if (rows.length === 0) return;
-  const seen = await statuses(rows.map((r) => r.coins_tx!));
-  for (const w of rows) {
-    const st = seen.get(w.coins_tx!);
+  const groups = byTx(rows);
+  const seen = await statuses(groups.keys());
+  for (const [tx, group] of groups) {
+    const st = seen.get(tx);
     if (!st) continue;
+    const lost = lostLongEnough(tx, st);
     if (st.state === 'committed') {
-      db.prepare("UPDATE workers SET coins_state = 'confirmed' WHERE id = ? AND coins_state = 'sent'").run(w.id);
-      logEvent('coins.confirmed', { workerId: w.id }, { tx: w.coins_tx, seconds: Math.round((now() - (w.coins_sent_at ?? now())) / 1000) });
+      forgetSigned(tx);
+      for (const w of group) {
+        db.prepare("UPDATE workers SET coins_state = 'confirmed' WHERE id = ? AND coins_state = 'sent'").run(w.id);
+        logEvent('coins.confirmed', { workerId: w.id }, { tx, seconds: Math.round((now() - (w.coins_sent_at ?? now())) / 1000) });
+      }
     } else if (st.state === 'rejected') {
-      coinsSendLost(w, `rejected: ${st.reason ?? 'no reason given'}`);
-    } else if (st.state === 'unknown' && now() - (w.coins_sent_at ?? 0) > LOST_TX_MS) {
-      coinsSendLost(w, 'the chain no longer knows the transaction');
+      await sendAgainOrRelease(tx, group, `rejected: ${st.reason ?? 'no reason given'}`);
+    } else if (lost && now() - Math.max(...group.map((w) => w.coins_sent_at ?? 0)) > LOST_TX_MS) {
+      await sendAgainOrRelease(tx, group, 'the chain no longer knows the transaction');
     }
   }
 }
@@ -231,9 +320,13 @@ async function sendToWaiting(): Promise<void> {
   const marks = ids.map(() => '?').join(',');
   const outputs: CoinOutput[] = batch.map((b) => ({ lock: b.lock, shannons: amount }));
   try {
-    const sent = await getFunder().sendCoins(outputs, (txHash) => {
-      // Written BEFORE the broadcast: after a crash this hash tells us whether the coins left.
-      db.prepare(`UPDATE workers SET coins_tx = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(txHash, ...ids);
+    const sent = await getFunder().sendCoins(outputs, (txHash, signed) => {
+      // Written BEFORE the broadcast: after a crash this hash tells us whether the coins left,
+      // and the signed bytes let us send exactly this transaction again if it gets lost.
+      db.transaction(() => {
+        keepSigned(txHash, signed);
+        db.prepare(`UPDATE workers SET coins_tx = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(txHash, ...ids);
+      })();
     });
     db.prepare(`UPDATE workers SET coins_state = 'sent', coins_tx = ?, coins_sent_at = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(sent.txHash, now(), ...ids);
     for (const b of batch) {
@@ -325,10 +418,20 @@ async function watchOpening(): Promise<void> {
 
 /** Is this worker due for an open try right now? */
 function dueForOpen(w: WorkerRow, at: number): boolean {
+  if (w.channel_state === 'closed') return dueForReopen(w.id, at);
   const sinceLastTry = at - (w.channel_opened_at ?? 0);
   if (w.channel_state === 'none') return w.channel_attempts === 0 || sinceLastTry >= OPEN_RETRY_GAP_MS;
   // 'failed': a new round after the cool-down, a limited number of times.
   return w.channel_attempts < OPEN_TRIES_PER_ROUND * OPEN_ROUNDS && sinceLastTry >= OPEN_ROUND_COOLDOWN_MS;
+}
+
+/** A closed pay line gets a new one after a short wait, unless this worker's lines closed too often today. */
+function dueForReopen(workerId: string, at: number): boolean {
+  const closes = getDb()
+    .prepare("SELECT COUNT(*) AS n, MAX(at) AS last FROM events WHERE worker_id = ? AND type = 'payline.closed' AND at >= ?")
+    .get(workerId, dayStart(at)) as { n: number; last: number | null };
+  if (closes.n >= MAX_CLOSES_PER_DAY) return false;
+  return closes.last == null || at - closes.last >= REOPEN_AFTER_MS;
 }
 
 /**
@@ -343,9 +446,8 @@ async function openNext(): Promise<void> {
   if (busy) return;
 
   const candidates = workersWhere(
-    "test_state = 'passed' AND coins_state = 'confirmed' AND blocked = 0 AND channel_state IN ('none','failed') AND hub_connected = 1 AND last_seen_at > ?",
-    at - ONLINE_WINDOW_MS,
-  ).filter((w) => dueForOpen(w, at));
+    "test_state = 'passed' AND coins_state = 'confirmed' AND blocked = 0 AND channel_state IN ('none','failed','closed') AND hub_connected = 1",
+  ).filter((w) => syncedRecently(w.id, at) && dueForOpen(w, at));
   if (candidates.length === 0) return;
 
   const hub = getHub();
@@ -367,7 +469,8 @@ async function openNext(): Promise<void> {
     markReady(w, ready);
     return;
   }
-  const attempt = w.channel_attempts + 1;
+  // A new pay line after a closed one starts its tries from scratch.
+  const attempt = (w.channel_state === 'closed' ? 0 : w.channel_attempts) + 1;
   if (existing.length > 0) {
     // Half-open from an earlier try. Wait for that one (counted as a try, so this cannot go on forever).
     db.prepare("UPDATE workers SET channel_state = 'opening', channel_attempts = ?, channel_opened_at = ?, channel_error = NULL WHERE id = ?").run(attempt, at, w.id);
@@ -378,7 +481,12 @@ async function openNext(): Promise<void> {
   try {
     const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: ckbToShannons(config.WORKER_CHANNEL_CKB), isPublic: false });
     db.prepare("UPDATE workers SET channel_state = 'opening', channel_attempts = ?, channel_error = NULL, channel_opened_at = ? WHERE id = ?").run(attempt, now(), w.id);
-    logEvent('payline.opening', { workerId: w.id }, { attempt, ckb: config.WORKER_CHANNEL_CKB, temporaryChannelId: res.temporary_channel_id });
+    logEvent('payline.opening', { workerId: w.id }, {
+      attempt,
+      ckb: config.WORKER_CHANNEL_CKB,
+      temporaryChannelId: res.temporary_channel_id,
+      reopen: w.channel_state === 'closed',
+    });
   } catch (e) {
     openFailed(w, attempt, short(e));
   }
@@ -402,9 +510,64 @@ function releaseQueued(): void {
   }
 }
 
+export const PAY_LINE_REOPENING_MESSAGE = 'Your pay line was closed. A new one opens while this page is open, and pay for your work waits for it.';
+
+/**
+ * The pay line is closing or closed (the worker cashed out, or one side closed it). Nothing more can be paid
+ * over it: our server's unpaid pay waits for the new pay line that openNext() opens once this one is closed,
+ * and AI pay that has not started is given up (the AI cannot reach this worker any more; a proof that still
+ * arrives marks it paid).
+ */
+function markEnding(w: WorkerRow, ch: FiberChannel): void {
+  const db = getDb();
+  const state = isChannelClosed(ch) ? 'closed' : 'closing';
+  const moved = db.transaction(() => {
+    const set = db
+      .prepare('UPDATE workers SET channel_state = ?, channel_error = ? WHERE id = ? AND channel_state = ?')
+      .run(state, PAY_LINE_REOPENING_MESSAGE, w.id, w.channel_state);
+    if (set.changes !== 1) return null;
+    const queued = db
+      .prepare(
+        `UPDATE payments SET state = 'awaiting_channel', invoice = NULL, payment_hash = NULL, ciphertext = NULL, iv = NULL, last_hop = NULL, invoiced_at = NULL
+         WHERE worker_id = ? AND payer = 'server' AND state IN ('awaiting_invoice', 'invoiced')`,
+      )
+      .run(w.id).changes;
+    const dropped = db
+      .prepare(
+        `UPDATE payments SET state = 'failed', error = 'the pay line closed'
+         WHERE worker_id = ? AND payer = 'ai' AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced')`,
+      )
+      .run(w.id).changes;
+    return { queued, dropped };
+  })();
+  if (!moved) return;
+  logEvent(`payline.${state}`, { workerId: w.id }, {
+    outpoint: ch.channel_outpoint,
+    closeTx: ch.shutdown_transaction_hash ?? null,
+    paymentsQueued: moved.queued,
+    aiPaymentsDropped: moved.dropped,
+  });
+}
+
+/** Ready pay lines that our server sees closing or closed. One question to the hub covers every worker. */
+async function watchEnding(): Promise<void> {
+  const watched = workersWhere("channel_state IN ('ready', 'closing') AND channel_outpoint IS NOT NULL");
+  if (watched.length === 0) return;
+  const all = await getHub().listChannels({ includeClosed: true });
+  const byOutpoint = new Map(all.filter((c) => c.channel_outpoint).map((c) => [c.channel_outpoint!.toLowerCase(), c]));
+  for (const w of watched) {
+    // A pay line the hub does not list at all is left alone: an empty answer is not proof that it closed.
+    const ch = byOutpoint.get(w.channel_outpoint!.toLowerCase());
+    if (!ch || !isChannelEnding(ch)) continue;
+    if (w.channel_state === 'closing' && !isChannelClosed(ch)) continue;
+    markEnding(w, ch);
+  }
+}
+
 /** One pass of the pay-line lane. */
 export async function payLineStep(): Promise<void> {
   releaseQueued();
+  await watchEnding();
   await watchOpening();
   await openNext();
 }

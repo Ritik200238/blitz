@@ -8,7 +8,7 @@
 //     (flows/payout.ts checks that before every payment).
 import { config } from '../config.ts';
 import { logEvent } from '../events.ts';
-import { normPubkey } from '../util.ts';
+import { errorText, normPubkey } from '../util.ts';
 import { getHub, liveChannels, makeHub, peerConnected, type Hub } from './hub.ts';
 import { makeRpc } from './rpc.ts';
 
@@ -20,8 +20,6 @@ export interface PeerCheck {
   /** Pay-line owners the hub could not reach. Mostly browser wallets whose page is closed. */
   offline: string[];
 }
-
-const short = (e: unknown) => ((e as Error)?.message ?? String(e)).slice(0, 200);
 
 /** Where the demo AI's node listens, or null when it is not running. Its own RPC tells us; nothing is guessed. */
 async function aiNodeAddress(ai: Hub): Promise<{ pubkey: string; address: string | null } | null> {
@@ -55,7 +53,7 @@ export async function verifyHubPeers(hub: Hub = getHub(), ai: Hub | null = makeH
         else await hub.connectPeer({ pubkey });
       } catch (e) {
         // Expected for browser wallets: the hub has no address for them.
-        if (aiNode?.pubkey === pubkey) console.warn(`[hub] could not reconnect the AI's node: ${short(e)}`);
+        if (aiNode?.pubkey === pubkey) console.warn(`[hub] could not reconnect the AI's node: ${errorText(e, 200)}`);
       }
     }
     // connect_peer only starts the dial. Give it a moment, then look at the peer list: that is the only proof.

@@ -1,68 +1,101 @@
 'use client';
 // "Check it yourself": the visitor's own browser proves that this payment is what unlocked this answer,
-// using only the numbers on the receipt. Nothing here asks our server; a visitor who distrusts us can
-// redo the same two steps with any tool (sha256 of the key = proof code; the key opens the locked answer).
+// from the numbers on the receipt alone. Nothing here asks our server or a Fiber node.
 //
-// Why it holds: the worker's wallet locked the answer with a fresh key and put only the key's fingerprint
-// (the payment hash) in its invoice. Fiber gives the key to the payer only when the money arrives, so
-// the payer could not read the answer before paying, and the worker could not be paid without handing
-// over the key that opens it.
+// Why the three steps are enough: the worker's wallet locked the answer with a fresh key and signed an
+// invoice that carries only the key's fingerprint (the payment hash). Fiber hands the key to the payer only
+// when the money arrives. So the payer could not read the answer before paying, and the worker could not be
+// paid without handing over the key that opens it.
 
 import { useState } from 'react';
 import type { AnswerType, AnswerValue, PaymentView, SwapProof } from '@/lib/contract';
-import { answerText } from '@/lib/format';
+import { readFiberInvoice } from '@/lib/fiber-invoice';
+import { answerText, coins, shortId } from '@/lib/format';
 import { fromHex, strip0x, toHex } from '@/wallet/hex';
 import { Button } from './ui/button';
 import { AlertIcon, CheckIcon, ShieldIcon } from './ui/icons';
 
-type StepResult = { ok: true; detail: string } | { ok: false; detail: string };
+interface Step {
+  title: string;
+  ok: boolean;
+  detail: string;
+}
 interface Outcome {
-  keyFits: StepResult;
-  opens: StepResult | null; // null when the first step already failed
+  steps: Step[];
   ms: number;
 }
 
 /** Copies into a fresh ArrayBuffer: Web Crypto wants a plain buffer, not a view into a bigger one. */
 const buf = (hex: string): ArrayBuffer => fromHex(hex).slice().buffer;
+const sameHex = (a: string, b: string) => strip0x(a).toLowerCase() === strip0x(b).toLowerCase();
 
-async function check(proof: SwapProof, p: PaymentView): Promise<Outcome> {
-  const t0 = performance.now();
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf(proof.preimage)));
-  const keyFits = strip0x(toHex(digest)) === strip0x(proof.paymentHash).toLowerCase();
-  if (!keyFits) {
-    return { keyFits: { ok: false, detail: 'The key does not match the proof code. This receipt is not consistent.' }, opens: null, ms: performance.now() - t0 };
+function invoiceStep(proof: SwapProof, p: PaymentView, workerPubkey: string): Step {
+  const title = 'The worker’s wallet asked for this payment';
+  try {
+    const inv = readFiberInvoice(proof.invoice);
+    const problems = [
+      inv.signer === null || !sameHex(inv.signer, workerPubkey) ? 'it was not signed by the worker’s wallet' : null,
+      inv.amount !== BigInt(p.amount) ? 'it asks for a different amount' : null,
+      !sameHex(inv.paymentHash, proof.paymentHash) ? 'it carries a different proof code' : null,
+    ].filter(Boolean);
+    if (problems.length) return { title, ok: false, detail: `The invoice does not match: ${problems.join(', ')}.` };
+    return {
+      title,
+      ok: true,
+      detail: `Its invoice is signed by wallet ${shortId(workerPubkey, 8, 6)}, asks for ${coins(p.amount)} practice coins, and names this proof code.`,
+    };
+  } catch (e) {
+    return { title, ok: false, detail: `The invoice could not be read: ${(e as Error).message}.` };
   }
+}
 
-  let opens: StepResult;
+async function keyStep(proof: SwapProof): Promise<Step> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf(proof.preimage)));
+  return sameHex(toHex(digest), proof.paymentHash)
+    ? { title: 'The payer holds the key, so the money arrived', ok: true, detail: 'The key matches the proof code exactly. Fiber gives the key out only when the money arrives.' }
+    : { title: 'The payer holds the key, so the money arrived', ok: false, detail: 'The key does not match the proof code.' };
+}
+
+async function openStep(proof: SwapProof, p: PaymentView): Promise<Step> {
+  const title = 'The key opens the locked answer';
   try {
     const key = await crypto.subtle.importKey('raw', buf(proof.preimage), { name: 'AES-GCM' }, false, ['decrypt']);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(proof.iv) }, key, buf(proof.ciphertext));
     const locked = JSON.parse(new TextDecoder().decode(plain)) as { taskId?: string; type?: AnswerType; value?: AnswerValue };
-    const same = locked.taskId === p.taskId && locked.type === p.answerType && locked.value === p.answer;
     const opened = answerText(locked.value ?? null, p.answerType, p.options);
-    opens = same
-      ? { ok: true, detail: `It opened to "${opened}", the same answer shown above, for this same question.` }
-      : { ok: false, detail: `It opened to "${opened}", which is not the answer shown above.` };
+    return locked.taskId === p.taskId && locked.type === p.answerType && locked.value === p.answer
+      ? { title, ok: true, detail: `It opened to "${opened}", the same answer shown above, for this same question.` }
+      : { title, ok: false, detail: `It opened to "${opened}", which is not the answer shown above.` };
   } catch {
-    opens = { ok: false, detail: 'The key did not open the locked answer.' };
+    return { title, ok: false, detail: 'The key did not open the locked answer.' };
   }
-  return { keyFits: { ok: true, detail: 'The key matches the payment’s proof code exactly.' }, opens, ms: performance.now() - t0 };
 }
 
-export function SwapCheck({ proof, payment }: { proof: SwapProof; payment: PaymentView }) {
+async function check(proof: SwapProof, p: PaymentView, workerPubkey: string): Promise<Outcome> {
+  const t0 = performance.now();
+  const steps: Step[] = [];
+  for (const next of [async () => invoiceStep(proof, p, workerPubkey), () => keyStep(proof), () => openStep(proof, p)]) {
+    const step = await next();
+    steps.push(step);
+    if (!step.ok) break; // later steps mean nothing once one fails
+  }
+  return { steps, ms: performance.now() - t0 };
+}
+
+export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; payment: PaymentView; workerPubkey: string }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
 
   const run = async () => {
     setBusy(true);
     try {
-      setOutcome(await check(proof, payment));
+      setOutcome(await check(proof, payment, workerPubkey));
     } finally {
       setBusy(false);
     }
   };
 
-  const allOk = outcome?.keyFits.ok && outcome.opens?.ok;
+  const allOk = outcome !== null && outcome.steps.length === 3 && outcome.steps.every((s) => s.ok);
 
   return (
     <section className="slip-rule mt-6 pt-5" aria-labelledby="swap-check-title">
@@ -72,8 +105,8 @@ export function SwapCheck({ proof, payment }: { proof: SwapProof; payment: Payme
       </h2>
       <p className="mt-1 text-sm leading-6 text-ink-2">
         You don’t have to trust us. The worker’s wallet locked the answer with a key, and the payment network hands
-        that key to the payer only when the money arrives. Your browser can check both halves from the numbers on
-        this receipt.
+        that key to the payer only when the money arrives. Your browser can check all of it from the numbers on this
+        receipt.
       </p>
 
       {!outcome && (
@@ -86,8 +119,9 @@ export function SwapCheck({ proof, payment }: { proof: SwapProof; payment: Payme
 
       {outcome && (
         <ol className="mt-4 space-y-3" aria-live="polite">
-          <Step n={1} title="The key fits the payment’s proof code" result={outcome.keyFits} />
-          {outcome.opens && <Step n={2} title="The key opens the locked answer" result={outcome.opens} />}
+          {outcome.steps.map((s, i) => (
+            <StepRow key={s.title} n={i + 1} step={s} />
+          ))}
           {allOk ? (
             <li className="rounded-control border border-money/40 bg-money-soft p-3 text-sm leading-6">
               <p className="font-semibold">So nobody could cheat.</p>
@@ -109,36 +143,36 @@ export function SwapCheck({ proof, payment }: { proof: SwapProof; payment: Payme
       <details className="mt-4 text-sm">
         <summary className="cursor-pointer rounded-control text-ink-2 hover:text-ink">The raw numbers, to check with your own tools</summary>
         <dl className="mt-3 space-y-2">
+          <Raw term="The worker wallet’s signed invoice (Fiber, bech32m)" value={proof.invoice} />
           <Raw term="Proof code (payment hash)" value={proof.paymentHash} />
           <Raw term="Key (payment preimage, also the AES-256-GCM key)" value={proof.preimage} />
           <Raw term="Locked answer (AES-256-GCM, tag at the end)" value={proof.ciphertext} />
           <Raw term="Lock nonce (IV)" value={proof.iv} />
-          <Raw term="The worker wallet’s invoice (any Fiber node’s parse_invoice reads it)" value={proof.invoice} />
         </dl>
         <p className="mt-3 text-xs leading-5 text-ink-3">
-          Step 1: SHA-256 of the key equals the proof code. Step 2: AES-256-GCM decrypt of the locked answer with the
-          key and nonce gives {'{ taskId, answerId, type, value }'}. Step 3, for full proof that this exact payment happened: the invoice
-          is signed by the worker’s wallet and names this proof code and amount; any Fiber node can read it.
+          Step 1: any Fiber node’s parse_invoice shows the payment hash and amount; the signature recovers the
+          worker’s wallet. Step 2: SHA-256 of the key equals the payment hash. Step 3: AES-256-GCM decrypt of the
+          locked answer with the key and nonce gives {'{ taskId, answerId, type, value }'}.
         </p>
       </details>
     </section>
   );
 }
 
-function Step({ n, title, result }: { n: number; title: string; result: StepResult }) {
+function StepRow({ n, step }: { n: number; step: Step }) {
   return (
     <li className="flex gap-3">
       <span
-        className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full ${result.ok ? 'bg-money text-on-money' : 'bg-bad text-on-money'}`}
-        aria-label={result.ok ? 'passed' : 'failed'}
+        className={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-on-money ${step.ok ? 'bg-money' : 'bg-bad'}`}
+        aria-label={step.ok ? 'passed' : 'failed'}
       >
-        {result.ok ? <CheckIcon className="size-4" /> : <AlertIcon className="size-4" />}
+        {step.ok ? <CheckIcon className="size-4" /> : <AlertIcon className="size-4" />}
       </span>
       <div>
         <p className="font-semibold">
-          {n}. {title}
+          {n}. {step.title}
         </p>
-        <p className="text-sm text-ink-2">{result.detail}</p>
+        <p className="text-sm text-ink-2">{step.detail}</p>
       </div>
     </li>
   );

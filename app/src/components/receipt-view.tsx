@@ -253,7 +253,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           </Row>
         </dl>
 
-        {paid && receipt.proof && <SwapCheck proof={receipt.proof} payment={p} />}
+        {paid && receipt.proof && <SwapCheck proof={receipt.proof} payment={p} workerPubkey={receipt.workerPubkey} />}
 
         <p className="slip-rule mt-6 pt-4 text-xs leading-5 text-ink-3">
           Practice money: these coins have no real value yet. The payment itself really happened, in the time

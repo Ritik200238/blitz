@@ -1,0 +1,26 @@
+{
+  "name": "blitz-ask-human",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ask a human from an AI program: one call, pays by itself over Fiber, with a spending limit. Practice money (testnet) only.",
+  "type": "module",
+  "engines": { "node": ">=22.6" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "ask": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/cli.ts",
+    "service": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/service/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/e2e-native.mjs"
+  },
+  "dependencies": {
+    "@fiber-pay/sdk": "0.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.28",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.0"
+  }
+}

@@ -1,0 +1,371 @@
+// askHuman: ask, wait, check the price, pay, unlock, prove. One call.
+//
+// The flow is the one we tested end to end on testnet in spike/ai-test/t3_ask_human.mjs:
+//   1. POST the question. The server answers with its price per worker.
+//   2. Poll. While people answer the server says 202; when every checked answer has an invoice it says 402.
+//   3. For EACH invoice, on the AI's own node: read it, refuse it if it costs more than maxPrice or is
+//      not the invoice the offer described, ask the spending limit, then pay it with a routing hint.
+//   4. Paying returns the payment's secret. The secret opens the locked answer (the fair swap).
+//   5. The opened answer is kept only if it is a valid value for the question. Anything else is thrown away.
+//   6. Send the secrets back as proof, so the workers' receipts are final.
+//
+// Rule for this file: nothing a worker or the server wrote as text may reach the caller. The result
+// holds reason words, numbers, ids that look like ids, and one answer value. That is all.
+import { agreedAnswer, isAnswerType, isSafeId, isValidAnswer } from '../answers.ts';
+import { ServerUnreachableError, type BlitzApi, type StatusReply } from '../api.ts';
+import type { SpendingLimit } from '../limit.ts';
+import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
+import { acceptAnswer, secretMatchesHash, unlock } from '../unlock.ts';
+import type { AnswerValue, AskReq, Offer } from '../wire.ts';
+import { judgeInvoice, parseOffer } from './offer.ts';
+import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
+
+export interface AskDeps {
+  api: BlitzApi;
+  /** The AI's own Fiber node. */
+  node: FiberNode;
+  limit: SpendingLimit;
+  /** The most one payment may cost in routing fees (shannons). */
+  maxFee: number;
+  /** The money invoices must be in. Default 'Fibt' (testnet: practice money). null turns the check off. */
+  currency?: string | null;
+}
+
+export interface AskOptions {
+  /** Called for every step as it happens (for a live timeline). Must not throw. */
+  onStep?: (step: Step) => void;
+  /** Called with details that are for logs only (node error text and the like). Never shown to a model. */
+  onDebug?: (line: string) => void;
+  signal?: AbortSignal;
+  /** How often to ask the server "is it ready?" while waiting (ms). Default 400. */
+  pollMs?: number;
+  /** How often to ask the node "is it paid?" (ms). Default 50. */
+  payPollMs?: number;
+  /** Give up waiting for people after this long (ms). Default 40 minutes; the server gives up at 30. */
+  waitTimeoutMs?: number;
+  /** Give up waiting for one payment after this long (ms). Default 60 s. */
+  payTimeoutMs?: number;
+}
+
+type PayOutcome = { kind: 'paid'; preimage: string; fee: number; payMs: number } | { kind: 'failed' } | { kind: 'unknown' };
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const MAX_SERVER_FAILURES_IN_A_ROW = 20;
+
+/** The same rules the server applies, checked here first so a bad question never leaves the program. */
+function questionProblem(q: AskQuestion): boolean {
+  if (typeof q.question !== 'string' || q.question.trim().length < 3 || q.question.trim().length > 500) return true;
+  if (q.context !== undefined && (typeof q.context !== 'string' || q.context.length > 2000)) return true;
+  if (!isAnswerType(q.answerType)) return true;
+  if (!Number.isSafeInteger(q.maxPrice) || q.maxPrice <= 0) return true;
+  if (q.workers !== undefined && q.workers !== 1 && q.workers !== 3) return true;
+  if (q.answerType === 'choice') {
+    if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 6) return true;
+    if (q.options.some((o) => typeof o !== 'string' || o.trim() === '' || o.trim().length > 80)) return true;
+  } else if (q.options !== undefined) return true;
+  if (q.guess !== undefined && !isValidAnswer(q.answerType, q.guess, q.options?.length ?? 0)) return true;
+  return false;
+}
+
+export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions = {}): Promise<AskResult> {
+  const { api, node, limit, maxFee } = deps;
+  const currency = deps.currency === undefined ? 'Fibt' : deps.currency;
+  const startedAt = Date.now();
+  const pollMs = opts.pollMs ?? 400;
+  const payPollMs = opts.payPollMs ?? 50;
+  const waitTimeoutMs = opts.waitTimeoutMs ?? 40 * 60_000;
+  const payTimeoutMs = opts.payTimeoutMs ?? 60_000;
+
+  let taskId: string | null = null;
+  const payments: Receipt[] = [];
+  let proofSent = false;
+
+  const emit = (step: StepCode, data: Omit<Step, 'step' | 'at'> = {}) => {
+    try {
+      opts.onStep?.({ step, at: Date.now(), ...data });
+    } catch {
+      // A broken listener must not break a payment in progress.
+    }
+  };
+  const debug = (line: string) => {
+    try {
+      opts.onDebug?.(line);
+    } catch {
+      // same
+    }
+  };
+  const totals = () => ({
+    taskId,
+    paid: payments.reduce((s, p) => s + p.amount, 0),
+    fee: payments.reduce((s, p) => s + p.fee, 0),
+    payMs: payments.length > 0 ? payments.reduce((s, p) => s + p.payMs, 0) : null,
+    receipts: payments.map((p) => p.paymentId),
+    payments: [...payments],
+    proofSent,
+    totalMs: Date.now() - startedAt,
+  });
+  const no = (reason: Reason, extra: { requiredPrice?: number } = {}): AskNo => {
+    emit(REFUSALS.has(reason) ? 'refused' : 'failed', { reason });
+    emit('done', { ok: false });
+    return { ok: false, reason, message: REASON_TEXT[reason], ...totals(), ...extra };
+  };
+  /** Take the question back so nobody works on something that will not be paid. Best effort. */
+  const takeBack = async () => {
+    if (taskId === null) return;
+    try {
+      await api.cancel(taskId);
+    } catch {
+      // The server is unreachable; the question will expire by itself.
+    }
+  };
+
+  if (typeof maxFee !== 'number' || !Number.isSafeInteger(maxFee) || maxFee < 0) throw new Error('maxFee must be a whole number of shannons');
+  if (questionProblem(q)) return no('bad_request');
+  const workers = q.workers ?? 1;
+  const optionCount = q.options?.length ?? 0;
+
+  // ---- 1. ask ----
+  const req: AskReq = { question: q.question, answerType: q.answerType, maxPrice: q.maxPrice };
+  if (q.context !== undefined && q.context.trim() !== '') req.context = q.context;
+  if (q.options !== undefined) req.options = q.options;
+  if (q.workers !== undefined) req.workers = q.workers;
+  if (q.guess !== undefined) req.guess = q.guess;
+  let price: number;
+  try {
+    const reply = await api.ask(req);
+    if (reply.kind === 'refused') return no(reply.reason, reply.requiredPrice === null ? {} : { requiredPrice: reply.requiredPrice });
+    taskId = reply.taskId;
+    price = reply.price;
+    emit('asked', { taskId, price, workers: reply.workers });
+    if (reply.workers !== workers) {
+      await takeBack();
+      return no('server_error');
+    }
+  } catch (e) {
+    if (e instanceof ServerUnreachableError) return no('server_unreachable');
+    throw e;
+  }
+
+  // ---- 2. can the quoted price be paid at all? If not, say so now, before a person spends time on it. ----
+  if (price > q.maxPrice) {
+    await takeBack();
+    return no('price_above_max');
+  }
+  const quoteRefusal = limit.check(Array<number>(workers).fill(price), maxFee);
+  if (quoteRefusal) {
+    await takeBack();
+    return no(quoteRefusal);
+  }
+  try {
+    const line = await node.payLine();
+    if (!line.ready || line.balance < BigInt(workers) * BigInt(price + maxFee)) {
+      await takeBack();
+      return no('not_enough_money');
+    }
+  } catch (e) {
+    debug(`pay line check: ${e instanceof Error ? e.message : String(e)}`);
+    await takeBack();
+    return no('wallet_offline');
+  }
+
+  // ---- 3. wait for people ----
+  let rawOffers: unknown[] = [];
+  let offersTotal = 0;
+  let lastAnswers = -1;
+  let failuresInARow = 0;
+  for (;;) {
+    if (opts.signal?.aborted) {
+      await takeBack();
+      return no('aborted');
+    }
+    let reply: StatusReply | null = null;
+    try {
+      reply = await api.status(taskId);
+    } catch (e) {
+      if (!(e instanceof ServerUnreachableError)) throw e;
+    }
+    if (reply === null || reply.kind === 'server_error') {
+      // One bad answer is a hiccup; many in a row is an outage.
+      failuresInARow += 1;
+      if (failuresInARow >= MAX_SERVER_FAILURES_IN_A_ROW) return no(reply === null ? 'server_unreachable' : 'server_error');
+    } else {
+      failuresInARow = 0;
+      if (reply.kind === 'offers') {
+        rawOffers = reply.offers;
+        offersTotal = reply.total;
+        break;
+      }
+      if (reply.kind === 'waiting') {
+        if (reply.answers !== lastAnswers) {
+          lastAnswers = reply.answers;
+          emit('waiting', { answers: reply.answers, needed: reply.needed });
+        }
+      } else if (reply.kind === 'expired') return no('expired');
+      else if (reply.kind === 'no_agreement') return no('no_agreement');
+      else if (reply.kind === 'settled') return no('already_settled');
+      else if (reply.kind === 'unauthorized') return no('unauthorized');
+      else return no('server_error'); // not_found: the server forgot a task it just gave us
+    }
+    if (Date.now() - startedAt > waitTimeoutMs) {
+      await takeBack();
+      return no('wait_timeout');
+    }
+    await sleep(pollMs);
+  }
+
+  // ---- 4. the offers: check every one before paying any ----
+  emit('offer', { count: rawOffers.length, total: offersTotal });
+  if (rawOffers.length === 0) return no('server_error');
+  // The AI agreed to pay at most `workers` people. More invoices than that is not what was asked.
+  if (rawOffers.length > workers) return no('too_many_offers');
+  const offers: Offer[] = [];
+  for (const raw of rawOffers) {
+    const offer = parseOffer(raw);
+    if (!offer) return no('offer_invalid');
+    // The same invoice twice would be one answer sold twice.
+    if (offers.some((o) => o.paymentHash === offer.paymentHash || o.paymentId === offer.paymentId)) return no('offer_invalid');
+    offers.push(offer);
+  }
+
+  const secrets: { paymentHash: string; preimage: string }[] = [];
+  const answers: AnswerValue[] = [];
+  // Kept in one object because they are changed inside the locked section below.
+  const tally: { discarded: number; payProblem: Reason | null } = { discarded: 0, payProblem: null };
+
+  // From here to the last payment nothing else may spend: check, pay and record are one unit.
+  const refusal = await limit.exclusive(async (): Promise<Reason | null> => {
+    for (const [index, offer] of offers.entries()) {
+      let reason: Reason | null;
+      try {
+        reason = judgeInvoice(offer, await node.parseInvoice(offer.invoice), { maxPrice: q.maxPrice, currency });
+      } catch (e) {
+        debug(`parse_invoice: ${e instanceof Error ? e.message : String(e)}`);
+        // The node could not read it: not an invoice. The node not answering is our own problem.
+        reason = e instanceof NodeUnreachableError ? 'wallet_offline' : 'offer_invalid';
+      }
+      if (reason) return reason;
+      emit('checked', { index, amount: offer.amount });
+    }
+    const amounts = offers.map((o) => o.amount);
+    const limitRefusal = limit.check(amounts, maxFee);
+    if (limitRefusal) return limitRefusal;
+    const total = amounts.reduce((s, a) => s + a, 0);
+    emit('limit_ok', { count: offers.length, total, left: Math.max(0, limit.status().left - total) });
+
+    for (const [index, offer] of offers.entries()) {
+      emit('paying', { index, amount: offer.amount });
+      const outcome = await payOne(node, offer, maxFee, payPollMs, payTimeoutMs, debug);
+      if (outcome.kind === 'failed') {
+        tally.payProblem ??= 'payment_failed';
+        emit('failed', { index, reason: 'payment_failed' });
+        continue;
+      }
+      if (outcome.kind === 'unknown') {
+        // It may still land. Count the worst case against the limit, so the limit can never be beaten by a slow payment.
+        limit.record(offer.amount + maxFee);
+        tally.payProblem ??= 'payment_timeout';
+        emit('failed', { index, reason: 'payment_timeout' });
+        continue;
+      }
+      limit.record(offer.amount + outcome.fee);
+      payments.push({ paymentId: offer.paymentId, amount: offer.amount, fee: outcome.fee, payMs: outcome.payMs });
+      emit('paid', { index, amount: offer.amount, fee: outcome.fee, payMs: outcome.payMs });
+
+      // ---- the fair swap: the secret that paying returned opens this worker's answer ----
+      if (secretMatchesHash(outcome.preimage, offer.paymentHash)) secrets.push({ paymentHash: offer.paymentHash, preimage: outcome.preimage });
+      const value = acceptAnswer(await unlock({ ciphertext: offer.ciphertext, iv: offer.iv, preimage: outcome.preimage }), {
+        taskId: taskId as string,
+        answerType: q.answerType,
+        optionCount,
+      });
+      if (value === null) {
+        tally.discarded += 1;
+        emit('discarded', { index });
+      } else {
+        answers.push(value);
+        emit('unlocked', { index });
+      }
+    }
+    return null;
+  });
+  if (refusal) return no(refusal);
+
+  // ---- 5. proof: the worker's receipt becomes final ----
+  if (secrets.length > 0) {
+    for (let attempt = 0; attempt < 3 && !proofSent; attempt += 1) {
+      try {
+        const reply = await api.paid(taskId, secrets);
+        if (reply === 'settled' || reply === 'partial') proofSent = true;
+        else if (reply === 'rejected') break; // sending the same thing again will not help
+      } catch (e) {
+        if (!(e instanceof ServerUnreachableError)) throw e;
+      }
+      if (!proofSent) await sleep(300 * (attempt + 1));
+    }
+    if (proofSent) emit('proof_sent', { count: secrets.length });
+  }
+
+  // ---- 6. the answer ----
+  const agreed = agreedAnswer(answers, workers);
+  if (!agreed) {
+    if (payments.length === 0) return no(tally.payProblem ?? 'payment_failed');
+    // Some payments did not go through and nothing that was paid for had to be thrown away: the payment is the story.
+    if (tally.payProblem && tally.discarded === 0) return no(tally.payProblem);
+    return no(answers.length === 0 ? 'answer_discarded' : 'no_majority');
+  }
+  if (!isSafeId(taskId)) return no('server_error');
+  emit('done', { ok: true });
+  const sums = totals();
+  return {
+    ok: true,
+    ...sums,
+    taskId,
+    answer: agreed.value,
+    answerType: q.answerType,
+    votes: agreed.votes,
+    workers,
+    payMs: sums.payMs ?? 0,
+  };
+}
+
+/**
+ * Pays one invoice and waits for the node to say how it ended.
+ * 'failed'  = the node says no money moved.
+ * 'unknown' = we stopped waiting while it was still on its way.
+ */
+async function payOne(node: FiberNode, offer: Offer, maxFee: number, pollMs: number, timeoutMs: number, debug: (line: string) => void): Promise<PayOutcome> {
+  const started = Date.now();
+  let info: PaymentInfo | null = null;
+  let refusedByNode = false;
+  try {
+    info = await node.sendPayment({ invoice: offer.invoice, lastHop: offer.lastHop, maxFee: BigInt(maxFee) });
+  } catch (e) {
+    debug(`send_payment: ${e instanceof Error ? e.message : String(e)}`);
+    if (e instanceof NodeRpcError) refusedByNode = true;
+    else if (!(e instanceof NodeUnreachableError)) throw e;
+    // Either way: ask the node what it knows before deciding that nothing moved.
+  }
+  let first = true;
+  for (;;) {
+    if (info?.status === 'Success' && info.preimage !== null) {
+      const fee = Number(info.fee);
+      return { kind: 'paid', preimage: info.preimage, fee: Number.isSafeInteger(fee) ? fee : maxFee, payMs: Date.now() - started };
+    }
+    if (info?.status === 'Failed') {
+      debug(`payment failed: ${info.failedError ?? 'no reason given'}`);
+      return { kind: 'failed' };
+    }
+    if (Date.now() - started > timeoutMs) return { kind: 'unknown' };
+    if (!(first && info === null)) await sleep(pollMs);
+    first = false;
+    try {
+      const next = await node.getPayment(offer.paymentHash);
+      if (next !== null) info = next;
+      // The node refused the payment and has no record of it: nothing was sent.
+      else if (refusedByNode) return { kind: 'failed' };
+    } catch (e) {
+      if (!(e instanceof NodeUnreachableError)) throw e;
+      // The node stopped answering mid-payment. Keep asking until the timeout.
+    }
+  }
+}

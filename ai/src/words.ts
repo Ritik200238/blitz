@@ -1,0 +1,39 @@
+// Timeline steps in plain words, for the command line and logs.
+// Only step words and numbers go in, so only our own sentences come out.
+import type { Step } from './client/types.ts';
+import { REASON_TEXT } from './client/types.ts';
+import { SHANNONS_PER_CKB } from './wire.ts';
+
+/** 300000000 -> "3 CKB", 300000 -> "0.003 CKB" */
+export const ckbText = (shannons: number | undefined): string => `${(shannons ?? 0) / SHANNONS_PER_CKB} CKB`;
+
+export function describeStep(s: Step): string {
+  const nth = s.index === undefined ? '' : ` #${s.index + 1}`;
+  switch (s.step) {
+    case 'asked':
+      return `Asked. Price: ${ckbText(s.price)} per person, ${s.workers ?? 1} ${s.workers === 1 ? 'person' : 'people'} needed.`;
+    case 'waiting':
+      return `Waiting for a person... (${s.answers ?? 0} of ${s.needed ?? 1} answered)`;
+    case 'offer':
+      return `Answer ready. The server asks ${ckbText(s.total)} for ${s.count ?? 1} answer${s.count === 1 ? '' : 's'}.`;
+    case 'checked':
+      return `Invoice${nth} read by the AI's own wallet: ${ckbText(s.amount)}, within the max price, matches the offer.`;
+    case 'limit_ok':
+      return `Spending limit: allowed. ${ckbText(s.left)} left this hour after this.`;
+    case 'paying':
+      return `Paying${nth}: ${ckbText(s.amount)}...`;
+    case 'paid':
+      return `Paid${nth}: ${ckbText(s.amount)} + ${ckbText(s.fee)} fee, in ${s.payMs ?? 0} ms.`;
+    case 'unlocked':
+      return `Answer${nth} unlocked by the payment, and it is a valid answer.`;
+    case 'discarded':
+      return `Answer${nth} unlocked, but it is not a valid answer. Thrown away.`;
+    case 'proof_sent':
+      return `Proof of payment sent. ${s.count ?? 1} receipt${s.count === 1 ? '' : 's'} final.`;
+    case 'refused':
+    case 'failed':
+      return `${s.step === 'refused' ? 'REFUSED' : 'FAILED'}${nth}: ${s.reason ? REASON_TEXT[s.reason] : 'unknown reason'}`;
+    case 'done':
+      return s.ok ? 'Done.' : 'Done (no answer).';
+  }
+}

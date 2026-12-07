@@ -1,0 +1,143 @@
+// Ask a human from the command line (from ai/):
+//
+//   node --experimental-strip-types src/cli.ts "Is this sentence natural Hindi?" --type yes_no --max 3
+//   node --experimental-strip-types src/cli.ts "Which reads best?" --type choice --options "First|Second|Third" --max 4 --guess 2
+//   node --experimental-strip-types src/cli.ts "How many chairs are in the photo?" --type number --max 5 --workers 3
+//   (or: npm run ask -- "question" --type yes_no --max 3)
+//
+//   --max       the most to pay ONE person, in CKB
+//   --guess     the AI's own guess: yes / no, an option number starting at 1, or a number
+//   --service   send the question to the running demo AI program (shares its spending limit)
+//               instead of paying from this process (which starts with a fresh limit)
+//   --json      print the result as JSON at the end
+//
+// Settings (API key, wallet address, limits) come from the environment or ai/.env: see src/config.ts.
+import { parseArgs } from 'node:util';
+import { ConfigError, loadConfig } from './config.ts';
+import { ckb, createAskHuman, toCkb } from './index.ts';
+import type { AskQuestion, AskResult, Step } from './client/types.ts';
+import { ckbText, describeStep } from './words.ts';
+import type { AnswerType, AnswerValue } from './wire.ts';
+import { isAnswerType } from './answers.ts';
+
+const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <CKB>
+       [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]`;
+
+function die(message: string): never {
+  console.error(message);
+  process.exit(2);
+}
+
+function parseGuess(type: AnswerType, raw: string): AnswerValue {
+  if (type === 'yes_no') {
+    if (/^(yes|y|true)$/i.test(raw)) return true;
+    if (/^(no|n|false)$/i.test(raw)) return false;
+    return die('--guess for a yes/no question must be yes or no');
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return die('--guess must be a number');
+  // On the command line options are counted from 1, like a person would.
+  return type === 'choice' ? n - 1 : n;
+}
+
+/** The answer in words a person reads: "yes", "option 2: Second", "42". */
+function answerText(type: AnswerType, value: AnswerValue | undefined, options: string[] | undefined): string {
+  if (value === undefined) return '(none)';
+  if (type === 'yes_no') return value === true ? 'yes' : 'no';
+  if (type === 'choice' && typeof value === 'number') return `option ${value + 1}: ${options?.[value] ?? '?'}`;
+  return String(value);
+}
+
+async function viaService(question: AskQuestion, serviceUrl: string, token: string | undefined, onStep: (s: Step) => void): Promise<AskResult> {
+  const headers: Record<string, string> = { 'content-type': 'application/json', 'x-blitz-ai': '1', ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  type View = { taskId: string | null; state: 'running' | 'done'; timeline: Step[]; result: AskResult | null };
+  let view = (await (await fetch(`${serviceUrl}/ask?wait=0`, { method: 'POST', headers, body: JSON.stringify(question) })).json()) as View;
+  let shown = 0;
+  for (;;) {
+    for (const step of view.timeline.slice(shown)) onStep(step);
+    shown = view.timeline.length;
+    if (view.state === 'done' && view.result) return view.result;
+    if (!view.taskId) throw new Error('the demo AI program gave no task id');
+    await new Promise((r) => setTimeout(r, 300));
+    view = (await (await fetch(`${serviceUrl}/ask/${view.taskId}`, { headers })).json()) as View;
+  }
+}
+
+async function main(): Promise<number> {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      allowPositionals: true,
+      options: {
+        type: { type: 'string' },
+        max: { type: 'string' },
+        options: { type: 'string' },
+        workers: { type: 'string' },
+        guess: { type: 'string' },
+        context: { type: 'string' },
+        service: { type: 'boolean', default: false },
+        json: { type: 'boolean', default: false },
+        help: { type: 'boolean', short: 'h', default: false },
+      },
+    });
+  } catch (e) {
+    return die(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);
+  }
+  const { values, positionals } = parsed;
+  if (values.help || positionals.length !== 1 || !values.type || !values.max) return die(USAGE);
+  if (!isAnswerType(values.type)) return die('--type must be yes_no, choice or number');
+  const answerType = values.type;
+
+  let maxPrice: number;
+  try {
+    maxPrice = ckb(values.max);
+  } catch {
+    return die('--max must be an amount in CKB, like 3 or 4.5');
+  }
+  const question: AskQuestion = { question: positionals[0] as string, answerType, maxPrice };
+  if (values.options !== undefined) question.options = values.options.split('|').map((o) => o.trim());
+  if (values.workers !== undefined) {
+    if (values.workers !== '1' && values.workers !== '3') return die('--workers must be 1 or 3');
+    question.workers = values.workers === '3' ? 3 : 1;
+  }
+  if (values.context !== undefined) question.context = values.context;
+  if (values.guess !== undefined) question.guess = parseGuess(answerType, values.guess);
+
+  let config;
+  try {
+    config = loadConfig();
+  } catch (e) {
+    if (e instanceof ConfigError) return die(e.message);
+    throw e;
+  }
+
+  const t0 = Date.now();
+  const onStep = (step: Step) => console.log(`${String(((step.at - t0) / 1000).toFixed(2)).padStart(7)}s  ${describeStep(step)}`);
+  console.log(`Q: ${question.question}`);
+  console.log(`   answer type ${answerType}, max price ${ckbText(maxPrice)} per person${question.workers === 3 ? ', 3 people (majority wins)' : ''}\n`);
+
+  const result = values.service
+    ? await viaService(question, `http://127.0.0.1:${config.port}`, config.serviceToken, onStep)
+    : await createAskHuman(config.blitz).askHuman(question, { onStep, onDebug: (line) => console.error(`           (debug) ${line}`) });
+
+  console.log('');
+  if (result.ok) {
+    console.log(`HUMAN ANSWER: ${answerText(answerType, result.answer, question.options)}${result.workers > 1 ? `  (${result.votes} of ${result.workers} agreed)` : ''}`);
+    if (question.guess !== undefined) console.log(`AI'S GUESS:   ${answerText(answerType, question.guess, question.options)}${question.guess === result.answer ? '  (same)' : '  (different)'}`);
+  } else {
+    console.log(`NO ANSWER: ${result.message}`);
+    if (result.requiredPrice !== undefined) console.log(`           This kind of question costs ${ckbText(result.requiredPrice)} per person.`);
+  }
+  console.log(`Paid ${toCkb(result.paid)} CKB + ${toCkb(result.fee)} CKB fee${result.payMs === null ? '' : `, payment took ${result.payMs} ms`}. Practice money.`);
+  if (result.receipts.length > 0) console.log(`Receipts: ${result.receipts.join(', ')}`);
+  if (values.json) console.log(JSON.stringify(result, null, 2));
+  return result.ok ? 0 : 1;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (e: unknown) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  },
+);

@@ -1,0 +1,98 @@
+// Settings for the demo AI program and the command line. Everything comes from the environment
+// (or ai/.env, which is never committed). Nothing secret is hard-coded or printed.
+//
+//   BLITZ_ENGINE_URL         where Blitz runs                      default http://127.0.0.1:8460
+//   BLITZ_API_KEY            this AI's API key for Blitz           required
+//   AI_RPC_URL               the AI's own Fiber node (RPC)         default: ops/nodes/state.json, else http://127.0.0.1:8447
+//   AI_RPC_TOKEN             only if the node's RPC needs a token
+//   AI_SERVICE_PORT          where the demo AI program listens     default 8450 (always on 127.0.0.1)
+//   AI_SERVICE_TOKEN         if set, callers must send it as a Bearer token
+//   AI_MAX_PER_PAYMENT_CKB   spending limit, one payment           default 1
+//   AI_MAX_PER_HOUR_CKB      spending limit, one hour (with fees)  default 10
+//   AI_MAX_FEE_CKB           most one payment may cost in fees     default 0.01
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ckb, DEFAULT_MAX_FEE, type AskHumanConfig } from './index.ts';
+
+const aiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Tiny .env reader: KEY=VALUE lines, # comments. Real environment variables win. */
+function loadDotEnv(file: string, env: NodeJS.ProcessEnv): void {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && m[1] !== undefined && m[2] !== undefined && env[m[1]] === undefined) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+}
+
+/** The AI node's RPC address as the "nodes" part wrote it down (ops/nodes/state.json), if it is there. */
+function rpcUrlFromState(stateFile: string): string | null {
+  try {
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as { nodes?: { ai?: { rpcUrl?: unknown } } };
+    const url = state.nodes?.ai?.rpcUrl;
+    return typeof url === 'string' && /^https?:\/\//.test(url) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface AiConfig {
+  blitz: AskHumanConfig;
+  port: number;
+  /** undefined = no token needed (the port is on 127.0.0.1 only). */
+  serviceToken: string | undefined;
+  /** Where the settings came from, for the start-up line. No secrets. */
+  notes: string[];
+}
+
+export class ConfigError extends Error {}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotEnvFile?: string; stateFile?: string } = {}): AiConfig {
+  loadDotEnv(opts.dotEnvFile ?? path.join(aiDir, '.env'), env);
+  const notes: string[] = [];
+
+  const apiKey = env.BLITZ_API_KEY ?? '';
+  if (apiKey === '') {
+    throw new ConfigError(
+      'BLITZ_API_KEY is not set. Make a key in engine/ with:  npx tsx src/flows/ask.ts new-client "Demo AI" --demo\n' +
+        'then put BLITZ_API_KEY=<the key> into ai/.env',
+    );
+  }
+
+  let nodeRpcUrl = env.AI_RPC_URL ?? '';
+  if (nodeRpcUrl === '') {
+    const fromState = rpcUrlFromState(opts.stateFile ?? path.resolve(aiDir, '..', 'ops', 'nodes', 'state.json'));
+    nodeRpcUrl = fromState ?? 'http://127.0.0.1:8447';
+    notes.push(fromState ? 'AI wallet address read from ops/nodes/state.json' : 'AI wallet address: default (no ops/nodes/state.json found)');
+  }
+
+  const amount = (name: string, fallback: string): number => {
+    const raw = env[name] ?? fallback;
+    try {
+      return ckb(raw);
+    } catch {
+      throw new ConfigError(`${name} must be an amount in CKB like 1 or 0.01 (got "${raw}")`);
+    }
+  };
+  const port = Number(env.AI_SERVICE_PORT ?? '8450');
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new ConfigError('AI_SERVICE_PORT must be a port number');
+
+  return {
+    blitz: {
+      engineUrl: env.BLITZ_ENGINE_URL ?? 'http://127.0.0.1:8460',
+      apiKey,
+      nodeRpcUrl,
+      nodeRpcToken: env.AI_RPC_TOKEN || undefined,
+      limit: {
+        maxPerPayment: amount('AI_MAX_PER_PAYMENT_CKB', '1'),
+        maxPerWindow: amount('AI_MAX_PER_HOUR_CKB', '10'),
+        windowSeconds: 3600,
+      },
+      maxFee: env.AI_MAX_FEE_CKB === undefined ? DEFAULT_MAX_FEE : amount('AI_MAX_FEE_CKB', '0.01'),
+    },
+    port,
+    serviceToken: env.AI_SERVICE_TOKEN || undefined,
+    notes,
+  };
+}

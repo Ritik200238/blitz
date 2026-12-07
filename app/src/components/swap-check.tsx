@@ -1,11 +1,11 @@
 'use client';
-// "Check it yourself": the visitor's own browser proves that this payment is what unlocked this answer,
-// from the numbers on the receipt alone. Nothing here asks our server or a Fiber node.
+// "Check it yourself": the visitor's own browser checks the receipt's numbers, without asking our server or a
+// Fiber node: the wallet named on the receipt signed an invoice for this amount and this payment hash, the key
+// fits that hash, and the key opens exactly the answer shown.
 //
-// Why the three steps are enough: the worker's wallet locked the answer with a fresh key and signed an
-// invoice that carries only the key's fingerprint (the payment hash). Fiber hands the key to the payer only
-// when the money arrives. So the payer could not read the answer before paying, and the worker could not be
-// paid without handing over the key that opens it.
+// What it cannot prove, and the text says so: that money moved. Holding the key shows a payment settled only
+// if the key came from the payment; the worker's own wallet also knows it. Outsiders cannot see settled
+// payments on Fiber, so "it was paid" stays our record.
 
 import { useState } from 'react';
 import type { AnswerType, AnswerValue, PaymentView, SwapProof } from '@/lib/contract';
@@ -35,6 +35,9 @@ function invoiceStep(proof: SwapProof, p: PaymentView, workerPubkey: string): St
     const inv = readFiberInvoice(proof.invoice);
     const problems = [
       inv.signer === null || !sameHex(inv.signer, workerPubkey) ? 'it was not signed by the worker’s wallet' : null,
+      inv.currency !== 'Fibt' ? 'it is not for the test network' : null,
+      // With Fiber's default ckb_hash the proof code is not sha256 of the key, so the key could never unlock it.
+      inv.hashAlgorithm !== 'sha256' ? 'its proof code is not the sha256 kind the lock needs' : null,
       inv.amount !== BigInt(p.amount) ? 'it asks for a different amount' : null,
       !sameHex(inv.paymentHash, proof.paymentHash) ? 'it carries a different proof code' : null,
     ].filter(Boolean);
@@ -52,8 +55,8 @@ function invoiceStep(proof: SwapProof, p: PaymentView, workerPubkey: string): St
 async function keyStep(proof: SwapProof): Promise<Step> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf(proof.preimage)));
   return sameHex(toHex(digest), proof.paymentHash)
-    ? { title: 'The payer holds the key, so the money arrived', ok: true, detail: 'The key matches the proof code exactly. Fiber gives the key out only when the money arrives.' }
-    : { title: 'The payer holds the key, so the money arrived', ok: false, detail: 'The key does not match the proof code.' };
+    ? { title: 'The key matches the payment’s proof code', ok: true, detail: 'Fiber gives this key to the payer only when the money arrives.' }
+    : { title: 'The key matches the payment’s proof code', ok: false, detail: 'The key does not match the proof code.' };
 }
 
 async function openStep(proof: SwapProof, p: PaymentView): Promise<Step> {
@@ -104,9 +107,9 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
         Check it yourself
       </h2>
       <p className="mt-1 text-sm leading-6 text-ink-2">
-        You don’t have to trust us. The worker’s wallet locked the answer with a key, and the payment network hands
-        that key to the payer only when the money arrives. Your browser can check all of it from the numbers on this
-        receipt.
+        The worker’s wallet locked the answer with a key, and the payment network hands that key to the payer only
+        when the money arrives. Your browser can check how the payment and the answer fit together, from the numbers
+        on this receipt alone.
       </p>
 
       {!outcome && (
@@ -124,17 +127,18 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
           ))}
           {allOk ? (
             <li className="rounded-control border border-money/40 bg-money-soft p-3 text-sm leading-6">
-              <p className="font-semibold">So nobody could cheat.</p>
+              <p className="font-semibold">This answer is exactly what this payment’s key unlocks.</p>
               <p className="text-ink-2">
-                {payment.payer === 'ai' ? 'The AI' : 'The payer'} could not read the answer without paying, and the
-                worker could not be paid without handing over the key to it. Checked in your browser in{' '}
+                So {payment.payer === 'ai' ? 'the AI' : 'the payer'} could not read it before paying, and the worker
+                could not be paid without handing it over. Checked in your browser in{' '}
                 <span className="font-mono tabular-nums">{Math.max(1, Math.round(outcome.ms))} ms</span>, without
-                asking our server.
+                asking our server. That the payment itself went through is our record: a payment network does not
+                let outsiders see settled payments.
               </p>
             </li>
           ) : (
             <li className="rounded-control border border-bad/40 bg-bad-soft p-3 text-sm leading-6 text-bad">
-              The check failed, so this receipt does not prove the payment unlocked the answer.
+              The check failed: these numbers do not fit together.
             </li>
           )}
         </ol>

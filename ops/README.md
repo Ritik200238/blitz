@@ -7,6 +7,7 @@ This folder sets up and runs, on one machine:
 | **hub** node | RPC 8427, P2P 8428 | Our server's node. Has a pay line with every worker and every AI |
 | **watch** node | RPC 8437, P2P 8438 | The safety watcher (watchtower). Separate from the hub on purpose |
 | **safety watcher door** | 8439 | Lets browsers reach the watch node for watchtower calls only |
+| **CKB RPC cache** | 8409 | The nodes reach the CKB chain through it. Serves the 2.3 MB genesis block from disk, because fnn gives each CKB call only 10 s and the public endpoints take 11-30 s to send it; everything else goes straight to the public endpoints |
 | **ai** node | RPC 8447, P2P 8448 | The demo AI's own wallet |
 | **funding wallet** | none | A plain CKB key. Sends each new worker their 163 CKB |
 

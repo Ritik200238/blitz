@@ -10,6 +10,7 @@
 //   4. sync every 2 s while the page is open: tell the server we are online and what the pay line
 //      looks like, and answer every "please make an invoice" request exactly once.
 
+import { readRef } from '@/components/visit-beacon';
 import {
   createContext,
   useCallback,
@@ -169,6 +170,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           nonce,
           signature,
           judgeCode: readJudgeCode(),
+          ref: readRef(),
         });
         saveToken(res.token, info.pubkey);
         return res.worker;

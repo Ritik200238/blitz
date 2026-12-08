@@ -14,13 +14,13 @@
 // Settings (API key, wallet address, limits) come from the environment or ai/.env: see src/config.ts.
 import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig } from './config.ts';
-import { ckb, createAskHuman, toCkb } from './index.ts';
+import { ckb, createAskHuman } from './index.ts';
 import type { AskQuestion, AskResult, Step } from './client/types.ts';
-import { ckbText, describeStep } from './words.ts';
+import { ckbText, describeStep, moneyNote, setMoneyUnit } from './words.ts';
 import type { AnswerType, AnswerValue } from './wire.ts';
 import { isAnswerType } from './answers.ts';
 
-const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <CKB>
+const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
        [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]`;
 
 function die(message: string): never {
@@ -92,7 +92,7 @@ async function main(): Promise<number> {
   try {
     maxPrice = ckb(values.max);
   } catch {
-    return die('--max must be an amount in CKB, like 3 or 4.5');
+    return die('--max must be an amount in whole coins of the pay coin (AI_COIN), like 0.05');
   }
   const question: AskQuestion = { question: positionals[0] as string, answerType, maxPrice };
   if (values.options !== undefined) question.options = values.options.split('|').map((o) => o.trim());
@@ -106,6 +106,7 @@ async function main(): Promise<number> {
   let config;
   try {
     config = loadConfig();
+    setMoneyUnit(config.blitz.coin ?? 'ckb');
   } catch (e) {
     if (e instanceof ConfigError) return die(e.message);
     throw e;
@@ -128,7 +129,7 @@ async function main(): Promise<number> {
     console.log(`NO ANSWER: ${result.message}`);
     if (result.requiredPrice !== undefined) console.log(`           This kind of question costs ${ckbText(result.requiredPrice)} per person.`);
   }
-  console.log(`Paid ${toCkb(result.paid)} CKB + ${toCkb(result.fee)} CKB fee${result.payMs === null ? '' : `, payment took ${result.payMs} ms`}. Practice money.`);
+  console.log(`Paid ${ckbText(result.paid)} + ${ckbText(result.fee)} fee${result.payMs === null ? '' : `, payment took ${result.payMs} ms`}. ${moneyNote()}`);
   if (result.receipts.length > 0) console.log(`Receipts: ${result.receipts.join(', ')}`);
   if (values.json) console.log(JSON.stringify(result, null, 2));
   return result.ok ? 0 : 1;

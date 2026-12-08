@@ -2,10 +2,27 @@
 // Only step words and numbers go in, so only our own sentences come out.
 import type { Step } from './client/types.ts';
 import { REASON_TEXT } from './client/types.ts';
-import { SHANNONS_PER_CKB } from './wire.ts';
+import { SHANNONS_PER_CKB, type CoinId } from './wire.ts';
 
-/** 300000000 -> "3 CKB", 300000 -> "0.003 CKB" */
-export const ckbText = (shannons: number | undefined): string => `${(shannons ?? 0) / SHANNONS_PER_CKB} CKB`;
+const SYMBOL: Record<CoinId, string> = { ckb: 'CKB', rusd: 'RUSD', cwbtc: 'cWBTC' };
+const NOTE: Record<CoinId, string> = {
+  ckb: 'Practice money (CKB testnet).',
+  rusd: 'Test dollars (RUSD on CKB testnet).',
+  cwbtc: 'Test tokens (cWBTC on CKB testnet).',
+};
+let unit: CoinId = 'ckb';
+
+/** The coin amounts are written in (AI_COIN). Set once at start, from the settings. */
+export function setMoneyUnit(coin: CoinId): void {
+  unit = coin;
+}
+export const moneySymbol = (): string => SYMBOL[unit];
+/** One plain sentence on what the money is. */
+export const moneyNote = (): string => NOTE[unit];
+
+/** 300000000 -> "3 CKB", 300 -> "0.000003 cWBTC": an amount in the smallest unit, in the coin set above. */
+export const ckbText = (units: number | undefined): string => `${(units ?? 0) / SHANNONS_PER_CKB} ${SYMBOL[unit]}`;
+export const moneyText = ckbText;
 
 export function describeStep(s: Step): string {
   const nth = s.index === undefined ? '' : ` #${s.index + 1}`;

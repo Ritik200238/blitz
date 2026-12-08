@@ -8,7 +8,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { ckb, toCkb, type AskHuman, type AskOptions } from '../index.ts';
 import type { AskQuestion, AskResult, Step } from '../client/types.ts';
-import { describeStep } from '../words.ts';
+import { ckbText, describeStep, moneyNote, moneySymbol } from '../words.ts';
 import type { AnswerType, AnswerValue } from '../wire.ts';
 
 export interface McpServerOptions {
@@ -37,7 +37,8 @@ const askInput = {
   answerType: z.enum(['yes_no', 'choice', 'number']).describe('yes_no: true/false. choice: one of the options. number: a number.'),
   options: z.array(z.string().trim().min(1).max(80)).min(2).max(6).optional().describe('Only for choice: 2 to 6 short options.'),
   context: z.string().max(2000).optional().describe('Extra text shown under the question, such as the sentence to judge.'),
-  maxPriceCkb: z.number().positive().describe('The most to pay ONE person, in CKB (practice money). A yes/no question costs about 0.3 CKB.'),
+  // The name stays maxPriceCkb so existing callers keep working; the amount is in the pay coin (AI_COIN).
+  maxPriceCkb: z.number().positive().describe('The most to pay ONE person, in whole coins of the pay coin (the status tool names it). A yes/no question costs 0.3 CKB, 0.03 RUSD or 0.000003 cWBTC.'),
   workers: z.union([z.literal(1), z.literal(3)]).optional().describe('1 (default) or 3. With 3 people the answer most of them gave wins; each is paid.'),
   guess: z.union([z.boolean(), z.number()]).optional().describe('Your own guess, in the same form as the answer (for choice: the option position from 0). Never shown to the worker.'),
 };
@@ -94,10 +95,10 @@ function questionProblem(a: { answerType: AnswerType; options?: string[]; guess?
 
 function refusalText(r: Extract<AskResult, { ok: false }>): string {
   const lines = [`No answer. ${r.message}`];
-  if (r.requiredPrice !== undefined) lines.push(`This kind of question costs ${toCkb(r.requiredPrice)} CKB per person. Ask again with maxPriceCkb at least that.`);
+  if (r.requiredPrice !== undefined) lines.push(`This kind of question costs ${ckbText(r.requiredPrice)} per person. Ask again with maxPriceCkb at least that.`);
   if (r.reason.startsWith('limit_')) lines.push('Call spending_status to see what the limit allows now.');
   if (r.reason === 'server_unreachable') lines.push('The Blitz engine may be down. Nothing was paid.');
-  if (r.paid > 0) lines.push(`Paid anyway: ${toCkb(r.paid)} CKB + ${toCkb(r.fee)} CKB fee (practice money).`);
+  if (r.paid > 0) lines.push(`Paid anyway: ${ckbText(r.paid)} + ${ckbText(r.fee)} fee. ${moneyNote()}`);
   return lines.join('\n');
 }
 
@@ -123,7 +124,7 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
       try {
         maxPrice = ckb(args.maxPriceCkb);
       } catch {
-        return fail('maxPriceCkb must be an amount in CKB with at most 8 decimals, like 0.5.');
+        return fail(`maxPriceCkb must be an amount in ${moneySymbol()} with at most 8 decimals.`);
       }
       const question: AskQuestion = { question: args.question, answerType: args.answerType, maxPrice };
       if (args.options !== undefined) question.options = args.options;
@@ -175,7 +176,7 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
       const summary = [
         `Human answer: ${said}${result.workers > 1 ? ` (${result.votes} of ${result.workers} agreed)` : ''}.`,
         guess === null ? '' : ` Your guess: ${answerText(result.answerType, guess, question.options)} (${guessMatches ? 'same' : 'different'}).`,
-        ` Paid ${toCkb(result.paid)} CKB + ${toCkb(result.fee)} CKB fee; the payment took ${result.payMs} ms. Practice money.`,
+        ` Paid ${ckbText(result.paid)} + ${ckbText(result.fee)} fee; the payment took ${result.payMs} ms. ${moneyNote()}`,
       ].join('');
       const structured = {
         summary,
@@ -209,10 +210,10 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
       const wallet = payLine === null ? null : { ready: payLine.ready, balanceCkb: toCkb(payLine.balance), channels: payLine.channels };
       const window = limit.windowSeconds === 3600 ? 'hour' : `${limit.windowSeconds} s`;
       const summary = [
-        `Up to ${toCkb(limit.maxPerPayment)} CKB per payment and ${toCkb(limit.maxPerWindow)} CKB per ${window}, fees included.`,
-        ` Spent this ${window}: ${toCkb(limit.used)} CKB; left: ${toCkb(limit.left)} CKB.`,
-        wallet === null ? " The AI's wallet does not answer, so asks will be refused." : ` Wallet: ${wallet.balanceCkb} CKB${wallet.ready ? '' : ' (not ready)'}.`,
-        ' The limit lives in this server process and starts again when it restarts. Practice money.',
+        `Pay coin: ${moneySymbol()}. Up to ${ckbText(limit.maxPerPayment)} per payment and ${ckbText(limit.maxPerWindow)} per ${window}, fees included.`,
+        ` Spent this ${window}: ${ckbText(limit.used)}; left: ${ckbText(limit.left)}.`,
+        wallet === null ? " The AI's wallet does not answer, so asks will be refused." : ` Wallet: ${wallet.balanceCkb} ${moneySymbol()}${wallet.ready ? '' : ' (not ready)'}.`,
+        ` The limit lives in this server process and starts again when it restarts. ${moneyNote()}`,
       ].join('');
       const structured = {
         summary,

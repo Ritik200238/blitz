@@ -1,12 +1,14 @@
 // Starts the demo AI program:  npm run service   (from ai/)
 // Settings: see src/config.ts. It listens on 127.0.0.1 only.
+import { ckbText, setMoneyUnit } from '../words.ts';
 import { ConfigError, loadConfig } from '../config.ts';
-import { createAskHuman, toCkb } from '../index.ts';
+import { createAskHuman } from '../index.ts';
 import { createService } from './server.ts';
 
 let config;
 try {
   config = loadConfig();
+  setMoneyUnit(config.blitz.coin ?? 'ckb');
 } catch (e) {
   if (!(e instanceof ConfigError)) throw e;
   console.error(`[ai] ${e.message}`);
@@ -24,11 +26,11 @@ server.listen(config.port, '127.0.0.1', async () => {
   log(`demo AI program on http://127.0.0.1:${config.port}`);
   log(`Blitz server: ${config.blitz.engineUrl} | AI wallet: ${config.blitz.nodeRpcUrl}`);
   for (const note of config.notes) log(note);
-  log(`spending limit (lives in this program, not in the wallet): ${toCkb(limit.maxPerPayment)} CKB per payment, ${toCkb(limit.maxPerWindow)} CKB per hour`);
+  log(`spending limit (lives in this program, not in the wallet): ${ckbText(limit.maxPerPayment)} per payment, ${ckbText(limit.maxPerWindow)} per hour`);
   const status = await blitz.status();
   if (status.payLine === null) log('WARNING: the AI wallet does not answer. Asks will be refused until it does.');
   else if (!status.payLine.ready) log('WARNING: the AI wallet has no ready pay line. Asks will be refused until it does.');
-  else log(`money in the pay line (the hard cap): ${toCkb(status.payLine.balance)} CKB`);
+  else log(`money in the pay line (the hard cap): ${ckbText(status.payLine.balance)}`);
 });
 
 const stop = () => {

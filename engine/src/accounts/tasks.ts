@@ -23,6 +23,11 @@ import { distanceM, isInside, placeOf, positionOf, requireNear, roundDistance } 
  * are no timers): it only decides when someone else may be shown a task that was opened and left.
  */
 export const START_CLAIM_MS = 5 * 60_000;
+/** A photo task may mean walking somewhere, so its place is held longer. (our choice) */
+export const PHOTO_CLAIM_MS = 15 * 60_000;
+export const claimMs = (t: { photo: number }) => (t.photo === 1 ? PHOTO_CLAIM_MS : START_CLAIM_MS);
+/** The oldest start time that still holds a place, per task row `t`, in SQL (@cutoff, @photoCutoff). */
+const CUTOFF = '(CASE WHEN t.photo = 1 THEN @photoCutoff ELSE @cutoff END)';
 
 export const BLOCKED_MESSAGE =
   'Too many of your answers to tasks with a known right answer were wrong, so new tasks are stopped for this wallet. Money you already earned is still yours.';
@@ -111,7 +116,7 @@ export function listTasks(w: WorkerRow): TasksRes {
   requireCanWork(w);
   const db = getDb();
   const at = now();
-  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)) };
+  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, photoCutoff: at - PHOTO_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)) };
 
   // Normal tasks: open, not expired, not answered by me. Test questions are never listed.
   const real = (
@@ -119,8 +124,8 @@ export function listTasks(w: WorkerRow): TasksRes {
       .prepare(
         `SELECT t.*,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.check_state != 'started') AS submitted,
-           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > @cutoff) AS others_working,
-           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > @cutoff) AS mine_working
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS others_working,
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS mine_working
          FROM tasks t
          WHERE t.state = 'open' AND t.coin = @coin AND (${scopeFor(w)})
            AND (t.expires_at IS NULL OR t.expires_at > @now)
@@ -243,7 +248,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
     const mine = myAnswer(task.id, w.id);
     if (mine && mine.check_state !== 'started') return fail(409, 'already_answered', 'You already answered this task.');
     // Same edge as the SQL below (started_at > cutoff), so at any moment exactly one worker can hold a single-worker task.
-    const stillMine = mine != null && mine.started_at > at - START_CLAIM_MS;
+    const stillMine = mine != null && mine.started_at > at - claimMs(task);
     // Starting again while my place is still held changes nothing: the clock keeps running from the first start.
     if (stillMine) return { startedAt: mine.started_at };
 
@@ -254,7 +259,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
              (SELECT COUNT(*) FROM answers WHERE task_id = @t AND check_state != 'started') AS submitted,
              (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND started_at > @cutoff) AS others_working`,
         )
-        .get({ t: task.id, w: w.id, cutoff: at - START_CLAIM_MS }) as { submitted: number; others_working: number };
+        .get({ t: task.id, w: w.id, cutoff: at - claimMs(task) }) as { submitted: number; others_working: number };
       if (!hasFreeSlot(c.submitted, c.others_working, task.workers_needed)) return fail(409, 'task_taken', 'Someone else is on this task. Please pick another one.');
     }
     if (mine) {
@@ -338,7 +343,7 @@ function answerAfterClose(w: WorkerRow, taskId: string, body: Record<string, unk
   if (!task || task.kind === 'test') return null;
   if (task.state === 'open' && (task.expires_at == null || task.expires_at > at)) return null;
   const mine = myAnswer(task.id, w.id);
-  if (!mine || mine.check_state !== 'started' || at - mine.started_at >= START_CLAIM_MS) return null; // same edge as the claim in startTask
+  if (!mine || mine.check_state !== 'started' || at - mine.started_at >= claimMs(task)) return null; // same edge as the claim in startTask
   const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
   if (!v.ok) return fail(400, 'bad_answer', v.reason);
   const today = db

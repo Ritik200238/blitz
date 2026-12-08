@@ -194,6 +194,22 @@ describe('who sees photo tasks', () => {
   });
 });
 
+describe('a photo task is held longer', () => {
+  it('stays with the person who opened it for 15 minutes, not 5', async () => {
+    const { taskId } = await photoQuestion();
+    const a = await photoWorker();
+    const b = await photoWorker();
+    await startTask(a, taskId);
+    const age = (ms: number) => getDb().prepare('UPDATE answers SET started_at = ? WHERE task_id = ? AND worker_id = ?').run(now() - ms, taskId, a.id);
+    age(10 * 60_000);
+    expect((await listTasks(b)).tasks.map((t) => t.id)).not.toContain(taskId);
+    expect((await startTask(b, taskId)).status).toBe(409);
+    age(16 * 60_000);
+    expect((await listTasks(b)).tasks.map((t) => t.id)).toContain(taskId);
+    expect((await startTask(b, taskId)).status).toBe(200);
+  });
+});
+
 // ---- sending a photo ----
 
 describe('sending a photo', () => {

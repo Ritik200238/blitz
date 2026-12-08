@@ -14,7 +14,23 @@ export function getDb(): Database.Database {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  upgrade(db);
   return db;
+}
+
+/**
+ * Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it was,
+ * so each one is added here when it is missing. Old rows were all in CKB.
+ */
+function upgrade(d: Database.Database): void {
+  const add = (table: string, column: string, def: string) => {
+    const cols = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+  };
+  add('tasks', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
+  add('payments', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
+  add('workers', 'channel_coin', 'TEXT');
+  add('judge_codes', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
 }
 
 /** Tests only: start from an empty in-memory database. */
@@ -23,6 +39,7 @@ export function resetDbForTests(): Database.Database {
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  upgrade(db);
   return db;
 }
 

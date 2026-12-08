@@ -30,14 +30,29 @@ const schema = z.object({
   ADMIN_PASSWORD: z.string().default(''),
   // Shared with the screens' proxy (app/src/proxy.ts). Only a request carrying it may tell us the caller's address.
   ENGINE_PROXY_SECRET: z.string().default(''),
-  START_COINS_CKB: z.coerce.number().default(163), // tested: 163 works, 101 fails (FIBER-GUIDE block 4)
-  WORKER_CHANNEL_CKB: z.coerce.number().default(250), // tested range 200-300 (FIBER-GUIDE block 5)
+  // The coin every task is paid in (contract.ts COINS). 'rusd' = test dollars; 'ckb' is the fallback.
+  PAY_COIN: z.enum(['ckb', 'rusd', 'cwbtc']).default('ckb'),
+  // CKB a new worker gets. A CKB pay line needs 100 CKB of theirs (163 works, 101 fails: FIBER-GUIDE block 4).
+  // A token pay line needs 185 CKB from each side (spike/token-test, 8 Dec), so 250 is the start for tokens.
+  // NOT VERIFIED that 250 is enough for a token pay line in the browser wallet.
+  START_COINS_CKB: z.coerce.number().optional(),
+  // A CKB pay line our server opens for a worker (tested 200-300 CKB, FIBER-GUIDE block 5).
+  WORKER_CHANNEL_CKB: z.coerce.number().default(250),
+  // A token pay line: how much of the pay coin our server puts in (whole coins). 1 RUSD = 20-33 tasks.
+  WORKER_CHANNEL_COINS: z.coerce.number().default(1),
   MAX_NEW_WORKERS_PER_DAY: z.coerce.number().default(40),
-  DEMO_USD_PER_CKB: z.coerce.number().default(0.1),
+  // Dollars per CKB, only to show CKB amounts in dollars. A real market price, not a made-up rate:
+  // about $0.0009 (Bitget, Crypto.com, The Block; mid-2026 snapshots, checked 8 Dec 2026). Update it.
+  USD_PER_CKB: z.coerce.number().default(0.0009),
   MINIMUM_HOURLY_USD: z.coerce.number().default(8), // Prolific's minimum
   // '0' turns the background ticker off (tests set this).
   TICKER: z.string().default('1'),
 });
 
-export type Config = z.infer<typeof schema>;
-export const config: Config = schema.parse(process.env);
+export type Config = z.infer<typeof schema>; // START_COINS_CKB is always set in `config` below
+const parsed = schema.parse(process.env);
+export const config = {
+  ...parsed,
+  START_COINS_CKB: parsed.START_COINS_CKB ?? (parsed.PAY_COIN === 'ckb' ? 163 : 250),
+};
+export type LiveConfig = typeof config;

@@ -2,23 +2,67 @@
 // A byte-identical copy lives at app/src/lib/contract.ts; `node ops/check-contract.mjs` fails if they differ.
 // Types and constants only. No imports, so both sides can use it.
 //
-// Money: every amount is in shannons (1 CKB = 100_000_000 shannons), as a plain number in JSON.
+// Money: every amount is in the pay coin's smallest unit, as a plain number in JSON. Every coin we pay in has
+// 8 decimals, so 1 coin = 100_000_000 units (for CKB a unit is a shannon). Which coin: ConfigRes.coin.
 // Time: milliseconds since 1970 (Date.now()).
 
 export const SHANNONS_PER_CKB = 100_000_000;
+export const UNITS_PER_COIN = 100_000_000;
+
+// ---- The pay coin. One per running Blitz, set on the server (PAY_COIN). ----
+export type CoinId = 'ckb' | 'rusd' | 'cwbtc';
+/** A CKB script as Fiber's RPC writes it. */
+export interface ScriptJson { code_hash: string; hash_type: 'type' | 'data' | 'data1' | 'data2'; args: string }
+export interface CoinInfo {
+  id: CoinId;
+  /** Short name on screen: "RUSD", "CKB". */
+  symbol: string;
+  /** Plain words for the coin on screen. */
+  words: string;
+  /** Real US dollars per coin for a dollar coin; null when the coin has no fixed dollar value. */
+  usdPerCoin: number | null;
+  /** The token's type script (Fiber "UDT"); null for CKB itself. */
+  udt: ScriptJson | null;
+  /** Where the token's code lives, for every node's udt_whitelist (Fiber config `cell_deps`); null for CKB. */
+  udtCellDep: { type_id: ScriptJson } | { cell_dep: { out_point: { tx_hash: string; index: string }; dep_type: 'code' | 'dep_group' } } | null;
+  /** Price per worker, per task, by answer type (units). (our choice) */
+  prices: Record<AnswerType, number>;
+  /** Paid when a task closes while the worker is on it (PRD feature 14). (our choice) */
+  screenOutFee: number;
+}
+export const COINS: Record<CoinId, CoinInfo> = {
+  // Small on purpose: a 250 CKB pay line lets our server pay out only 150 CKB (100 CKB per side is a reserve
+  // that cannot move; measured 7 Dec 2026), so 0.3-0.5 CKB gives 300-500 tasks per pay line.
+  ckb: {
+    id: 'ckb', symbol: 'CKB', words: 'practice coins', usdPerCoin: null, udt: null, udtCellDep: null,
+    prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN },
+    screenOutFee: 0.1 * UNITS_PER_COIN,
+  },
+  // RUSD, the test dollar the official Fiber testnet config already allows (reference/repos/fiber/config/
+  // testnet/config.yml, udt_whitelist). 8 decimals: the same config auto-accepts 1000000000 = 10 RUSD.
+  // $0.03-0.05 a task at 8-15 s a task is about $8-12 an hour (PRD target: $8, Prolific's minimum).
+  rusd: {
+    id: 'rusd', symbol: 'RUSD', words: 'test dollars', usdPerCoin: 1,
+    udt: { code_hash: '0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a', hash_type: 'type', args: '0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b' },
+    udtCellDep: { type_id: { code_hash: '0x00000000000000000000000000000000000000000000000000545950455f4944', hash_type: 'type', args: '0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f' } },
+    prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN },
+    screenOutFee: 0.01 * UNITS_PER_COIN,
+  },
+  // cWBTC, the test token in the Fiber docs (quick-start/transfer-stablecoin.mdx; faucet-cwbtc.ckb.dev/api/info).
+  // Not a dollar: used only to try token pay lines while RUSD is not in hand.
+  cwbtc: {
+    id: 'cwbtc', symbol: 'cWBTC', words: 'test tokens', usdPerCoin: null,
+    udt: { code_hash: '0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb', hash_type: 'type', args: '0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000' },
+    udtCellDep: { cell_dep: { out_point: { tx_hash: '0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f', index: '0x0' }, dep_type: 'code' } },
+    prices: { yes_no: 300, choice: 400, number: 500 },
+    screenOutFee: 100,
+  },
+};
 
 export type AnswerType = 'yes_no' | 'choice' | 'number';
 /** yes_no -> boolean. choice -> index into options (integer). number -> finite number. Nothing else is ever accepted. */
 export type AnswerValue = boolean | number;
 
-/** Price per worker, per task, by answer type (shannons). (our choice; shown with the labelled demo rate)
- *  Kept small on purpose: a 250 CKB pay line lets our server pay out only 150 CKB (100 CKB per side is a
- *  reserve that cannot move; measured 7 Dec 2026), so 0.3-0.5 CKB gives 300-500 tasks per pay line. */
-export const PRICE_BY_TYPE: Record<AnswerType, number> = {
-  yes_no: 0.3 * SHANNONS_PER_CKB,
-  choice: 0.4 * SHANNONS_PER_CKB,
-  number: 0.5 * SHANNONS_PER_CKB,
-};
 /** Rough time a task takes, only for display. Never enforced: there are no timers. */
 export const EST_SECONDS_BY_TYPE: Record<AnswerType, number> = { yes_no: 8, choice: 10, number: 15 };
 
@@ -33,8 +77,7 @@ export const MAJORITY_WORKERS = 3; // tasks checked by agreement ask 3 workers
 export const MAJORITY_MAX_WORKERS = 5; // no majority after 3 -> ask up to 5, then stop
 
 // ---- Pay if screened out (PRD feature 14; Prolific pays people screened out after they start) ----
-/** A task closed (ran out of time) while the worker was on it: they still get this, from our server. (our choice) */
-export const SCREEN_OUT_FEE = 0.1 * SHANNONS_PER_CKB;
+/* The fee itself is per coin: COINS[...].screenOutFee. */
 /** At most this many screen-out fees per worker per day, so waiting tasks out is not worth it. (our choice) */
 export const SCREEN_OUT_MAX_PER_DAY = 5;
 
@@ -101,9 +144,11 @@ export interface EarningsView {
   tasksPaid: number;
   /** Sum of real time spent on paid tasks (ms). */
   workMs: number;
-  /** total earned / time worked, in practice-money USD per hour at the demo rate. null until 1 task is paid. */
+  /** Earned in the pay coin / time worked, in US dollars per hour. null until 1 task is paid, or when the
+   *  coin has no dollar value we can state. */
   hourlyUsd: number | null;
-  demoUsdPerCkb: number;
+  /** Dollars per whole pay coin: 1 for a dollar coin, the market price for CKB, null when unknown. */
+  usdPerCoin: number | null;
   /** The floor we compare against on screen (Prolific's minimum). */
   minimumHourlyUsd: number;
 }
@@ -129,12 +174,16 @@ export type PaymentState = 'awaiting_channel' | 'awaiting_invoice' | 'invoiced' 
 /** The server asking the worker's wallet for an invoice for one passed answer. */
 export interface InvoiceRequest {
   paymentId: string;
+  /** In `coin`'s units. The invoice must be in that coin (udt_type_script), or our server refuses it. */
   amount: number;
+  coin: CoinId;
   payload: LockedAnswerPayload;
 }
 
 export interface PaymentView {
   id: string;
+  /** The coin this payment is in (amounts and fee are in its units). */
+  coin: CoinId;
   taskId: string;
   question: string;
   amount: number;
@@ -164,8 +213,12 @@ export interface ConfigRes {
   hubWsAddr: string; // multiaddr the browser wallet dials
   watchDoorUrl: string | null; // safety watcher address for the wallet config
   startCoinsCkb: number;
-  payLineCkb: number;
-  demoUsdPerCkb: number;
+  /** The pay line our server opens for each worker, in the pay coin (whole coins). */
+  payLineCoins: number;
+  /** The coin every task is paid in. */
+  coin: CoinId;
+  /** Dollars per CKB for showing CKB amounts. A real market figure with its date, not a made-up rate. */
+  usdPerCkb: number;
   paused: boolean;
 }
 export interface ChallengeReq { pubkey: string }
@@ -222,7 +275,8 @@ export interface SyncRes {
 }
 export interface PaymentsRes { payments: PaymentView[] }
 /** GET /api/worker/onchain: what the worker's own address holds on the chain (not counting the pay line). */
-export interface OnChainRes { address: string; shannons: number; blockNumber: number }
+/** What a wallet address holds on the chain: CKB (shannons) and, when the pay coin is a token, that token. */
+export interface OnChainRes { address: string; shannons: number; blockNumber: number; coin: CoinId; coinUnits: number | null }
 /**
  * Everything needed to check, without trusting us, that the payment is what unlocked the answer:
  * sha256(preimage) = paymentHash (Fiber hands the payer the preimage only when the money arrives), and the
@@ -261,8 +315,11 @@ export interface AskReq {
   workers?: 1 | 3;
   /** The AI's own guess. Never shown to the worker. Shown next to the human's answer on the receipt. */
   guess?: AnswerValue;
+  /** The coin the AI pays in (its pay line's coin). Absent means CKB, as before coins existed. Refused with
+   *  422 wrong_coin when it is not the coin we pay workers in, so an AI never pays the wrong coin. */
+  coin?: CoinId;
 }
-export interface AskRes { taskId: string; price: number; workers: number }
+export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId }
 /** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement */
 export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }

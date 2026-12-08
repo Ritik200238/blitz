@@ -85,9 +85,10 @@ try {
       await page.getByRole('button', { name: /Send answer/ }).click();
       answered++;
       await page.getByText(/Paid in|waiting for your pay line|Passed|not right|other people/i).first().waitFor({ timeout: 30_000 }).catch(() => {});
-      const res = (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 220);
-      log('task.answered', { ...a, res });
-      if (/Paid in/.test(res)) { paid++; await shot(page, `paid-${paid}`); }
+      const seen = (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+      log('task.answered', { ...a, res: seen.slice(0, 220) });
+      // The whole screen, not the first lines: a notice above the result can fill those.
+      if (/Paid in/.test(seen)) { paid++; await shot(page, `paid-${paid}`); }
       const nxt = page.getByRole('button', { name: /Next task/ }).or(page.getByRole('link', { name: /Next task|Back to tasks/ })).first();
       if (await nxt.isVisible().catch(() => false)) await nxt.click(); else await page.goto(BASE + '/tasks');
     } else {

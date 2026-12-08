@@ -8,6 +8,7 @@ import { verifyHubPeers } from './fiber/peers.ts';
 import { coinsStep, payLineStep } from './flows/onboarding.ts';
 import { paymentsStep } from './flows/payout.ts';
 import { reconcileStep } from './flows/reconcile.ts';
+import { expireOverdueAsks } from './flows/ask.ts';
 import { topupStep } from './flows/prepaid.ts';
 import { deleteOldPhotos } from './accounts/photos.ts';
 
@@ -127,6 +128,9 @@ const engineTicker = createTicker(
     { name: 'payline', everyMs: 2_000, step: payLineStep, afterBefore: true },
     // Finish payments nobody is watching, recycle invoices that ran out.
     { name: 'payments', everyMs: 1_000, step: paymentsStep, afterBefore: true },
+    // Close AI questions whose time is up. Without this a quiet AI's question closes only when someone else
+    // happens to call the ask routes, and the person it owes waits (PRD feature 15).
+    { name: 'asks', everyMs: 5_000, step: async () => void expireOverdueAsks() },
     // Compare our books with each pay line's balance at the hub (flows/reconcile.ts).
     { name: 'reconcile', everyMs: 30_000, step: reconcileStep, afterBefore: true },
     // Credit prepaid AI keys whose top-up invoice the hub was paid (flows/prepaid.ts).

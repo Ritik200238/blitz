@@ -488,7 +488,7 @@ function flagUnproved(task: AskTaskRow): void {
   }
 }
 
-/** Closes every AI question whose time is up. Cheap; the ask routes call it on each request. */
+/** Closes every AI question whose time is up. Cheap; the ticker and the ask routes call it. */
 export function expireOverdueAsks(at: number = now()): number {
   const due = getDb()
     .prepare("SELECT * FROM tasks WHERE kind = 'ai' AND state IN ('open', 'answered') AND expires_at IS NOT NULL AND expires_at <= ?")

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetDbForTests, getDb } from '../../src/db.ts';
 import { ASK_LIMITS, expireOverdueAsks } from '../../src/flows/ask.ts';
+import { tickOnce } from '../../src/ticker.ts';
 import { SWAP_BLOCK_REASON } from '../../src/flows/after-paid.ts';
 import { lockAnswer } from '../../src/fiber/swap.ts';
 import { sha256Hex } from '../../src/util.ts';
@@ -444,5 +445,19 @@ describe('taking a question back', () => {
     const id = await asked();
     setTaskState(id, 'cancelled');
     expect((await paid(ai, id, [newSecret()])).status).toBe(409);
+  });
+});
+
+describe('a quiet AI with nobody else calling', () => {
+  it('the background loop closes the question and our server takes over the pay (PRD feature 15)', async () => {
+    const id = await asked({ ...yesNo });
+    const { paymentId } = answerWithOffer(id, true, YES);
+    setTaskState(id, 'answered');
+    getDb().prepare('UPDATE tasks SET expires_at = 1 WHERE id = ?').run(id);
+    getDb().prepare('UPDATE payments SET invoiced_at = 1, created_at = 1 WHERE id = ?').run(paymentId);
+    // No ask route is called from here on: only the engine's own loop runs.
+    await tickOnce();
+    expect(taskRow(id).state).toBe('expired');
+    expect(paymentRow(paymentId).payer).toBe('server');
   });
 });

@@ -539,6 +539,21 @@ describe('pay line closing (the worker cashed out)', () => {
     expect(payment(own.paymentId).state).toBe('awaiting_channel');
   });
 
+  it('a forced close says at once that the money is still on its way; an agreed close does not', async () => {
+    const { w, ch } = readyWorker();
+    ch.state = { state_name: 'ShuttingDown', state_flags: 'WAITING_COMMITMENT_CONFIRMATION' };
+    await payLineStep();
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closing', channel_error: MONEY_COMING_BACK_MESSAGE });
+    ch.state = { state_name: 'Closed', state_flags: 'UNCOOPERATIVE_LOCAL|WAITING_ONCHAIN_SETTLEMENT' };
+    await payLineStep();
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: MONEY_COMING_BACK_MESSAGE });
+
+    getDb().prepare("UPDATE workers SET channel_state = 'ready', channel_error = NULL WHERE id = ?").run(w.id);
+    ch.state = { state_name: 'Closed', state_flags: 'COOPERATIVE' };
+    await payLineStep();
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: PAY_LINE_REOPENING_MESSAGE });
+  });
+
   it('a pay line our server does not list at all is left alone', async () => {
     const { w } = readyWorker();
     fiber.channels.clear();

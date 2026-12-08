@@ -8,7 +8,7 @@
 //                                closed -> opening again (a new pay line, so pay still owed and new work can be paid)
 // All state lives in the database, so a restart continues where it stopped.
 import { inPayCoin, PAY } from '../coin.ts';
-import { UNITS_PER_COIN } from '../contract.ts';
+import { MONEY_COMING_BACK_MESSAGE, UNITS_PER_COIN } from '../contract.ts';
 import { config, TOKEN_START_MIN_CKB } from '../config.ts';
 import { onChainBalance } from '../fiber/chain-balance.ts';
 import { getDb, now } from '../db.ts';
@@ -17,6 +17,7 @@ import { getFunder, FundingError, lockScriptProblem, type CoinOutput, type TxSta
 import {
   getHub,
   isChannelClosed,
+  isForcedClose,
   isChannelEnding,
   liveChannels,
   peerConnected,
@@ -524,8 +525,7 @@ function dueForReopen(workerId: string, at: number): boolean {
 
 /** CKB a wallet must hold to join a new pay line (what a pay line locks on its side). */
 const REOPEN_NEEDS_CKB = PAY.udt ? 186 : 100;
-export const MONEY_COMING_BACK_MESSAGE =
-  'Your money from the old pay line is still on its way back to your address (on testnet this can take about 4 hours). A new pay line opens when it arrives.';
+export { MONEY_COMING_BACK_MESSAGE };
 
 /**
  * After a close, the CKB that held the old line must be back before a new one can be joined. A cash-out returns it
@@ -652,7 +652,7 @@ function markEnding(w: WorkerRow, ch: FiberChannel): void {
   const moved = db.transaction(() => {
     const set = db
       .prepare('UPDATE workers SET channel_state = ?, channel_error = ? WHERE id = ? AND channel_state = ?')
-      .run(state, PAY_LINE_REOPENING_MESSAGE, w.id, w.channel_state);
+      .run(state, isForcedClose(ch) ? MONEY_COMING_BACK_MESSAGE : PAY_LINE_REOPENING_MESSAGE, w.id, w.channel_state);
     if (set.changes !== 1) return null;
     const queued = db
       .prepare(

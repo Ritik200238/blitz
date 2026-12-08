@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useWallet } from '@/wallet/react';
 import { OnChainBalance } from './on-chain-balance';
 import { useSession } from '@/lib/session';
+import { MONEY_COMING_BACK_MESSAGE } from '@/lib/contract';
 import { shortId } from '@/lib/format';
 import { Button } from './ui/button';
 import { ExternalIcon } from './ui/icons';
@@ -56,6 +57,9 @@ export function CashOut() {
       setStep({ name: 'failed', message: plainReason(e) });
     }
   };
+
+  // A line closed the slow way: nothing has reached the address yet, whatever the wallet's own view says.
+  if (worker.payLineError === MONEY_COMING_BACK_MESSAGE) return <OnItsWay address={address} />;
 
   if (line.state === 'closed' || step.name === 'done') {
     return <Finished closed={line.state === 'closed'} txHash={step.name === 'done' ? step.txHash : null} address={address} />;
@@ -142,6 +146,19 @@ export function CashOut() {
         </p>
       )}
     </div>
+  );
+}
+
+function OnItsWay({ address }: { address: string }) {
+  return (
+    <Notice tone="wait" title="Your money is on its way">
+      <p>
+        Your pay line was closed the slow way, for example because the page was shut in the middle of a payment.
+        Nothing is lost: the money on it reaches your own wallet address after a waiting time, about 4 hours on this
+        test network.
+      </p>
+      <p className="break-all font-mono text-xs">{address}</p>
+    </Notice>
   );
 }
 

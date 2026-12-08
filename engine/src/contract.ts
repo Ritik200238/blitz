@@ -258,6 +258,10 @@ export type TestState = 'none' | 'passed' | 'failed';
 export type CoinsState = 'none' | 'sending' | 'sent' | 'confirmed' | 'failed' | 'denied';
 export type PayLineState = 'none' | 'opening' | 'ready' | 'closing' | 'closed' | 'failed';
 
+/** WorkerView.payLineError when the old line was closed the slow way: the screens must not say the money arrived. */
+export const MONEY_COMING_BACK_MESSAGE =
+  'Your money from the old pay line is still on its way back to your address (on testnet this can take about 4 hours). A new pay line opens when it arrives.';
+
 export interface WorkerView {
   id: string;
   /** This worker's own invite code: share /?r=<code>. */

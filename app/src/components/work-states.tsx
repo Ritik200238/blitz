@@ -2,7 +2,7 @@
 // The states where a worker cannot do paid tasks. Each one gets its own plain explanation:
 // what happened, why, what it means for their money, and what they can do.
 
-import { HIDDEN_CHECK_MIN_PERCENT, HIDDEN_CHECK_MIN_SEEN, type WorkerView } from '@/lib/contract';
+import { HIDDEN_CHECK_MIN_PERCENT, HIDDEN_CHECK_MIN_SEEN, MONEY_COMING_BACK_MESSAGE, type WorkerView } from '@/lib/contract';
 import { ButtonLink } from './ui/button';
 import { Money } from './ui/money';
 import { Notice } from './ui/notice';
@@ -92,7 +92,7 @@ export function PayLineClosed({ worker }: { worker: WorkerView }) {
       }
     >
       <p>
-        {closing
+        {closing || worker.payLineError === MONEY_COMING_BACK_MESSAGE
           ? 'The money on it is on its way to your own wallet address.'
           : 'The money that was on it went to your own wallet address.'}
       </p>

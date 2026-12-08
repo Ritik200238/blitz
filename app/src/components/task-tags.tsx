@@ -1,5 +1,6 @@
 'use client';
-// Small tags on a task: which language it needs, and for a sign-off, how long is left to decide.
+// Small tags on a task: which language it needs, whether it needs a photo or being near a place, and for a
+// sign-off, how long is left to decide.
 
 import { useEffect, useState } from 'react';
 import { LANGUAGES, type TaskView } from '@/lib/contract';
@@ -31,9 +32,15 @@ export function Countdown({ at, className = '' }: { at: number; className?: stri
   );
 }
 
+/** "about 300 m", "about 2.4 km". The server rounds to 100 m. */
+export function distanceText(metres: number): string {
+  if (metres < 100) return 'under 100 m';
+  return metres < 1000 ? `about ${metres} m` : `about ${(metres / 1000).toFixed(1)} km`;
+}
+
 /** `countdown={false}` where the screen already shows the time left elsewhere. */
 export function TaskTags({ task, className = '', countdown = true }: { task: TaskView; className?: string; countdown?: boolean }) {
-  if (task.purpose !== 'signoff' && task.language === null) return null;
+  if (task.purpose !== 'signoff' && task.language === null && !task.photo && task.near === null) return null;
   const lang = task.language === null ? null : LANGUAGES[task.language];
   return (
     <span className={`flex flex-wrap items-center gap-2 ${className}`}>
@@ -46,6 +53,12 @@ export function TaskTags({ task, className = '', countdown = true }: { task: Tas
               <Countdown at={task.expiresAt} className="normal-case tracking-normal" />
             </>
           )}
+        </span>
+      )}
+      {task.photo && <span className="border-2 border-ink px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider">Photo</span>}
+      {task.near && (
+        <span className="bg-money-soft px-2 py-0.5 text-xs font-semibold text-money">
+          Near you{task.near.distanceM === null ? '' : ` · ${distanceText(task.near.distanceM)}`}
         </span>
       )}
       {lang && (

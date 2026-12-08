@@ -40,7 +40,7 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
                 <span className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-3">
                   <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
                   <span aria-hidden="true">·</span>
-                  <span>about {task.estSeconds} s</span>
+                  <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
                   {task.workersNeeded > 1 && (
                     <>
                       <span aria-hidden="true">·</span>

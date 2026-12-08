@@ -9,6 +9,7 @@ import { Gate } from '@/components/gate';
 import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
 import { LanguagePicker } from '@/components/language-picker';
+import { PhotoCapture } from '@/components/photo-capture';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
 import { Countdown, TaskTags } from '@/components/task-tags';
 import { TaskResult } from '@/components/task-result';
@@ -18,7 +19,8 @@ import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '@/components/ui/icons'
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import { type AnswerRes, type AnswerValue, type TaskView } from '@/lib/contract';
+import { PHOTO_RULES, type AnswerRes, type AnswerValue, type TasksRes, type TaskView } from '@/lib/contract';
+import { LocationError, shareLocation } from '@/lib/location';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
@@ -26,7 +28,7 @@ const LIST_REFRESH_MS = 4_000;
 
 type View =
   | { name: 'list' }
-  | { name: 'play'; task: TaskView; value: AnswerValue | null; sending: boolean; error: string | null }
+  | { name: 'play'; task: TaskView; value: AnswerValue | null; photoId: string | null; sending: boolean; error: string | null }
   | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
 
 export default function TasksPage() {
@@ -45,6 +47,9 @@ function TasksFlow() {
   const [view, setView] = useState<View>({ name: 'list' });
   const [tasks, setTasks] = useState<TaskView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<Pick<TasksRes, 'nearHidden' | 'photoHidden' | 'passedTasks'> | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
@@ -75,6 +80,7 @@ function TasksFlow() {
     try {
       const res = await withSession(() => api.tasks());
       setTasks(res.tasks);
+      setHidden({ nearHidden: res.nearHidden, photoHidden: res.photoHidden, passedTasks: res.passedTasks });
       setListError(null);
     } catch (e) {
       // Paused, blocked and "server unreachable" each have their own message from the session state.
@@ -104,7 +110,7 @@ function TasksFlow() {
     setOpenError(null);
     try {
       await withSession(() => api.startTask(task.id));
-      setView({ name: 'play', task, value: null, sending: false, error: null });
+      setView({ name: 'play', task, value: null, photoId: null, sending: false, error: null });
     } catch (e) {
       setOpenError(
         isFailure(e, 'refused') || isFailure(e, 'not_found')
@@ -120,17 +126,33 @@ function TasksFlow() {
   // ---- send an answer ----
   const send = async () => {
     if (view.name !== 'play' || view.value === null || view.sending) return;
-    const { task, value } = view;
+    const { task, value, photoId } = view;
+    if (task.photo && photoId === null) return;
     setView({ ...view, sending: true, error: null });
     try {
-      const res = await withSession(() => api.answerTask(task.id, { value }));
+      // A near-a-place task is checked again when answering, with where the phone is now.
+      if (task.near) await withSession(() => shareLocation());
+      const res = await withSession(() => api.answerTask(task.id, photoId === null ? { value } : { value, photoId }));
       setView({ name: 'result', task, res, answeredAt: Date.now() });
       setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
       // Passed with the pay line ready: make the invoice now, so the money moves at once.
       if (res.invoiceRequest) void settle(res.invoiceRequest);
       void refresh();
     } catch (e) {
-      setView({ ...view, sending: false, error: failureMessage(e) });
+      setView({ ...view, sending: false, error: e instanceof LocationError ? e.message : failureMessage(e) });
+    }
+  };
+
+  const findNearTasks = async () => {
+    setLocating(true);
+    setLocationError(null);
+    try {
+      await withSession(() => shareLocation());
+      await loadTasks();
+    } catch (e) {
+      setLocationError(e instanceof LocationError ? e.message : failureMessage(e));
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -164,7 +186,7 @@ function TasksFlow() {
 
   // ---- one question ----
   if (view.name === 'play') {
-    const { task, value, sending, error } = view;
+    const { task, value, photoId, sending, error } = view;
     return (
       <section aria-label="Task">
         <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
@@ -174,16 +196,29 @@ function TasksFlow() {
         <article className="mt-3 rounded-card border border-line bg-card p-5 sm:p-7">
           <TaskTags task={task} className="mb-3" countdown={false} />
           <p className="mb-4 text-sm text-ink-3">
-            {task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]} · about {task.estSeconds} s ·{' '}
+            {task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]} ·{' '}
+            {task.photo ? 'needs a photo' : `about ${task.estSeconds} s`} ·{' '}
             {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : 'no time limit'}
           </p>
           <Question
             task={task}
             value={value}
-            onChange={(v) => setView({ ...view, value: v, error: null })}
+            onChange={(v) => setView((cur) => (cur.name === 'play' ? { ...cur, value: v, error: null } : cur))}
             disabled={sending}
             sendRef={sendRef}
           />
+
+          {task.photo && (
+            <div className="mt-5">
+              {/* The upload finishes later, so it changes only the photo and keeps whatever was tapped meanwhile. */}
+              <PhotoCapture
+                key={task.id}
+                taskId={task.id}
+                disabled={sending}
+                onPhoto={(p) => setView((cur) => (cur.name === 'play' && cur.task.id === task.id ? { ...cur, photoId: p, error: null } : cur))}
+              />
+            </div>
+          )}
 
           {error && (
             <Notice tone="bad" className="mt-5" title="Your answer was not sent">
@@ -201,7 +236,7 @@ function TasksFlow() {
                   ? 'within about a second of passing the check'
                   : 'if it passes the check; it waits until your pay line is ready'}
             </p>
-            <Button ref={sendRef} onClick={send} disabled={value === null} busy={sending}>
+            <Button ref={sendRef} onClick={send} disabled={value === null || (task.photo && photoId === null)} busy={sending}>
               Send answer
               {!sending && <ArrowRightIcon />}
             </Button>
@@ -270,6 +305,29 @@ function TasksFlow() {
               <Notice tone="wait" title="That task could not be opened">
                 <p>{openError}</p>
               </Notice>
+            )}
+            {hidden && hidden.nearHidden > 0 && (
+              <Notice
+                tone="wait"
+                title={hidden.nearHidden === 1 ? '1 task is for people near a place' : `${hidden.nearHidden} tasks are for people near a place`}
+                actions={
+                  <Button size="md" variant="secondary" busy={locating} onClick={() => void findNearTasks()}>
+                    Check near me
+                  </Button>
+                }
+              >
+                <p>
+                  Your location is used only to see if you are close. We do not store it, and the AI never sees where
+                  you are, only about how far from the place you were.
+                </p>
+                {locationError && <p className="mt-2 font-semibold text-bad">{locationError}</p>}
+              </Notice>
+            )}
+            {hidden && hidden.photoHidden > 0 && (
+              <p className="text-sm leading-6 text-ink-3">
+                Photo tasks pay more and open after {PHOTO_RULES.minPassedTasks} passed tasks. You have{' '}
+                {hidden.passedTasks}.
+              </p>
             )}
             {listError && tasks === null ? (
               <Notice

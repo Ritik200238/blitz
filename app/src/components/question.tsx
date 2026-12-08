@@ -29,6 +29,20 @@ export function Question({ task, value, onChange, disabled, sendRef }: QuestionP
       <h2 id={titleId} className="break-words font-display text-2xl font-bold leading-snug tracking-tight">
         {task.question}
       </h2>
+      {task.near && (
+        <p className="text-sm leading-6 text-ink-2">
+          This is about a place near you.{' '}
+          <a
+            href={`https://www.openstreetmap.org/?mlat=${task.near.lat}&mlon=${task.near.lng}#map=18/${task.near.lat}/${task.near.lng}`}
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+          >
+            See it on a map
+          </a>{' '}
+          (opens OpenStreetMap).
+        </p>
+      )}
       {/* A fresh pad for each question, so a number typed for one never leaks into the next. */}
       <AnswerPad
         key={task.id}

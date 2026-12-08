@@ -16,6 +16,9 @@ import type {
   LanguageCode,
   LanguagesReq,
   PaymentsRes,
+  PhotoRes,
+  PositionReq,
+  PositionRes,
   OnChainRes,
   ReceiptRes,
   ReceiptsRes,
@@ -127,12 +130,14 @@ export function readJudgeCode(): string | undefined {
 interface CallOptions {
   method?: 'GET' | 'POST' | 'PUT';
   body?: unknown;
+  /** Sent as it is instead of JSON (a photo), with these headers. */
+  raw?: { body: Blob; headers: Record<string, string> };
   auth?: boolean;
   timeoutMs?: number;
 }
 
-async function call<T>(path: string, { method = 'GET', body, auth = true, timeoutMs = 12_000 }: CallOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+async function call<T>(path: string, { method = 'GET', body, raw, auth = true, timeoutMs = 12_000 }: CallOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { accept: 'application/json', ...raw?.headers };
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (auth) {
     const token = currentToken();
@@ -148,7 +153,7 @@ async function call<T>(path: string, { method = 'GET', body, auth = true, timeou
     res = await fetch(`/api${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: raw ? raw.body : body === undefined ? undefined : JSON.stringify(body),
       signal: abort.signal,
       cache: 'no-store',
     });
@@ -202,6 +207,15 @@ export const api = {
   /** Which languages this worker speaks; answers with the updated WorkerView. */
   setLanguages: (languages: LanguageCode[]) => put<WorkerView>('/worker/languages', { languages } satisfies LanguagesReq),
   tasks: () => call<TasksRes>('/worker/tasks'),
+  /** takenAt: the picture file's own time. The server refuses one older than the moment the task was opened. */
+  uploadPhoto: (taskId: string, jpeg: Blob, takenAt: number) =>
+    call<PhotoRes>(`/worker/tasks/${id(taskId)}/photo`, {
+      method: 'POST',
+      raw: { body: jpeg, headers: { 'content-type': 'image/jpeg', 'x-photo-taken-at': String(takenAt) } },
+      timeoutMs: 60_000, // a slow mobile connection
+    }),
+  /** Kept by the server in memory for a few minutes, never stored. */
+  setPosition: (req: PositionReq) => put<PositionRes>('/worker/position', req),
   startTask: (taskId: string) => post<StartRes>(`/worker/tasks/${id(taskId)}/start`, {}),
   answerTask: (taskId: string, req: AnswerReq) => post<AnswerRes>(`/worker/tasks/${id(taskId)}/answer`, req),
 

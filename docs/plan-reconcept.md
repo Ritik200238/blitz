@@ -1,6 +1,10 @@
 # Plan: make Blitz feel as big as it is (8 Dec 2026)
 
-Status: **PLAN, waiting for OK.** Nothing below is built yet.
+Status: **APPROVED 8 Dec 2026.** Decisions:
+- One-liner approved; the name stays **Blitz**.
+- Front page leads with **eyes on the real world** and **native speaker / culture**.
+- Design: make **3 live mock-ups** (mission control, kinetic bold, street / real world); the owner picks one.
+- **Photo-proof and location tasks: yes**, built in the order of section 6.
 
 ## 1. What is wrong today (your feedback, agreed)
 

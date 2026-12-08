@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
 import { COINS, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { HIDDEN_SEED, PLATFORM_SEED, RETIRED_PLATFORM_KEYS, TEST_SEED, type SeedItem } from '../../src/seed/data.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, RETIRED_PLATFORM_KEYS, TEST_SEED, languageOf, type SeedItem } from '../../src/seed/data.ts';
 import { checkSeedItem, seedAll, seedTaskId } from '../../src/seed/seed.ts';
 import { auth, json, readyWorker, registerWorker, row, rows } from './helpers.ts';
 
@@ -134,6 +134,14 @@ describe('seed data', () => {
     for (const [, items] of ALL) {
       for (const item of items) expect(`${item.question} ${item.context ?? ''}`, item.key).not.toMatch(/\b(type|write|explain|describe|translate)\b/i);
     }
+  });
+});
+
+describe('languages of seed items', () => {
+  it('Hindi in English letters (Hinglish) is tagged Hindi, plain English is not tagged', () => {
+    const byKey = new Map([...HIDDEN_SEED, ...PLATFORM_SEED].map((i) => [i.key, i]));
+    for (const key of ['hidden-21', 'hidden-24', 'hidden-25', 'platform-31', 'platform-32']) expect(languageOf(byKey.get(key)!), key).toBe('hi');
+    for (const key of ['hidden-01', 'hidden-17', 'platform-15', 'platform-51']) expect(languageOf(byKey.get(key)!), key).toBeUndefined();
   });
 });
 

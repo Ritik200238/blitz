@@ -235,5 +235,9 @@ export function languageOf(item: SeedItem): LanguageCode | undefined {
   if (/[஀-௿]/.test(text) || /Tamil/.test(item.question)) return 'ta';
   if (/[ঀ-৿]/.test(text) || /Bengali/.test(item.question)) return 'bn';
   if (/[ऀ-ॿ]/.test(text) || /Hindi|Hinglish/.test(item.question)) return 'hi';
+  // Hindi written in English letters (Hinglish): a few everyday words no English sentence uses.
+  if (HINGLISH_WORDS.test(text)) return 'hi';
   return undefined;
 }
+
+const HINGLISH_WORDS = /\b(hai|hain|nahi|kya|kal|aaj|main|mujhe|bhai|kitne|kitna|rupaye|samose?|thoda|jaunga|bhej|diye|kar lo|ho gayi|raha|rahi|chai thandi|paise|abhi|yeh|wala|accha|kijiye|batata)\b/i;

@@ -14,7 +14,7 @@ import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
 import { spareRoom } from '../flows/payline-room.ts';
 import { PAY } from '../coin.ts';
-import { invoiceRequestFor, SCREENED_OUT, taskView, type TaskRow } from './views.ts';
+import { invoiceRequestFor, SCREENED_OUT, taskView, workerLanguages, type TaskRow } from './views.ts';
 
 /**
  * Starting a task holds a place on it for this long. It is not a deadline for the worker (there
@@ -74,6 +74,14 @@ function scopeFor(w: WorkerRow): string {
   return canBePaidByAi(w) ? "t.kind IN ('platform', 'ai')" : "t.kind = 'platform'";
 }
 
+/**
+ * A task for one language goes only to people who said they speak it (@langs: their list as JSON).
+ * Our demo worker answers demo questions in any language: it is labelled as a demo and never paid by a real AI.
+ */
+function speaks(w: WorkerRow): string {
+  return w.is_demo === 1 ? '1' : '(t.language IS NULL OR t.language IN (SELECT value FROM json_each(@langs)))';
+}
+
 const isFromDemoAi = (taskId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
 
@@ -89,7 +97,7 @@ export function listTasks(w: WorkerRow): TasksRes {
   requireCanWork(w);
   const db = getDb();
   const at = now();
-  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, coin: PAY.id };
+  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)) };
 
   // Normal tasks: open, not expired, not answered by me. Test questions are never listed.
   const real = (
@@ -102,6 +110,7 @@ export function listTasks(w: WorkerRow): TasksRes {
          FROM tasks t
          WHERE t.state = 'open' AND t.coin = @coin AND (${scopeFor(w)})
            AND (t.expires_at IS NULL OR t.expires_at > @now)
+           AND ${speaks(w)}
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
       )
       .all(mine) as ListedTask[]
@@ -112,10 +121,10 @@ export function listTasks(w: WorkerRow): TasksRes {
   const hidden = w.is_demo === 1 ? [] : db
     .prepare(
       `SELECT t.* FROM tasks t JOIN known_answers k ON k.task_id = t.id AND k.use = 'hidden'
-       WHERE t.kind = 'golden' AND t.state = 'open' AND t.coin = @coin
+       WHERE t.kind = 'golden' AND t.state = 'open' AND t.coin = @coin AND ${speaks(w)}
          AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
     )
-    .all({ w: w.id, coin: PAY.id }) as TaskRow[];
+    .all({ w: w.id, coin: PAY.id, langs: mine.langs }) as TaskRow[];
 
   // Only work we can still pay for over this pay line (flows/payline-room.ts).
   const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
@@ -171,6 +180,10 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
   if (task.coin !== PAY.id) return fail(409, 'task_closed', 'This task has closed.');
   if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
+  // The list hides it already; this stops a direct call from answering a language the worker did not claim.
+  if (w.is_demo !== 1 && task.language !== null && !workerLanguages(w).includes(task.language as never)) {
+    return fail(409, 'not_your_language', 'This task is for speakers of another language. Add the language on your tasks page if you speak it.');
+  }
   if (task.kind === 'ai' && !canBePaidByAi(w)) {
     return fail(409, 'cannot_pay_you_yet', 'This task is paid straight to your wallet, so it needs your pay line ready and this page open. Please pick another one.');
   }

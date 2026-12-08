@@ -6,6 +6,7 @@ import { readJsonObject } from '../accounts/http.ts';
 import { createChallenge, register } from '../accounts/login.ts';
 import { listTasks, startTask, submitAnswer } from '../accounts/tasks.ts';
 import { getTest, submitTest } from '../accounts/test-task.ts';
+import { setLanguages } from '../accounts/languages.ts';
 import { paymentViewsForWorker, workerView } from '../accounts/views.ts';
 import { fail, requireWorker } from '../session.ts';
 import { onChainBalance } from '../fiber/chain-balance.ts';
@@ -29,6 +30,11 @@ workerRoutes.get('/test', (c) => c.json(getTest(requireWorker(c))));
 workerRoutes.post('/test', async (c) => {
   const w = requireWorker(c);
   return c.json(submitTest(w, await readJsonObject(c)));
+});
+
+workerRoutes.put('/languages', async (c) => {
+  const w = requireWorker(c);
+  return c.json(setLanguages(w, await readJsonObject(c)));
 });
 
 workerRoutes.get('/tasks', (c) => c.json(listTasks(requireWorker(c))));

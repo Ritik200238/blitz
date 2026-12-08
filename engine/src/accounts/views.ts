@@ -9,6 +9,8 @@ import {
   COINS,
   type CoinId,
   EST_SECONDS_BY_TYPE,
+  LANGUAGES,
+  type LanguageCode,
   TEST_MAX_ATTEMPTS,
   type AnswerType,
   type AnswerValue,
@@ -58,6 +60,14 @@ export interface TaskRow {
   created_at: number;
   expires_at: number | null;
   settled_at: number | null;
+  language: string | null;
+  purpose: string;
+}
+
+/** A worker's languages as stored (JSON list); anything unknown is dropped. */
+export function workerLanguages(w: { languages?: string | null }): LanguageCode[] {
+  const list = parseJson<unknown>(w.languages ?? '[]');
+  return Array.isArray(list) ? list.filter((x): x is LanguageCode => typeof x === 'string' && x in LANGUAGES) : [];
 }
 
 export function workerView(w: WorkerRow): WorkerView {
@@ -86,6 +96,7 @@ export function workerView(w: WorkerRow): WorkerView {
     queuedPayments: queued.n,
     queuedAmount: queued.amount,
     payLineRoom: w.channel_state === 'ready' ? spareRoom(w.id, now()) : null,
+    languages: workerLanguages(w),
   };
 }
 
@@ -101,6 +112,10 @@ export function taskView(t: TaskRow): TaskView {
     estSeconds: EST_SECONDS_BY_TYPE[answerType],
     workersNeeded: t.workers_needed,
     fromAi: t.kind === 'ai',
+    language: t.language !== null && t.language in LANGUAGES ? (t.language as LanguageCode) : null,
+    purpose: t.purpose === 'signoff' ? 'signoff' : 'question',
+    // Only AI questions have a real deadline a person should see; our own tasks never end on their own.
+    expiresAt: t.kind === 'ai' ? t.expires_at : null,
   };
 }
 

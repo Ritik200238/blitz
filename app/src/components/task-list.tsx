@@ -30,32 +30,35 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
               aria-busy={opening || undefined}
               className="group flex w-full items-center gap-4 px-4 py-4 text-left transition-colors duration-100 ease-out hover:bg-sunk/60 disabled:pointer-events-none sm:px-5"
             >
-              <span className="min-w-0 flex-1">
-                <TaskTags task={task} className="mb-1.5" />
-                <span className="line-clamp-2 break-words font-semibold leading-6">{task.question}</span>
-                {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
-                {task.context && (
-                  <span className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
-                )}
-                <span className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-3">
-                  <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
-                  {task.workersNeeded > 1 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>paid when {task.workersNeeded} people agree</span>
-                    </>
+              {/* On a phone the pay sits under the question, so a long amount never squeezes the question. */}
+              <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+                <span className="min-w-0 flex-1">
+                  <TaskTags task={task} className="mb-1.5" />
+                  <span className="line-clamp-2 break-words font-semibold leading-6">{task.question}</span>
+                  {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
+                  {task.context && (
+                    <span className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
+                  )}
+                  <span className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-3">
+                    <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
+                    {task.workersNeeded > 1 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>paid when {task.workersNeeded} people agree</span>
+                      </>
+                    )}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-baseline gap-2 sm:block sm:text-right">
+                  <Money units={task.price} rate={null} unit="short" className="block text-lg font-semibold" />
+                  {rate !== null && SCREEN_COIN.usdPerCoin !== 1 && (
+                    <span className="block text-xs text-ink-3">
+                      ≈ <span className="font-mono tabular-nums">{usdOf(task.price, rate)}</span>
+                    </span>
                   )}
                 </span>
-              </span>
-              <span className="shrink-0 text-right">
-                <Money units={task.price} rate={null} unit="short" className="block text-lg font-semibold" />
-                {rate !== null && SCREEN_COIN.usdPerCoin !== 1 && (
-                  <span className="block text-xs text-ink-3">
-                    ≈ <span className="font-mono tabular-nums">{usdOf(task.price, rate)}</span>
-                  </span>
-                )}
               </span>
               <span className="shrink-0 text-ink-3 transition-transform duration-100 ease-out group-hover:translate-x-0.5 group-hover:text-ink">
                 {opening ? <Spinner className="size-5" /> : <ArrowRightIcon />}

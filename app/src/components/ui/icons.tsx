@@ -113,6 +113,23 @@ export function BoltMark({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** The Blitz mark: a rubber-stamp seal with a bolt, the stamp that lands when a person is paid. */
+export function LogoMark({ className = 'size-11', spin = false }: { className?: string; spin?: boolean }) {
+  return (
+    <svg viewBox="0 0 100 100" className={`shrink-0 ${spin ? 'seal-spin' : ''} ${className}`} aria-hidden="true">
+      <defs>
+        <path id="blitz-seal-ring" d="M50,50 m-36,0 a36,36 0 1,1 72,0 a36,36 0 1,1 -72,0" />
+      </defs>
+      <circle cx="50" cy="50" r="46" fill="none" stroke="var(--stamp)" strokeWidth="3" />
+      <circle cx="50" cy="50" r="27" fill="none" stroke="var(--stamp)" strokeWidth="2" />
+      <text fontFamily="var(--font-plex), ui-monospace, monospace" fontSize="10.5" fontWeight="600" fill="var(--stamp)" letterSpacing="2">
+        <textPath href="#blitz-seal-ring">BLITZ · HUMAN LAYER · PAID IN 1s ·</textPath>
+      </text>
+      <path d="M54 32 L40 54 H49 L45 69 L61 46 H52 Z" fill="var(--stamp)" />
+    </svg>
+  );
+}
+
 export function Spinner({ className = 'size-4' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={`anim-spin shrink-0 ${className}`} aria-hidden="true">

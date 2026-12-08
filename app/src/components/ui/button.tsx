@@ -13,7 +13,7 @@ const BASE =
   'active:translate-y-px disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:pointer-events-none';
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-ink text-paper hover:bg-ink/85',
+  primary: 'border-2 border-ink bg-ink text-paper hover:bg-ink/85 shadow-[4px_4px_0_var(--stamp)]',
   secondary: 'border border-line-strong bg-card text-ink hover:bg-sunk',
   quiet: 'text-ink-2 hover:bg-sunk hover:text-ink',
 };

@@ -628,9 +628,10 @@ export const PAY_LINE_REOPENING_MESSAGE = 'Your pay line was closed. A new one o
 
 /**
  * The pay line is closing or closed (the worker cashed out, or one side closed it). Nothing more can be paid
- * over it: our server's unpaid pay waits for the new pay line that openNext() opens once this one is closed,
- * and AI pay that has not started is given up (the AI cannot reach this worker any more; a proof that still
- * arrives marks it paid).
+ * over it: our server's unpaid pay waits for the new pay line that openNext() opens once this one is closed.
+ * AI pay the AI never saw a request for is taken over by our server and waits too: the person did the work,
+ * and the AI cannot reach them any more. A request the AI did see may already be paid, so paying it again
+ * could pay twice: it is given up, and a proof that still arrives marks it paid.
  */
 function markEnding(w: WorkerRow, ch: FiberChannel): void {
   const db = getDb();
@@ -646,15 +647,22 @@ function markEnding(w: WorkerRow, ch: FiberChannel): void {
          WHERE worker_id = ? AND payer = 'server' AND state IN ('awaiting_invoice', 'invoiced')`,
       )
       .run(w.id).changes;
+    const unseen = "worker_id = ? AND payer = 'ai' AND pay_started_at IS NULL AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced')";
+    const covered = db.prepare(`SELECT id, task_id FROM payments WHERE ${unseen}`).all(w.id) as { id: string; task_id: string }[];
+    db.prepare(
+      `UPDATE payments SET payer = 'server', state = 'awaiting_channel', invoice = NULL, payment_hash = NULL, ciphertext = NULL, iv = NULL,
+         last_hop = NULL, invoiced_at = NULL WHERE ${unseen}`,
+    ).run(w.id);
     const dropped = db
       .prepare(
         `UPDATE payments SET state = 'failed', error = 'the pay line closed'
          WHERE worker_id = ? AND payer = 'ai' AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced')`,
       )
       .run(w.id).changes;
-    return { queued, dropped };
+    return { queued, dropped, covered };
   })();
   if (!moved) return;
+  for (const c of moved.covered) logEvent('payment.covered', { workerId: w.id, taskId: c.task_id, paymentId: c.id }, { why: 'the pay line closed first' });
   logEvent(`payline.${state}`, { workerId: w.id }, {
     outpoint: ch.channel_outpoint,
     closeTx: ch.shutdown_transaction_hash ?? null,

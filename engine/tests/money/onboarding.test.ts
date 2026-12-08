@@ -485,15 +485,19 @@ describe('pay line closing (the worker cashed out)', () => {
     expect(fiber.callsTo('list_channels').some((c) => c.include_closed === true && c.pubkey === undefined)).toBe(true);
   });
 
-  it("our server's unpaid pay waits in line again; AI pay that has not started is given up", async () => {
+  it("our server's unpaid pay waits in line again; AI pay the AI never saw is taken over, one it saw is given up", async () => {
     const { w, ch } = readyWorker();
     const own = addPayment(w.id, { state: 'awaiting_invoice' });
     const ai = addPayment(w.id, { payer: 'ai', state: 'invoiced' });
+    const unseen = addPayment(w.id, { payer: 'ai', state: 'invoiced' });
+    getDb().prepare('UPDATE payments SET pay_started_at = ? WHERE id = ?').run(Date.now(), ai.paymentId);
     const paid = addPayment(w.id, { state: 'paid' });
     ch.state = { state_name: 'ShuttingDown' };
     await payLineStep();
     expect(payment(own.paymentId).state).toBe('awaiting_channel');
     expect(payment(ai.paymentId)).toMatchObject({ state: 'failed', error: 'the pay line closed' });
+    expect(payment(unseen.paymentId)).toMatchObject({ payer: 'server', state: 'awaiting_channel' });
+    expect(events('payment.covered').map((e) => e.payment_id)).toEqual([unseen.paymentId]);
     expect(payment(paid.paymentId).state).toBe('paid');
     // Queued pay is not released while the pay line is closing.
     await payLineStep();

@@ -1,5 +1,5 @@
 'use client';
-// The wait between passing the test and the first payment is real (about a minute and a half),
+// The wait between passing the test and the first payment is real (usually 1 to 4 minutes on testnet),
 // so we show it for what it is: two named steps, why each takes time, and how much pay is waiting.
 // Tasks are open during this wait; their pay is queued and lands when the pay line is ready.
 

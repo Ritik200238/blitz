@@ -91,7 +91,7 @@ function TestFlow() {
           <Fact term="Why">It keeps bots out, so the pay goes to real people.</Fact>
           <Fact term="Pay">The test itself is not paid. The tasks after it are.</Fact>
           <Fact term="After you pass">
-            We send your wallet its starting coins and open your pay line. That takes about a minute and a half,
+            We send your wallet its starting coins and open your pay line. That usually takes 1 to 4 minutes,
             and you can do tasks while it happens.
           </Fact>
         </dl>

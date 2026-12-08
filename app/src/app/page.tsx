@@ -32,7 +32,7 @@ const STEPS = [
   { title: 'Open the link', text: 'A wallet starts inside your browser. No sign-up, nothing to install.' },
   {
     title: `Pass a ${TEST_QUESTIONS}-question test`,
-    text: 'Then we set up your pay line. That takes about a minute and a half, once, and you can work while it happens.',
+    text: 'Then we set up your pay line. That usually takes 1 to 4 minutes, once, and you can work while it happens.',
   },
   { title: 'Answer and get paid', text: 'Each answer is checked automatically. When it passes, the pay lands in about a second.' },
 ];

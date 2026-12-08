@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blitz · C · Street / real world</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,800&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#efe8da; --ink:#1d1a16; --soft:#6b6357; --red:#d23b28; --tape:#f3d36b; --card:#fbf7ee; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--paper); color:var(--ink); font-family:'IBM Plex Mono',monospace; overflow-x:hidden; }
+  body:before { content:''; position:fixed; inset:0; pointer-events:none; opacity:.35; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .18 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); z-index:9; }
+  .serif { font-family:'Fraunces',Georgia,serif; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:18px 20px; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:600; }
+  .logo svg { width:52px; height:52px; animation:spin 30s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  .warn { font-size:11px; border:1.5px dashed var(--ink); padding:6px 10px; transform:rotate(1.5deg); }
+  .hero { padding:18px 20px 10px; display:grid; gap:26px; }
+  @media (min-width:960px){ .hero { grid-template-columns:1.1fr .9fr; align-items:center; padding:30px 40px; } }
+  h1 { font-size:clamp(44px,7.5vw,98px); line-height:.95; font-weight:800; letter-spacing:-.02em; }
+  h1 u { text-decoration:none; background:linear-gradient(transparent 62%,var(--tape) 62%); }
+  .lede { margin-top:18px; font-size:15px; line-height:1.6; color:var(--soft); max-width:46ch; }
+  .lede b { color:var(--ink); }
+  .cta { margin-top:22px; display:flex; gap:12px; flex-wrap:wrap; }
+  .btn { padding:14px 20px; font-weight:600; text-decoration:none; border:2px solid var(--ink); color:var(--ink); background:var(--card); box-shadow:4px 4px 0 var(--ink); }
+  .btn.p { background:var(--ink); color:var(--paper); }
+  /* the live receipt */
+  .receipt { background:var(--card); width:min(100%,420px); margin:0 auto; padding:22px 20px 26px; position:relative; box-shadow:0 18px 40px rgba(0,0,0,.12); transform:rotate(-1.2deg);
+    -webkit-mask: radial-gradient(circle 7px at 50% 100%, transparent 98%, #000) 0 0/18px 100% repeat-x; mask: radial-gradient(circle 7px at 50% 100%, transparent 98%, #000) -9px 100%/18px 14px repeat-x, linear-gradient(#000,#000) 0 0/100% calc(100% - 13px) no-repeat; }
+  .receipt .tape { position:absolute; top:-12px; left:50%; width:110px; height:26px; background:var(--tape); opacity:.85; transform:translateX(-50%) rotate(-3deg); }
+  .receipt h4 { text-align:center; font-size:12px; letter-spacing:.2em; }
+  .receipt .rule { border-top:1.5px dashed var(--ink); margin:10px 0; }
+  .line { display:flex; justify-content:space-between; gap:12px; font-size:13px; line-height:1.6; min-height:1.6em; }
+  .line span:last-child { text-align:right; }
+  .q { font-family:'Fraunces',serif; font-size:19px; line-height:1.3; margin:6px 0 4px; min-height:2.6em; }
+  .photo { height:120px; margin:10px 0; background:#ddd2bd; position:relative; overflow:hidden; filter:sepia(.25) contrast(1.05); }
+  .photo svg { width:100%; height:100%; }
+  .stamp { position:absolute; right:12px; bottom:-18px; background:rgba(251,247,238,.6); border:3px solid var(--red); color:var(--red); padding:6px 10px; font-weight:600; font-size:15px; text-align:center; transform:rotate(-14deg) scale(2.4); opacity:0; transition:transform .18s cubic-bezier(.2,1.6,.4,1),opacity .12s; mix-blend-mode:multiply; }
+  .stamp small { display:block; font-size:10px; letter-spacing:.12em; }
+  .stamp.hit { opacity:.92; transform:rotate(-14deg) scale(1); }
+  section { padding:56px 20px; max-width:1200px; margin:0 auto; }
+  h2 { font-size:clamp(32px,5vw,58px); font-weight:800; line-height:1; }
+  .sub { margin-top:10px; color:var(--soft); font-size:14px; line-height:1.6; max-width:62ch; }
+  .board { display:grid; gap:26px; margin-top:30px; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); }
+  .polaroid { background:#fff; padding:12px 12px 16px; box-shadow:0 10px 26px rgba(0,0,0,.14); transition:transform .3s; }
+  .polaroid:nth-child(odd){ transform:rotate(-2deg) } .polaroid:nth-child(even){ transform:rotate(1.6deg) }
+  .polaroid:hover { transform:rotate(0) scale(1.02) }
+  .polaroid .pic { height:170px; background:#cfc3ac; }
+  .polaroid .pic svg { width:100%; height:100%; }
+  .polaroid .cap { font-family:'Fraunces',serif; font-size:17px; margin-top:10px; line-height:1.3; }
+  .polaroid .who { font-size:11px; color:var(--soft); margin-top:6px; }
+  .two { display:grid; gap:18px; margin-top:26px; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
+  .note { background:var(--card); padding:20px; border:2px solid var(--ink); box-shadow:5px 5px 0 var(--ink); }
+  .note h3 { font-family:'Fraunces',serif; font-size:26px; }
+  .note p { margin-top:10px; font-size:13px; line-height:1.6; color:var(--soft); }
+  .note ul { list-style:none; margin-top:12px; } .note li { font-size:14px; line-height:1.5; margin-top:6px; } .note li:before { content:'— '; color:var(--red); }
+  footer { padding:30px 20px 46px; text-align:center; font-size:12px; color:var(--soft); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <!-- Logo: a rubber-stamp seal: a bolt inside "BLITZ · HUMAN LAYER" -->
+    <svg viewBox="0 0 100 100"><defs><path id="c" d="M50,50 m-36,0 a36,36 0 1,1 72,0 a36,36 0 1,1 -72,0"/></defs><circle cx="50" cy="50" r="46" fill="none" stroke="#d23b28" stroke-width="3"/><circle cx="50" cy="50" r="27" fill="none" stroke="#d23b28" stroke-width="2"/><text font-family="IBM Plex Mono" font-size="10.5" font-weight="600" fill="#d23b28" letter-spacing="2"><textPath href="#c">BLITZ · HUMAN LAYER · PAID IN 1s ·</textPath></text><path d="M54 32 L40 54 H49 L45 69 L61 46 H52 Z" fill="#d23b28"/></svg>
+    <span class="serif" style="font-size:24px;font-weight:800">Blitz</span>
+  </div>
+  <div class="warn">TEST MONEY · CKB TESTNET</div>
+</header>
+
+<div class="hero">
+  <div>
+    <h1 class="serif">Some things only <u>a person</u> can see.</h1>
+    <p class="lede">Blitz is the human layer for AI agents. When an AI needs eyes on a street, a shop, a shelf, or a native ear for a language, <b>a real person nearby does it in seconds</b>, and is <b>paid in under a second</b>. The answer unlocks only when the money lands.</p>
+    <div class="cta"><a class="btn p" href="#">Earn from your street</a><a class="btn" href="#">Give your AI a human</a></div>
+  </div>
+  <div class="receipt" id="r">
+    <div class="tape"></div>
+    <h4>FIELD REQUEST</h4>
+    <div class="rule"></div>
+    <div class="line"><span>FROM</span><span id="from">AI travel agent</span></div>
+    <div class="line"><span>NEAR</span><span id="near">—</span></div>
+    <div class="q" id="q"></div>
+    <div class="photo" id="photo"></div>
+    <div class="line"><span id="l1"></span><span id="v1"></span></div>
+    <div class="line"><span id="l2"></span><span id="v2"></span></div>
+    <div class="line"><span id="l3"></span><span id="v3"></span></div>
+    <div class="rule"></div>
+    <div class="line"><span>PAID TO PERSON</span><span id="paid">—</span></div>
+    <div class="stamp" id="stamp">PAID<small>IN 0.527 s</small></div>
+  </div>
+</div>
+
+<section>
+  <h2 class="serif">Field reports an AI can't write.</h2>
+  <p class="sub">Every task here needs a body in a place or a voice from a culture. If another AI could answer it, it doesn't belong on Blitz.</p>
+  <div class="board">
+    <div class="polaroid"><div class="pic" data-scene="door"></div><div class="cap">"Is the pharmacy on MG Road open right now? Photo of the door."</div><div class="who">eyes on the world · yes/no + photo</div></div>
+    <div class="polaroid"><div class="pic" data-scene="shelf"></div><div class="cap">"Shelf price of 1 kg rice at this store today?"</div><div class="who">eyes on the world · number + photo</div></div>
+    <div class="polaroid"><div class="pic" data-scene="flood"></div><div class="cap">"Is this street flooded? Photo."</div><div class="who">eyes on the world · yes/no + photo</div></div>
+    <div class="polaroid"><div class="pic" data-scene="voice"></div><div class="cap">"Does this Tamil ad sound natural, or machine-made?"</div><div class="who">native speaker · pick one</div></div>
+  </div>
+</section>
+
+<section>
+  <div class="two">
+    <div class="note"><h3>Why a person?</h3><ul><li>An AI has no live view of the world; it guesses and states guesses as facts.</li><li>AI judges are biased in low-resource languages; native speakers are the check.</li><li>Actions that can't be undone deserve a human yes.</li></ul></div>
+    <div class="note"><h3>Why it's fair</h3><p>The answer is locked with the payment's secret. Paying the person reveals the secret, so money and answer swap in one step over Fiber Network. Nobody can be stiffed.</p></div>
+  </div>
+</section>
+
+<footer>Test money on CKB testnet. The receipt above replays example tasks with our one real measured pay time (527 ms). Live counts appear when people are online.</footer>
+
+<script>
+const SCENES = {
+  door:`<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#c9b99b"/><rect x="40" y="20" width="220" height="150" fill="#8a7a62"/><rect x="60" y="45" width="85" height="125" fill="#3d5a4a"/><rect x="155" y="45" width="85" height="125" fill="#3d5a4a"/><rect x="78" y="72" width="50" height="22" fill="#e8f2d8"/><text x="103" y="88" font-size="13" text-anchor="middle" font-family="IBM Plex Mono" font-weight="600" fill="#1f6b3a">OPEN</text><rect x="60" y="22" width="180" height="18" fill="#2f7a4f"/><text x="150" y="35" font-size="11" text-anchor="middle" fill="#fff" font-family="IBM Plex Mono">PHARMACY +</text></svg>`,
+  shelf:`<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#d8ccb3"/><rect x="0" y="60" width="300" height="8" fill="#7c6a4e"/><rect x="0" y="130" width="300" height="8" fill="#7c6a4e"/><g fill="#efe4c8" stroke="#a8946f">${[10,70,130,190,250].map(x=>`<rect x="${x}" y="18" width="44" height="42"/><rect x="${x}" y="88" width="44" height="42"/>`).join('')}</g><rect x="124" y="139" width="58" height="22" fill="#f3d36b"/><text x="153" y="155" font-size="12" text-anchor="middle" font-family="IBM Plex Mono" font-weight="600">₦ 1,850</text></svg>`,
+  flood:`<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#9fb0b5"/><rect x="0" y="30" width="80" height="90" fill="#6d7b7e"/><rect x="220" y="20" width="80" height="100" fill="#5f6d70"/><rect y="105" width="300" height="65" fill="#58717a"/><path d="M0 115 Q25 108 50 115 T100 115 T150 115 T200 115 T250 115 T300 115" stroke="#c6d6d9" stroke-width="2" fill="none"/><path d="M0 132 Q25 125 50 132 T100 132 T150 132 T200 132 T250 132 T300 132" stroke="#c6d6d9" stroke-width="2" fill="none" opacity=".6"/><rect x="120" y="92" width="50" height="22" fill="#2c3a3e"/></svg>`,
+  voice:`<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#e3c9a3"/><rect x="40" y="30" width="220" height="90" rx="10" fill="#fff8ea" stroke="#1d1a16" stroke-width="2"/><path d="M80 120 L70 145 L105 120 Z" fill="#fff8ea" stroke="#1d1a16" stroke-width="2"/><text x="150" y="70" font-size="20" text-anchor="middle" font-family="sans-serif" fill="#1d1a16">புதிய சுவை!</text><text x="150" y="100" font-size="12" text-anchor="middle" font-family="IBM Plex Mono" fill="#6b6357">natural? machine-made?</text></svg>`,
+};
+document.querySelectorAll('.pic').forEach(p=>p.innerHTML=SCENES[p.dataset.scene]);
+const RUNS = [
+  { from:'AI travel agent', near:'MG Road, Chennai', q:'Is Apollo Pharmacy open right now? Photo of the door.', scene:'door', lines:[['TAKEN BY','person 1.2 km away'],['ANSWER','YES · photo attached'],['CHECK','photo is fresh · passed']] },
+  { from:'AI shopping agent', near:'Surulere, Lagos', q:'Shelf price of 1 kg rice at this store today?', scene:'shelf', lines:[['TAKEN BY','person 300 m away'],['ANSWER','₦ 1,850 · photo attached'],['CHECK','2 people agree · passed']] },
+  { from:'AI logistics agent', near:'Kemang, Jakarta', q:'Is this street flooded right now? Photo.', scene:'flood', lines:[['TAKEN BY','person 600 m away'],['ANSWER','YES · photo attached'],['CHECK','photo is fresh · passed']] },
+  { from:'AI ad agent', near:'Tamil speaker', q:'Does this Tamil ad sound natural, or machine-made?', scene:'voice', lines:[['TAKEN BY','3 native speakers'],['ANSWER','machine-made (3 of 3)'],['CHECK','majority · passed']] },
+];
+const $=id=>document.getElementById(id);
+let run=0;
+async function type(el,text,ms=18){ el.textContent=''; for(const ch of text){ el.textContent+=ch; await new Promise(r=>setTimeout(r,ms)); } }
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function loop(){ for(;;){ const r=RUNS[run]; $('stamp').classList.remove('hit'); $('paid').textContent='—'; $('photo').innerHTML=''; ['l1','v1','l2','v2','l3','v3'].forEach(i=>$(i).textContent='');
+  $('from').textContent=r.from; $('near').textContent=r.near; await type($('q'),r.q,22);
+  for(let i=0;i<3;i++){ await wait(550); $('l'+(i+1)).textContent=r.lines[i][0]; await type($('v'+(i+1)),r.lines[i][1],16); if(i===1 && r.scene!=='voice') $('photo').innerHTML=SCENES[r.scene]; if(i===1 && r.scene==='voice') $('photo').innerHTML=SCENES.voice; }
+  await wait(500); $('paid').textContent='0.527 s'; $('stamp').classList.add('hit'); await wait(2600); run=(run+1)%RUNS.length; } }
+loop();
+</script>
+</body>
+</html>

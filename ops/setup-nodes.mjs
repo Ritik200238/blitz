@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { NODES, NODE_NAMES, nodeDir, nodesDir, opsEnvFile, fnnExe } from './lib/paths.mjs';
 import { readEnv, upsertEnv } from './lib/env.mjs';
 import { ensureFnn } from './lib/fnn-binary.mjs';
-import { renderNodeConfig, newCkbKeyHex } from './lib/node-config.mjs';
+import { renderNodeConfig, newCkbKeyHex, withTokens } from './lib/node-config.mjs';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
@@ -92,7 +92,15 @@ for (const name of NODE_NAMES) {
   }
 
   if (fs.existsSync(configFile)) {
-    notes.push('config.yml kept');
+    // Kept, except the token list: older configs only knew RUSD (restart the node to use it).
+    const old = fs.readFileSync(configFile, 'utf8');
+    const now = withTokens(old);
+    if (now !== old.replace(/\r\n/g, '\n')) {
+      fs.writeFileSync(configFile, now);
+      notes.push('config.yml kept, token list updated (restart the node)');
+    } else {
+      notes.push('config.yml kept');
+    }
   } else {
     fs.writeFileSync(configFile, renderConfig(name), { flag: 'wx' });
     notes.push('config.yml written');

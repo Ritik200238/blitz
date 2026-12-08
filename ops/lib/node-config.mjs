@@ -35,7 +35,51 @@ export function renderNodeConfig({ label, rpcPort, p2pPort, p2pBind = '127.0.0.1
     const chain = '  chain: testnet\n';
     yml = swap(yml, chain, chain + fiberSettings.map((line) => `  ${line}\n`).join(''), 'chain');
   }
+  yml = withTokens(yml);
   return `# Blitz ${label} node. Made by the ops scripts from the official fnn ${FNN_VERSION} testnet config.\n` + yml;
+}
+
+/**
+ * Our token list (ckb.udt_whitelist): RUSD as the release ships it, plus cWBTC as fiber-docs
+ * quick-start/transfer-stablecoin.mdx gives it, so a node can hold pay lines in either.
+ * One change: both auto-accept a pay line from 1 coin (the docs say 10), because the pay lines our
+ * hub opens to workers hold 1 coin (WORKER_CHANNEL_COINS) and an AI's pay line to our hub can be small.
+ * auto_accept_amount is the documented setting for this (fiber-lib ckb/contracts.rs,
+ * is_udt_type_auto_accept: amount >= auto_accept_amount).
+ */
+const TOKEN_WHITELIST = `  udt_whitelist:
+    - name: RUSD
+      script:
+        code_hash: 0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a
+        hash_type: type
+        args: 0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b
+      cell_deps:
+        - type_id:
+            code_hash: 0x00000000000000000000000000000000000000000000000000545950455f4944
+            hash_type: type
+            args: 0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f
+      auto_accept_amount: 100000000
+    - name: cWBTC
+      script:
+        code_hash: 0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb
+        hash_type: type
+        args: "^0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000$"
+      cell_deps:
+        - cell_dep:
+            out_point:
+              tx_hash: "0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f"
+              index: "0x0"
+            dep_type: code
+      auto_accept_amount: 100000000
+`;
+
+/** Puts our token list in place of the config's udt_whitelist (up to the services list). Same text in, same out. */
+export function withTokens(yml) {
+  const text = yml.replace(/\r\n/g, '\n');
+  const start = text.indexOf('  udt_whitelist:\n');
+  const end = text.indexOf('\nservices:', start);
+  if (start < 0 || end < 0) throw new Error('config: cannot find ckb.udt_whitelist followed by services');
+  return text.slice(0, start) + TOKEN_WHITELIST + text.slice(end + 1);
 }
 
 /** A random CKB private key: 32 random bytes that are a valid secp256k1 secret (not zero, below the curve order). */

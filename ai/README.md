@@ -4,6 +4,23 @@ Lets an AI program ask a real person something it cannot answer alone (a native 
 truth, a human yes before it acts, human taste) and pay for the answer by itself.
 Practice money only (CKB testnet, Fiber v0.10.1).
 
+## Install
+
+Not published to npm yet: install it from this repository, never by name alone.
+
+```
+git clone https://github.com/Ritik200238/blitz
+npm install --prefix blitz/ai       # the kit's own libraries
+npm install ./blitz/ai              # in your project's folder
+```
+
+Needs Node 22.6 or newer; run your program with `node --experimental-strip-types` (the kit is TypeScript).
+
+## Ask
+
+The examples ask and pay in CKB, the default. A server that pays in a token needs `coin: 'cwbtc'` (or
+`'rusd'`) and amounts in that coin's smallest units.
+
 ```ts
 import { createAskHuman, ckb } from 'blitz-ask-human';
 

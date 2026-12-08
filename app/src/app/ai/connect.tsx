@@ -6,6 +6,11 @@ import { useSyncExternalStore } from 'react';
 import { priceWords, SCREEN_COIN } from '@/lib/format';
 
 const KIT_URL = 'https://github.com/Ritik200238/blitz/tree/main/ai';
+// Not on npm: say so, or a builder installs whatever a stranger may publish under this name.
+const INSTALL = `git clone https://github.com/Ritik200238/blitz
+npm install --prefix blitz/ai
+npm install ./blitz/ai
+# Node 22.6 or newer: node --experimental-strip-types your-ai.mjs`;
 
 const noChange = () => () => {};
 
@@ -41,6 +46,12 @@ if (r.ok) console.log(r.answer, r.receipts); // true or false, never text`;
         One call from your code, or one tool inside an assistant that speaks MCP. With a prepaid key you run no Fiber
         node; with your own node, the answer stays locked until your wallet pays. Keys are made by the Blitz team for now.
       </p>
+      <p className="mt-3 text-sm text-ink-2">
+        The kit is not on npm yet. Install it from our repository, in your project&apos;s folder:
+      </p>
+      <pre tabIndex={0} aria-label="Install commands" className="mt-2 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
+        <code>{INSTALL}</code>
+      </pre>
       <pre tabIndex={0} aria-label="Code sample" className="mt-3 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
         <code>{sample}</code>
       </pre>

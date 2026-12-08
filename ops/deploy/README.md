@@ -42,6 +42,8 @@ Only Nginx listens on the internet (ports 80 and 443). Every other part listens 
 4. **The node password for systemd.** Create `/etc/blitz/fnn.env`, mode 600, owner `blitz`, holding
    one line copied from `ops/.env`: `FIBER_SECRET_KEY_PASSWORD=...`.
 5. **Fund and open the AI's pay line** as in `ops/README.md` (`fund.mjs`, `open-ai-channel.mjs`).
+   Then load the starter questions, or new people find an empty task list:
+   `cd ../engine && npx tsx src/seed/run.ts` (as the `blitz` user; safe to run again after every update).
 6. **Turn on safe writes for the hub.** In `ops/nodes/hub/config.yml` set `store_sync_writes: true`.
    The Fiber config says a node that holds others' money should; our speed numbers were measured
    with it off, so measure again.
@@ -67,6 +69,7 @@ Project root: `app/`. Environment variables (Production):
 | --- | --- |
 | `ENGINE_URL` | `https://api.<domain>` (no trailing slash, no `/api`) |
 | `ENGINE_PROXY_SECRET` | the same value as in the server's `engine/.env` |
+| `NEXT_PUBLIC_PAY_COIN` | the server's `PAY_COIN` (`ckb`, `rusd` or `cwbtc`). Read when the site is built: leave it out and the screens say CKB while the server pays something else |
 
 Do **not** set `NEXT_PUBLIC_ALLOW_FAKE_WALLET` there. The pages send the headers the browser wallet
 needs (cross-origin isolation) from `app/next.config.mjs`; check them in the deployed site with

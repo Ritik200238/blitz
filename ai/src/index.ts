@@ -28,7 +28,7 @@ export interface AskHumanConfig {
   nodeRpcToken?: string;
   /** The spending limit. Lives in this program, not in the node (see README). */
   limit: LimitConfig;
-  /** The most one payment may cost in routing fees, in shannons. Default 0.01 CKB. */
+  /** The most one payment may cost in routing fees, in the coin's smallest unit. Default: DEFAULT_MAX_FEES[coin]. */
   maxFee?: number;
   /** The money invoices must be in. Default 'Fibt' (testnet: practice money). */
   currency?: string | null;
@@ -72,13 +72,22 @@ export function ckb(amount: number | string): number {
 /** Shannons -> CKB, for showing to people only. */
 export const toCkb = (shannons: number): number => shannons / SHANNONS_PER_CKB;
 
-export const DEFAULT_MAX_FEE = 1_000_000; // 0.01 CKB. Blitz's server takes 0.1% of the price as routing fee (measured on testnet).
+/**
+ * Blitz's server takes 0.1% of the price as routing fee (measured on testnet), so each of these is a few times the
+ * largest real fee in its coin. It has to be per coin: the limit sets this much aside for every payment, and 0.01 of
+ * a coin whose prices are millionths would be more than a whole hour's limit.
+ */
+export const DEFAULT_MAX_FEES: Record<CoinId, number> = {
+  ckb: 1_000_000, // 0.01 CKB
+  rusd: 100_000, // 0.001 RUSD
+  cwbtc: 100, // 0.000001 cWBTC
+};
 
 export function createAskHuman(config: AskHumanConfig): AskHuman {
   const api = new BlitzApi({ baseUrl: config.engineUrl, apiKey: config.apiKey, fetch: config.fetch });
   const node = config.nodeRpcUrl ? new FiberNode({ url: config.nodeRpcUrl, token: config.nodeRpcToken, fetch: config.fetch }) : null;
   const limit = new SpendingLimit(config.limit);
-  const maxFee = config.maxFee ?? DEFAULT_MAX_FEE;
+  const maxFee = config.maxFee ?? DEFAULT_MAX_FEES[config.coin ?? 'ckb'];
   return {
     api,
     node,

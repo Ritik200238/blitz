@@ -15,13 +15,16 @@ import type { CoinId } from './wire.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ckb, DEFAULT_MAX_FEE, type AskHumanConfig } from './index.ts';
+import { ckb, DEFAULT_MAX_FEES, type AskHumanConfig } from './index.ts';
 
 const aiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Sized to each coin's prices: one photo answer fits in a payment, and an hour is a few dozen questions. */
+/**
+ * Sized to each coin's prices: one photo answer fits in a payment, an hour is a few dozen quick questions, and
+ * even a photo question that ends up paying 5 people fits in an hour.
+ */
 const DEFAULT_LIMITS: Record<CoinId, { perPayment: string; perHour: string }> = {
-  ckb: { perPayment: '3', perHour: '10' },
+  ckb: { perPayment: '3', perHour: '15' },
   rusd: { perPayment: '0.3', perHour: '2' },
   cwbtc: { perPayment: '0.00004', perHour: '0.0002' },
 };
@@ -113,7 +116,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotEnvF
         maxPerWindow: amount('AI_MAX_PER_HOUR', DEFAULT_LIMITS[coin].perHour),
         windowSeconds: 3600,
       },
-      maxFee: env.AI_MAX_FEE === undefined && env.AI_MAX_FEE_CKB === undefined ? DEFAULT_MAX_FEE : amount('AI_MAX_FEE', '0.01'),
+      maxFee: env.AI_MAX_FEE === undefined && env.AI_MAX_FEE_CKB === undefined ? DEFAULT_MAX_FEES[coin] : amount('AI_MAX_FEE', '0'),
       coin,
     },
     port,

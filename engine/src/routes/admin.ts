@@ -14,6 +14,8 @@ import type {
 } from '../judge/judge-api.ts';
 import { addTask, cancelTask, listTasks } from '../judge/tasks.ts';
 import { Refusal, retryFailedPayment } from '../flows/payout.ts';
+import { createAiClient, listAiClients } from '../flows/ask.ts';
+import { grantBalance, isPrepaid, prepaidBalance, setPrepaid } from '../flows/prepaid.ts';
 
 export const adminRoutes = new Hono();
 
@@ -112,6 +114,37 @@ adminRoutes.post('/workers/:id/demo', (c) => {
   if (changed.changes > 0) logEvent('worker.marked_demo', { workerId: id });
   const w = db.prepare('SELECT id, is_demo, test_state FROM workers WHERE id = ?').get(id) as { id: string; is_demo: number; test_state: string };
   return c.json({ worker: { id: w.id, isDemo: w.is_demo === 1, testState: w.test_state } });
+});
+
+// ---- AI keys ----
+// A key is made with its way of paying: its own Fiber node (default), or prepaid from a balance.
+adminRoutes.get('/ai-clients', (c) =>
+  c.json({ clients: listAiClients().map((k) => ({ ...k, prepaid: isPrepaid(k.id), ...(isPrepaid(k.id) ? prepaidBalance(k.id) : {}) })) }),
+);
+adminRoutes.post('/ai-clients', async (c) => {
+  const body = (await jsonBody(c)) as { name?: unknown; prepaid?: unknown };
+  if (typeof body.name !== 'string') return fail(422, 'bad_name', 'Send { name, prepaid }.');
+  let made: { id: string; apiKey: string };
+  try {
+    made = createAiClient(body.name);
+  } catch (error) {
+    return fail(422, 'bad_name', error instanceof Error ? error.message : 'Bad name.');
+  }
+  if (body.prepaid === true) setPrepaid(made.id, true);
+  // The key is shown this once and never stored, only its hash.
+  return c.json({ id: made.id, apiKey: made.apiKey, prepaid: body.prepaid === true }, 201);
+});
+adminRoutes.post('/ai-clients/:id/prepaid', async (c) => {
+  const body = (await jsonBody(c)) as { on?: unknown };
+  if (typeof body.on !== 'boolean') return fail(422, 'bad_request', 'Send { on: true } or { on: false }.');
+  setPrepaid(c.req.param('id'), body.on);
+  return c.json({ id: c.req.param('id'), prepaid: body.on });
+});
+adminRoutes.post('/ai-clients/:id/grant', async (c) => {
+  const body = (await jsonBody(c)) as { amount?: unknown; note?: unknown };
+  if (typeof body.amount !== 'number') return fail(422, 'bad_amount', 'Send { amount } in whole coins.');
+  const note = typeof body.note === 'string' ? body.note.slice(0, 200) : null;
+  return c.json(grantBalance(c.req.param('id'), body.amount, note));
 });
 
 // ---- payments ----

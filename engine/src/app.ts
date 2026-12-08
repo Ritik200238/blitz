@@ -6,6 +6,7 @@ import { publicRoutes } from './routes/public.ts';
 import { workerRoutes } from './routes/worker.ts';
 import { moneyRoutes } from './routes/money.ts';
 import { askRoutes } from './routes/ask.ts';
+import { prepaidRoutes } from './routes/prepaid.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { insideRoutes } from './routes/inside.ts';
 import { beTheAiRoutes } from './routes/be-the-ai.ts';
@@ -23,6 +24,7 @@ export function buildApp() {
   app.route('/worker', workerRoutes); // /worker/challenge, register, me, test, tasks, payments
   app.route('/worker', moneyRoutes);  // /worker/invoices, /worker/sync
   app.route('/ask', askRoutes);       // "ask a human"
+  app.route('/prepaid', prepaidRoutes); // prepaid AI keys: balance and top-ups
   app.route('/admin', adminRoutes);
   app.route('/inside', insideRoutes);
   app.route('/be-the-ai', beTheAiRoutes);

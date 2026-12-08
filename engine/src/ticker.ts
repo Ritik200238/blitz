@@ -8,6 +8,7 @@ import { verifyHubPeers } from './fiber/peers.ts';
 import { coinsStep, payLineStep } from './flows/onboarding.ts';
 import { paymentsStep } from './flows/payout.ts';
 import { reconcileStep } from './flows/reconcile.ts';
+import { topupStep } from './flows/prepaid.ts';
 
 export interface LaneDef {
   name: string;
@@ -127,6 +128,8 @@ const engineTicker = createTicker(
     { name: 'payments', everyMs: 1_000, step: paymentsStep, afterBefore: true },
     // Compare our books with each pay line's balance at the hub (flows/reconcile.ts).
     { name: 'reconcile', everyMs: 30_000, step: reconcileStep, afterBefore: true },
+    // Credit prepaid AI keys whose top-up invoice the hub was paid (flows/prepaid.ts).
+    { name: 'topups', everyMs: 3_000, step: topupStep, afterBefore: true },
   ],
   checkHubFirst,
 );

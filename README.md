@@ -79,7 +79,7 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | Paying in RUSD or cWBTC over Fiber: pay lines, invoices, coin checks | Checked live on testnet on 2026-12-08 in cWBTC: the hub opened a token pay line to a real browser wallet (about 70 s), and an AI paid that wallet 0.000003 cWBTC in 0.53 s, and the demo worker in 0.14-0.18 s. RUSD itself NOT VERIFIED live (its faucet needs a JoyID wallet). Workers cannot turn RUSD into local money yet |
 | Browser wallets, pay lines, watchtower, receipts | A **demo worker** answers AI questions when nobody is online. It is labelled "demo" on every receipt and only answers questions from our own demo AI |
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
-| Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |
+| Checks: test task, hidden known-answer checks, majority agreement | The sample tasks in other languages still need review by native speakers |
 | | Tested on desktop Chrome. Android Chrome support is built (wakes the wallet when the page comes back, asks the browser to keep the keys, home-screen install, plain reasons when a browser cannot run it; `ops/phone-link.mjs` for a USB test) but NOT VERIFIED on a real phone. A phone pauses the wallet while the page is in the background, so pay arrives when the worker is back on the page |
 | | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet; the setup kit is in `ops/deploy/` (NOT TESTED) |
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |

@@ -28,7 +28,7 @@ const TYPES: { id: AnswerType; label: string }[] = [
 const EXAMPLES: Record<AnswerType, string> = {
   yes_no: 'An AI support agent wants to send this to an upset customer: "As per policy, nothing can be done." OK to send?',
   choice: 'Which name would make you trust a new home-food delivery service more?',
-  number: 'In your area today, what does 1 litre of milk cost, in rupees?',
+  number: 'In your area today, what does 1 litre of milk cost, in your local money?',
 };
 const TONE_DOT: Record<Tone, string> = { plain: 'bg-ink-3', wait: 'bg-wait', money: 'bg-money', bad: 'bg-bad' };
 

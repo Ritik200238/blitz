@@ -17,9 +17,9 @@ export function usdPerCoin(coin: CoinInfo, config: Pick<ConfigRes, 'usdPerCkb'> 
 
 export const coinInfo = (id: CoinId | undefined): CoinInfo => (id ? COINS[id] : SCREEN_COIN);
 
-// en-IN: the first workers are in India, and the numbers here are small enough that grouping never differs.
-const coinFmt = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
-const coinFmtFine = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
+// One fixed format everywhere (1,250.5), so the same amount never reads differently on two screens.
+const coinFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const coinFmtFine = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
 /** Units -> "3" / "0.5" / "1,250" whole coins. Tiny amounts keep more decimals so they never show as 0. */
 export function coins(units: number): string {

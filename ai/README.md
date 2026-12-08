@@ -1,6 +1,7 @@
 # blitz-ask-human
 
-Lets an AI program ask a real person a small question and pay for the answer by itself.
+Lets an AI program ask a real person something it cannot answer alone (a native speaker's ear, local
+truth, a human yes before it acts, human taste) and pay for the answer by itself.
 Practice money only (CKB testnet, Fiber v0.10.1).
 
 ```ts

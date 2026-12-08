@@ -21,9 +21,9 @@ export interface McpServerOptions {
   log?: (line: string) => void;
 }
 
-const ASK_DESCRIPTION = `Ask a real human a small question and pay them for the answer yourself, in about a second, over the Fiber Network (CKB testnet, practice money).
+const ASK_DESCRIPTION = `Ask a real human something you cannot answer alone and pay them for the answer yourself, in about a second, over the Fiber Network (CKB testnet, practice money).
 
-Use it for things only a person can judge well: whether a sentence sounds natural to a native speaker of a local language, facts about the real world right now (is this shop open, does this place exist, what does this sign say), and taste (which name, design or wording people prefer). Do not use it for things you can work out or look up yourself.
+Use it for things only a person can judge well: whether a sentence sounds natural to a native speaker of a local language, facts about the real world right now (is this shop open, does this place exist, what does this sign say), taste (which name, design or wording people prefer), and a human yes before you do something that cannot be undone (is this reply OK to send to an upset customer?). Do not use it for things you can work out or look up yourself.
 
 It takes about 20-60 seconds: the question goes to a worker, they answer, the answer comes back locked, and your own wallet pays the worker's invoice, which unlocks the answer. Nothing is paid unless the invoice is at most maxPriceCkb and the spending limit allows it (see spending_status).
 

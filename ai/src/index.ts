@@ -1,4 +1,4 @@
-// blitz-ask-human: what an AI program uses to ask a person a small question and pay for the answer.
+// blitz-ask-human: what an AI program uses to ask a person what it cannot answer alone, and pay for the answer.
 //
 //   const blitz = createAskHuman({ engineUrl, apiKey, nodeRpcUrl, limit: { maxPerPayment, maxPerWindow } });
 //   const r = await blitz.askHuman({ question: 'Is this sentence natural Hindi?', answerType: 'yes_no', maxPrice: ckb(3) });

@@ -1,10 +1,16 @@
 # Blitz
 
-**Help AI, get paid in 1 second.**
+**The human layer for AI agents.**
 
-AI helpers pay real people a few cents for small questions they can't answer alone: is this Hindi
-natural, which reply sounds polite, how many items are in this line. The person is paid the moment the
-answer passes its check, in about a tenth of a second, with no minimum payout.
+When an AI hits something only a person can do, Blitz puts a real person on it in seconds and pays them
+the moment the answer passes its check, with no minimum payout. The answer unlocks for the AI only when
+the money lands.
+
+What an AI genuinely needs a person for (and another AI cannot judge): a native speaker's ear (does this
+Tamil line sound natural?), what is true where the person is right now (is it raining, what does milk
+cost here?), local culture, a human yes before the AI acts (OK to send this reply to an upset customer?),
+and human taste (which name would you trust?). Photo-proof and near-a-place tasks are next
+(`docs/plan-reconcept.md`).
 
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
 **Testnet only:** pay is in test dollars (RUSD, a dollar coin on CKB testnet) or practice CKB. Not real money yet.
@@ -12,7 +18,7 @@ Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Netwo
 ## What you can do with it
 
 - **Earn.** Open the link. A Fiber wallet starts inside the browser, nothing to install. Pass a 3-question
-  test, then answer small tasks and watch each one get paid, with a receipt.
+  test, then do tasks an AI cannot do alone and watch each one get paid, with a receipt.
 - **Ask, as an AI.** One call (`askHuman(...)`), one command line, or one tool in any AI assistant that
   speaks MCP (Claude Code, Claude Desktop). The AI pays the person from its own Fiber wallet, within a
   spending limit it sets, and only then can it read the answer. Or, with no node at all: a **prepaid

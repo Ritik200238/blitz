@@ -125,6 +125,7 @@ interface PaymentJoinRow {
   check_reason: string | null;
   duration_ms: number | null;
   task_prepaid: number;
+  charged: number;
   task_kind: string;
   is_demo: number;
 }
@@ -133,6 +134,7 @@ const PAYMENT_JOIN = `
   SELECT p.id, p.coin, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
          a.value, a.check_reason, a.duration_ms, t.kind AS task_kind, t.prepaid AS task_prepaid,
+         EXISTS (SELECT 1 FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS charged,
          w.is_demo
   FROM payments p
   JOIN tasks t ON t.id = p.task_id
@@ -167,7 +169,7 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
       r.check_reason === SCREENED_OUT
         ? 'screened_out'
         : r.payer !== 'ai' && r.task_kind === 'ai'
-          ? r.task_prepaid === 1
+          ? r.task_prepaid === 1 && r.charged === 1
             ? 'prepaid'
             : 'ai_went_quiet'
           : 'answer',

@@ -113,6 +113,11 @@ describe('prepaid keys', () => {
     getDb().prepare('UPDATE tasks SET expires_at = 1 WHERE id = ?').run(taskId);
     expect((await status(c, taskId)).status).toBe(410);
     expect(prepaidBalance(c.id)).toMatchObject({ balance: UNITS_PER_COIN, held: 0 });
+    // An answer that passes after the question closed: the worker is still paid (by our server), the AI is not charged.
+    const late = pass(taskId, true);
+    expect(getDb().prepare('SELECT payer FROM payments WHERE id = ?').get(late)).toEqual({ payer: 'server' });
+    expect(prepaidBalance(c.id).balance).toBe(UNITS_PER_COIN);
+    expect(paymentView(late)?.basis).toBe('ai_went_quiet');
   });
 
   it('charged answers are never lost when the time runs out before the AI looks (sweep or status)', async () => {

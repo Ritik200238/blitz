@@ -35,8 +35,8 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
   const w = db.prepare('SELECT channel_state FROM workers WHERE id = ?').get(a.workerId) as { channel_state: string };
   const paymentId = newId('p');
   // A prepaid key's question: our hub pays the worker and the price comes off the key's balance.
-  const task = db.prepare('SELECT ai_client_id, prepaid, coin FROM tasks WHERE id = ?').get(a.taskId) as
-    | { ai_client_id: string | null; prepaid: number; coin: string }
+  const task = db.prepare('SELECT ai_client_id, prepaid, coin, state FROM tasks WHERE id = ?').get(a.taskId) as
+    | { ai_client_id: string | null; prepaid: number; coin: string; state: string }
     | undefined;
   const prepaid = a.payer === undefined && a.taskKind === 'ai' && task?.prepaid === 1 && task.ai_client_id !== null;
   const payer = a.payer ?? (prepaid ? 'server' : payerFor(a.taskKind));
@@ -53,7 +53,11 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
     now(),
     a.taskId,
   );
-  if (prepaid) chargeForPayment({ aiClientId: task!.ai_client_id!, taskId: a.taskId, paymentId, amount: a.price, coin: task!.coin });
+  // Only a question still running is charged: once it closed, its hold was let go, and the AI has its result.
+  // An answer that passes after that is still paid to the worker, by our server, at our cost.
+  const charge = prepaid && (task.state === 'open' || task.state === 'answered');
+  if (prepaid && !charge) logEvent('prepaid.late_answer', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, taskState: task.state });
+  if (charge) chargeForPayment({ aiClientId: task!.ai_client_id!, taskId: a.taskId, paymentId, amount: a.price, coin: task!.coin });
   logEvent('payment.created', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, payer, state, ...(prepaid ? { prepaid: true } : {}) });
   return { paymentId, state };
 }

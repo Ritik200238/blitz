@@ -18,6 +18,8 @@ export const COIN_UDT: Record<CoinId, ScriptJson | null> = {
 };
 
 export type AnswerType = 'yes_no' | 'choice' | 'number';
+/** A majority question with no majority after the first answers asks more people, up to this many (engine contract.ts). */
+export const MAJORITY_MAX_WORKERS = 5;
 /** yes_no -> boolean. choice -> the option's position (0, 1, 2...). number -> a finite number. Nothing else, ever. */
 export type AnswerValue = boolean | number;
 

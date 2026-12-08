@@ -19,7 +19,7 @@ import { ServerUnreachableError, type BlitzApi, type PaidReply, type StatusReply
 import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
 import { acceptAnswer, secretMatchesHash, unlock } from '../unlock.ts';
-import type { AnswerValue, AskReq, CoinId, Offer } from '../wire.ts';
+import { MAJORITY_MAX_WORKERS, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
 import { coinInvoiceUdt } from '../coin.ts';
 import { judgeInvoice, parseOffer } from './offer.ts';
 import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
@@ -172,7 +172,10 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     await takeBack();
     return no('price_above_max');
   }
-  const quoteRefusal = limit.check(Array<number>(workers).fill(price), maxFee);
+  // A prepaid majority question can pay up to 5 people if they disagree (the server holds that much), so the
+  // limit is checked for that many; with its own node the AI sees and checks each invoice before paying it.
+  const mostPaid = prepaid && workers > 1 ? Math.max(workers, MAJORITY_MAX_WORKERS) : workers;
+  const quoteRefusal = limit.check(Array<number>(mostPaid).fill(price), maxFee);
   if (quoteRefusal) {
     await takeBack();
     return no(quoteRefusal);

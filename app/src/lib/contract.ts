@@ -65,30 +65,30 @@ export const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'
 // ---- Who may answer, and what kind of request it is ----
 /**
  * Languages a task can ask for. Only people who said they speak it see the task. Self-declared: agreement
- * between several speakers (workers: 3) and hidden checks are what keep it honest. (our choice of list:
- * languages where AI judges are least reliable, plus a few big ones)
+ * between several speakers (workers: 3) and hidden checks are what keep it honest. (our choice of list: the
+ * world's widest-spoken languages and ones where AI judges are least reliable; listed by reach, not by region)
  */
 export const LANGUAGES = {
+  en: { name: 'English', native: 'English' },
+  es: { name: 'Spanish', native: 'Español' },
+  pt: { name: 'Portuguese', native: 'Português' },
+  ar: { name: 'Arabic', native: 'العربية' },
   hi: { name: 'Hindi', native: 'हिन्दी' },
-  ta: { name: 'Tamil', native: 'தமிழ்' },
+  id: { name: 'Indonesian', native: 'Bahasa Indonesia' },
+  sw: { name: 'Swahili', native: 'Kiswahili' },
+  vi: { name: 'Vietnamese', native: 'Tiếng Việt' },
+  tl: { name: 'Filipino', native: 'Filipino' },
+  yo: { name: 'Yoruba', native: 'Yorùbá' },
+  ha: { name: 'Hausa', native: 'Hausa' },
   bn: { name: 'Bengali', native: 'বাংলা' },
-  mr: { name: 'Marathi', native: 'मराठी' },
+  ur: { name: 'Urdu', native: 'اردو' },
+  pa: { name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+  ta: { name: 'Tamil', native: 'தமிழ்' },
   te: { name: 'Telugu', native: 'తెలుగు' },
+  mr: { name: 'Marathi', native: 'मराठी' },
   kn: { name: 'Kannada', native: 'ಕನ್ನಡ' },
   ml: { name: 'Malayalam', native: 'മലയാളം' },
   gu: { name: 'Gujarati', native: 'ગુજરાતી' },
-  pa: { name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
-  ur: { name: 'Urdu', native: 'اردو' },
-  en: { name: 'English', native: 'English' },
-  id: { name: 'Indonesian', native: 'Bahasa Indonesia' },
-  sw: { name: 'Swahili', native: 'Kiswahili' },
-  yo: { name: 'Yoruba', native: 'Yorùbá' },
-  ha: { name: 'Hausa', native: 'Hausa' },
-  tl: { name: 'Filipino', native: 'Filipino' },
-  vi: { name: 'Vietnamese', native: 'Tiếng Việt' },
-  pt: { name: 'Portuguese', native: 'Português' },
-  es: { name: 'Spanish', native: 'Español' },
-  ar: { name: 'Arabic', native: 'العربية' },
 } as const;
 export type LanguageCode = keyof typeof LANGUAGES;
 export const LANGUAGE_CODES = Object.keys(LANGUAGES) as LanguageCode[];

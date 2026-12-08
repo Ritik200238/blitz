@@ -9,7 +9,7 @@
 //
 //   --max       the most to pay ONE person, in CKB
 //   --guess     the AI's own guess: yes / no, an option number starting at 1, or a number
-//   --language  only people who speak this language answer (hi, ta, bn, mr, te, ... see LANGUAGE_NAMES)
+//   --language  only people who speak this language answer (es, pt, ar, hi, id, sw, ... see LANGUAGE_NAMES)
 //   --signoff   a human yes before an action: yes/no only, yes = approve; --deadline <seconds> (30-1800, default 120)
 //   --service   send the question to the running demo AI program (shares its spending limit)
 //               instead of paying from this process (which starts with a fresh limit)

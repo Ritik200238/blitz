@@ -24,7 +24,7 @@ export function Money({ units, rate, coin, unit = 'long', plus = false, classNam
   if (c.usdPerCoin === 1) {
     return (
       <span className={`whitespace-nowrap ${className}`}>
-        <span className="font-mono tabular-nums">
+        <span className="tabular-nums">
           {plus && '+'}
           {usd(units / UNITS_PER_COIN)}
         </span>
@@ -37,7 +37,7 @@ export function Money({ units, rate, coin, unit = 'long', plus = false, classNam
   const word = unit === 'none' ? '' : unit === 'long' ? ` ${words}` : ` ${c.symbol}`;
   return (
     <span className={`whitespace-nowrap ${className}`}>
-      <span className="font-mono tabular-nums">
+      <span className="tabular-nums">
         {plus && '+'}
         {coins(units)}
       </span>
@@ -45,7 +45,7 @@ export function Money({ units, rate, coin, unit = 'long', plus = false, classNam
       {rate != null && c.id === SCREEN_COIN.id && (
         <span className={`font-normal ${usdClassName}`}>
           {' '}
-          ≈ <span className="font-mono tabular-nums">{usdOf(units, rate)}</span>
+          ≈ <span className="tabular-nums">{usdOf(units, rate)}</span>
         </span>
       )}
     </span>

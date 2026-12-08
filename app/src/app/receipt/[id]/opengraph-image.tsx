@@ -23,15 +23,15 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const question = p ? p.question.slice(0, 110) : 'A person answered an AI question.';
   return new ImageResponse(
     (
-      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 72, background: '#f5f2ea', color: '#141310' }}>
-        <div style={{ display: 'flex', fontSize: 34, fontWeight: 700, color: '#0b6b36' }}>Blitz receipt</div>
+      <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 72, background: '#2536e8', color: '#ffffff' }}>
+        <div style={{ display: 'flex', fontSize: 34, fontWeight: 700, color: '#ffd43b' }}>Blitz receipt</div>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div style={{ fontSize: 104, fontWeight: 800, letterSpacing: -3, color: '#0b6b36' }}>{big}</div>
+          <div style={{ fontSize: 104, fontWeight: 800, letterSpacing: -3, color: '#ffd43b' }}>{big}</div>
           <div style={{ marginTop: 20, fontSize: 38, lineHeight: 1.3 }}>{question}</div>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 30, color: '#55524a' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 30, color: '#dfe2ff' }}>
           <span>{amount}</span>
-          <span>Test money · Fiber on CKB testnet</span>
+          <span>Test money, Fiber on CKB testnet</span>
         </div>
       </div>
     ),

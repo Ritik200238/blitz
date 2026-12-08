@@ -1,21 +1,24 @@
-// One button, three weights. A screen gets exactly one `primary`; everything else is quieter.
+// One button. A screen gets exactly one `primary` (`sun` on blue); everything else is quieter.
 
 import Link from 'next/link';
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode, Ref } from 'react';
 import { Spinner } from './icons';
 
-type Variant = 'primary' | 'secondary' | 'quiet';
+type Variant = 'primary' | 'secondary' | 'quiet' | 'sun' | 'ghost';
 type Size = 'lg' | 'md';
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-control text-center font-semibold select-none sm:whitespace-nowrap ' +
+  'inline-flex items-center justify-center gap-2 rounded-full text-center font-bold select-none sm:whitespace-nowrap ' +
   'transition-[background-color,border-color,color,transform] duration-100 ease-out ' +
   'active:translate-y-px disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:pointer-events-none';
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'border-2 border-ink bg-ink text-paper hover:bg-ink/85 shadow-[4px_4px_0_var(--stamp)]',
-  secondary: 'border border-line-strong bg-card text-ink hover:bg-sunk',
+  primary: 'bg-brand text-on-brand hover:bg-brand-deep',
+  secondary: 'bg-sunk text-ink hover:bg-line',
   quiet: 'text-ink-2 hover:bg-sunk hover:text-ink',
+  // The two below are for use on the blue background.
+  sun: 'bg-sun text-ink hover:brightness-95',
+  ghost: 'text-on-brand ring-2 ring-inset ring-white/55 hover:bg-white/10',
 };
 // Both sizes clear the 44px touch target.
 const SIZE: Record<Size, string> = {

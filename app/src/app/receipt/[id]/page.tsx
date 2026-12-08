@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const description = p
     ? `A person answered "${p.question.slice(0, 120)}" and was paid in about a second, over Fiber. Test money.`
     : 'A real task, paid in about a second. Test money.';
-  return { title, description, openGraph: { title: `${title} · Blitz`, description, type: 'article' }, twitter: { card: 'summary_large_image', title, description } };
+  return { title, description, openGraph: { title: `${title} | Blitz`, description, type: 'article' }, twitter: { card: 'summary_large_image', title, description } };
 }
 
 async function getJson<T>(path: string): Promise<{ data: T | null; status: number | null }> {

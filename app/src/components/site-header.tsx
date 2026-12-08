@@ -1,0 +1,33 @@
+// The blue bar on top of every page that is not a worker screen: the name, and where else to go.
+
+import Link from 'next/link';
+import { Wordmark } from './ui/icons';
+
+export const SITE_LINKS = [
+  { href: '/start', label: 'Earn' },
+  { href: '/ai', label: 'For AI builders' },
+  { href: '/receipts', label: 'Receipts' },
+  { href: '/judge', label: 'For judges' },
+];
+
+/** `wide` matches the front page's width; elsewhere the bar sits closer to the page below it. */
+export function SiteHeader({ wide = false }: { wide?: boolean }) {
+  return (
+    <header className="on-blue bg-brand text-on-brand">
+      <div
+        className={`mx-auto flex w-full items-center justify-between gap-4 px-5 ${wide ? 'max-w-[90rem] py-5 sm:px-10 lg:px-16' : 'max-w-5xl py-3 sm:px-6'}`}
+      >
+        <Link href="/" className="rounded-control">
+          <Wordmark />
+        </Link>
+        <nav aria-label="Pages" className="flex flex-wrap justify-end text-[0.8125rem] font-semibold sm:gap-x-1 sm:text-sm">
+          {SITE_LINKS.map((d) => (
+            <Link key={d.href} href={d.href} className="rounded-full px-3 py-2 hover:bg-white/15 max-sm:px-1.5">
+              {d.label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+    </header>
+  );
+}

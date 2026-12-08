@@ -4,7 +4,7 @@
 
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { BoltMark } from '@/components/ui/icons';
+import { Wordmark } from '@/components/ui/icons';
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
@@ -13,11 +13,10 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-5 py-16 sm:px-8">
-      <p className="flex items-center gap-1.5 font-display text-lg font-bold tracking-tight">
-        <BoltMark className="size-5 text-money" />
-        Blitz
+      <p className="text-brand">
+        <Wordmark />
       </p>
-      <h1 className="mt-6 font-display text-3xl font-bold tracking-tight" role="alert">
+      <h1 className="mt-6 text-3xl font-black tracking-tight" role="alert">
         This screen hit a problem
       </h1>
       <p className="mt-3 leading-7 text-ink-2">

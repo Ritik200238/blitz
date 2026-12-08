@@ -1,36 +1,36 @@
 @import "tailwindcss";
 
 /*
-  Blitz look: street / real world. A field report on warm paper: ink, a strip of yellow tape, and a red
-  rubber stamp that lands when the person is paid. Green still means money. Amber means "waiting",
-  red ink means "this did not work" or the PAID stamp. Nothing is coloured for decoration.
+  Blitz look: one strong blue, white working surfaces, and yellow kept for the moment money arrives.
+  Green means money in lists, amber means "waiting", red means "this did not work".
 
-  Fonts: Fraunces (headlines) and IBM Plex Mono (body, numbers), served from our own site by next/font
+  Fonts: Figtree, plus Noto Sans Tamil for the Tamil examples, served from our own site by next/font
   (the wallet needs a cross-origin isolated page, so nothing may load from another site). System fonts
-  follow in every stack, so Hindi, Tamil and the other scripts our questions use still render.
+  follow in every stack, so the other scripts our questions use still render.
 */
 
 :root {
   color-scheme: light;
-  --paper: #efe8da;
-  --card: #fbf7ee;
-  --sunk: #e4dccb;
-  --ink: #1d1a16;
-  --ink-2: #4f483e; /* 7.9:1 on paper */
-  --ink-3: #635b4f; /* 5.6:1 on paper: small labels pass AA */
-  --line: #d6ccb8;
-  --line-strong: #a99d86;
-  --stamp: #c2321f; /* 4.9:1 on paper */
-  --tape: #f3d36b;
-  --money: #0b6b36; /* 5.6:1 on paper */
-  --money-soft: #dcefdf;
+  --paper: #ffffff;
+  --card: #ffffff;
+  --sunk: #eef0ff;
+  --ink: #0a0f3d;
+  --ink-2: #333a6b; /* 10.6:1 on white */
+  --ink-3: #565d8f; /* 6.2:1 on white: small labels pass AA */
+  --line: #e2e5f8;
+  --line-strong: #b6bce6;
+  --brand: #2536e8; /* white on it: 7.3:1 */
+  --brand-deep: #1a28bd;
+  --on-brand: #ffffff;
+  --sun: #ffd43b; /* ink on it: 12.7:1 */
+  --money: #0a7a41; /* 5.4:1 on white */
+  --money-soft: #e0f5e9;
   --on-money: #ffffff;
   --wait: #7d4a00;
-  --wait-soft: #f8ead0;
-  --bad: #a3251a;
-  --bad-soft: #fae3df;
-  --focus: #1d1a16;
-  --slip-shadow: rgb(29 26 22 / 0.12);
+  --wait-soft: #fff1c7;
+  --bad: #b42318;
+  --bad-soft: #fde7e5;
+  --focus: #2536e8;
 }
 
 @theme inline {
@@ -42,8 +42,10 @@
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
-  --color-stamp: var(--stamp);
-  --color-tape: var(--tape);
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-on-brand: var(--on-brand);
+  --color-sun: var(--sun);
   --color-money: var(--money);
   --color-money-soft: var(--money-soft);
   --color-on-money: var(--on-money);
@@ -52,17 +54,15 @@
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
 
-  --font-sans: var(--font-plex), "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
+  --font-sans: var(--font-figtree), var(--font-tamil), "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
     "Nirmala UI", sans-serif;
-  --font-display: var(--font-fraunces), Georgia, "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
-    sans-serif;
-  /* Money and times are set in mono so digits never jump when a number changes. */
-  --font-mono: var(--font-plex), "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: var(--font-sans);
+  /* Only for things people compare letter by letter: addresses, codes, proof strings. */
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
 
-  /* Radius by role: things you press, things that hold content, small labels. */
-  --radius-control: 0.75rem;
-  --radius-card: 1.125rem;
-  --radius-slip: 0.375rem;
+  /* Radius by role: things you press are pills, things that hold content are soft squares. */
+  --radius-control: 0.875rem;
+  --radius-card: 1.5rem;
 
   /* One curve for everything that arrives. */
   --ease-arrive: cubic-bezier(0.23, 1, 0.32, 1);
@@ -82,10 +82,14 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
-  /* One focus style everywhere, only for keyboard users. Ink on paper: always more than 3:1. */
+  /* One focus style everywhere, only for keyboard users. Blue on white, yellow on blue. */
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
+  }
+  .on-blue :focus-visible,
+  .on-blue:focus-visible {
+    outline-color: var(--sun);
   }
   button,
   a {
@@ -96,24 +100,9 @@
     cursor: pointer;
   }
   ::selection {
-    background: var(--money-soft);
+    background: var(--sun);
     color: var(--ink);
   }
-}
-
-/* ---- the pay slip: a torn-off paper edge, used for the Paid moment and receipts ---- */
-.slip-wrap {
-  filter: drop-shadow(0 1px 0 var(--line-strong)) drop-shadow(0 12px 20px var(--slip-shadow));
-}
-.slip {
-  --tooth: 14px;
-  background: var(--card);
-  border-radius: var(--radius-slip) var(--radius-slip) 0 0;
-  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
-  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / var(--tooth) 100%;
-}
-.slip-rule {
-  border-top: 1px dashed var(--line-strong);
 }
 
 /* ---- motion: only where it says something, and never for people who asked for none ---- */
@@ -210,42 +199,28 @@
   }
 }
 
-/* ---- street look: paper grain, tape, the PAID stamp, polaroids ---- */
-.grain::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 50;
-  opacity: 0.3;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-.tape-mark {
-  background: linear-gradient(transparent 62%, var(--tape) 62%);
-}
-.hard-shadow {
-  box-shadow: 4px 4px 0 var(--ink);
-}
-.stamp {
-  opacity: 0;
-  transform: rotate(-14deg) scale(2.4);
-  mix-blend-mode: multiply;
-}
-.stamp[data-hit='true'] {
-  opacity: 0.92;
-  transform: rotate(-14deg) scale(1);
+/* ---- the front page phone: the answer is tapped, then the money lands. Once, then it rests. ---- */
+.demo-yes {
+  background: var(--brand);
+  color: var(--on-brand);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .stamp {
-    transition: transform 180ms cubic-bezier(0.2, 1.6, 0.4, 1), opacity 120ms;
+  .demo-yes {
+    animation: demo-press 300ms var(--ease-arrive) 900ms both;
   }
-  .seal-spin {
-    animation: spin 30s linear infinite;
+  .demo-paid {
+    animation: demo-land 460ms cubic-bezier(0.2, 1.4, 0.4, 1) 1900ms both;
   }
-  .polaroid {
-    transition: transform 300ms var(--ease-arrive);
+}
+@keyframes demo-press {
+  from {
+    background: var(--sunk);
+    color: var(--ink);
   }
-  .polaroid:hover {
-    transform: rotate(0) scale(1.02);
+}
+@keyframes demo-land {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.9);
   }
 }

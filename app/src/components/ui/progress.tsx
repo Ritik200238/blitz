@@ -40,11 +40,11 @@ export function TimedBar({ since, usualSeconds, label, tone = 'ink' }: TimedBarP
       aria-valuemax={100}
       aria-valuenow={percent}
       aria-valuetext={`${label}: about ${Math.max(0, Math.round(usualSeconds - elapsed))} seconds left`}
-      className="h-2 w-full overflow-hidden rounded-full bg-ink/10"
+      className="h-2 w-full overflow-hidden rounded-full bg-sunk"
     >
       <div
         className={`h-full origin-left rounded-full transition-transform duration-500 ease-linear ${
-          tone === 'wait' ? 'bg-wait' : 'bg-ink'
+          tone === 'wait' ? 'bg-wait' : 'bg-brand'
         }`}
         style={{ transform: `scaleX(${fraction})` }}
       />
@@ -54,9 +54,9 @@ export function TimedBar({ since, usualSeconds, label, tone = 'ink' }: TimedBarP
 
 export function BusyBar({ label }: { label: string }) {
   return (
-    <div role="progressbar" aria-label={label} className="relative h-2 w-full overflow-hidden rounded-full bg-ink/10">
+    <div role="progressbar" aria-label={label} className="relative h-2 w-full overflow-hidden rounded-full bg-sunk">
       {/* With motion off this sits still as a partial bar: still clearly "in progress". */}
-      <div className="anim-slide absolute inset-y-0 left-0 w-1/4 rounded-full bg-ink" />
+      <div className="anim-slide absolute inset-y-0 left-0 w-1/4 rounded-full bg-brand" />
     </div>
   );
 }

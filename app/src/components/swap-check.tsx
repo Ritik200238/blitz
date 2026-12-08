@@ -109,8 +109,8 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
   const allOk = outcome !== null && outcome.steps.length === 3 && outcome.steps.every((s) => s.ok);
 
   return (
-    <section className="slip-rule mt-6 pt-5" aria-labelledby="swap-check-title">
-      <h2 id="swap-check-title" className="flex items-center gap-2 font-display text-lg font-bold tracking-tight">
+    <section className="border-t-2 border-sunk mt-6 pt-5" aria-labelledby="swap-check-title">
+      <h2 id="swap-check-title" className="flex items-center gap-2 text-lg font-black tracking-tight">
         <ShieldIcon className="size-5 text-money" />
         Check it yourself
       </h2>
@@ -139,7 +139,7 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
               <p className="text-ink-2">
                 So {payment.payer === 'ai' ? 'the AI' : 'the payer'} could not read it before paying, and the worker
                 could not be paid without handing it over. Checked in your browser in{' '}
-                <span className="font-mono tabular-nums">{Math.max(1, Math.round(outcome.ms))} ms</span>, without
+                <span className="tabular-nums">{Math.max(1, Math.round(outcome.ms))} ms</span>, without
                 asking our server. That the payment itself went through is our record: a payment network does not
                 let outsiders see settled payments.
               </p>

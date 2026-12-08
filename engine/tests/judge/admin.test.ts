@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
 import { config } from '../../src/config.ts';
-import { PRICE_BY_TYPE } from '../../src/contract.ts';
+import { COINS } from '../../src/contract.ts';
 import { getDb } from '../../src/db.ts';
 import { lockScriptOfPrivateKey, testnetAddressOf } from '../../src/judge/ckb-address.ts';
 import type { AdminBudgetRes, AdminFlagsRes, AdminStatusRes, AdminTask, AdminTasksRes } from '../../src/judge/judge-api.ts';
@@ -95,11 +95,11 @@ describe('admin: adding tasks', () => {
       const res = await post('/tasks', { kind: 'platform', question: `  Is this a ${answerType}   question?  `, answerType });
       expect(res.status).toBe(201);
       const { task } = (await res.json()) as { task: AdminTask };
-      expect(task.price).toBe(PRICE_BY_TYPE[answerType]);
+      expect(task.price).toBe(COINS.ckb.prices[answerType]);
       expect(task.question).toBe(`Is this a ${answerType} question?`);
       expect(task).toMatchObject({ kind: 'platform', state: 'open', workersNeeded: 1, knownAnswer: null, options: null, answers: 0, payments: 0 });
       const row = getDb().prepare('SELECT * FROM tasks WHERE id = ?').get(task.id) as { kind: string; price: number; state: string };
-      expect(row).toMatchObject({ kind: 'platform', price: PRICE_BY_TYPE[answerType], state: 'open' });
+      expect(row).toMatchObject({ kind: 'platform', price: COINS.ckb.prices[answerType], state: 'open' });
       expect(getDb().prepare('SELECT COUNT(*) AS n FROM known_answers WHERE task_id = ?').get(task.id)).toEqual({ n: 0 });
     }
   });
@@ -371,7 +371,7 @@ describe('admin: budget (read-only numbers)', () => {
     expect(b.walletReachable).toBe(false);
     expect(b.message).toMatch(/not reachable/);
     expect(b.payLines).toEqual({ total: 2, ready: 1, opening: 1, ours: null, theirs: null });
-    expect(b.serverWallet).toEqual({ address: null, onChain: null, links: [] });
+    expect(b.serverWallet).toEqual({ address: null, onChain: null, onChainCoin: null, links: [] });
   });
 
   it('says "unknown", not 0, when only the chain is down', async () => {

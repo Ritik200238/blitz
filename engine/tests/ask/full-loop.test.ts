@@ -10,7 +10,7 @@ import { createAskHuman, type AskHuman, type AskQuestion, type AskResult, type S
 import { createService } from '../../../ai/src/service/server.ts';
 import { FakeNode, LAST_HOP, lockPayload } from '../../../ai/test/fakes.ts';
 import { config } from '../../src/config.ts';
-import { PRICE_BY_TYPE } from '../../src/contract.ts';
+import { COINS } from '../../src/contract.ts';
 import { getDb, now, resetDbForTests } from '../../src/db.ts';
 import { addAnswer, addJudgeCode, addPayment, app, events, judgeRow, newClient, paymentRow, taskRow, YES } from './helpers.ts';
 
@@ -76,7 +76,7 @@ beforeEach(async () => {
   node = await new FakeNode().start();
   node.balance = 50n * 100_000_000n;
   const demo = newClient('Demo AI', true);
-  blitz = createAskHuman({ engineUrl, apiKey: demo.apiKey, nodeRpcUrl: node.url, limit: { maxPerPayment: 2 * PRICE_BY_TYPE.number, maxPerWindow: 40 * YES }, maxFee: YES / 10 });
+  blitz = createAskHuman({ engineUrl, apiKey: demo.apiKey, nodeRpcUrl: node.url, limit: { maxPerPayment: 2 * COINS.ckb.prices.number, maxPerWindow: 40 * YES }, maxFee: YES / 10 });
   service = createService({ blitz, askOptions: FAST });
   await new Promise<void>((r) => service.listen(0, '127.0.0.1', r));
   config.DEMO_AI_URL = `http://127.0.0.1:${(service.address() as AddressInfo).port}`;
@@ -100,8 +100,8 @@ describe('the 7 cases of t3_ask_human, against the real engine', () => {
   });
   it('2) multiple choice', async () => {
     human = (task) => answer(task.id, 2).then(() => undefined);
-    const r = await run({ question: 'Which sounds most natural?', answerType: 'choice', options: ['a', 'b', 'c'], maxPrice: PRICE_BY_TYPE.choice });
-    expect(r).toMatchObject({ ok: true, answer: 2, paid: PRICE_BY_TYPE.choice });
+    const r = await run({ question: 'Which sounds most natural?', answerType: 'choice', options: ['a', 'b', 'c'], maxPrice: COINS.ckb.prices.choice });
+    expect(r).toMatchObject({ ok: true, answer: 2, paid: COINS.ckb.prices.choice });
   });
   it('3) the worker\'s invoice asks more than the max price: refused, nothing paid', async () => {
     human = (task) => answer(task.id, true, { invoiceAmount: 10 * YES }).then(() => undefined);

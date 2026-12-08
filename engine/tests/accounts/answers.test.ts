@@ -1,7 +1,7 @@
 // Answering a task: what can be submitted, how it is checked, and the payment row that a pass creates.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app.ts';
-import { SCREEN_OUT_FEE, type AnswerRes, type AnswerValue, type WorkerView } from '../../src/contract.ts';
+import { COINS, type AnswerRes, type AnswerValue, type WorkerView } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { BLOCKED_MESSAGE } from '../../src/accounts/tasks.ts';
 import { addTask, answer, answerRaw, auth, listTaskIds, readyWorker, row, rows, start, type App, type TestWorker } from './helpers.ts';
@@ -137,7 +137,7 @@ describe('who may answer', () => {
     const late = await answerRaw(app, w, t, { value: true });
     expect(late.status).toBe(200);
     expect(((await late.json()) as AnswerRes).check).toBe('screened_out');
-    expect(payments(t)[0]).toMatchObject({ amount: SCREEN_OUT_FEE, payer: 'server' });
+    expect(payments(t)[0]).toMatchObject({ amount: COINS.ckb.screenOutFee, payer: 'server' });
     // Closed and never started by this worker: nothing to pay for.
     const other = addTask();
     getDb().prepare("UPDATE tasks SET state = 'cancelled' WHERE id = ?").run(other);
@@ -174,7 +174,7 @@ describe('single-worker task: passes when the answer is valid, and a payment row
       answerId: a.id,
       check: 'passed',
       reason: null,
-      invoiceRequest: { paymentId: p!.id, amount: 400_000_000, payload: { taskId: t, answerId: a.id, type: 'choice', value: 1 } },
+      invoiceRequest: { paymentId: p!.id, amount: 400_000_000, coin: 'ckb', payload: { taskId: t, answerId: a.id, type: 'choice', value: 1 } },
       queued: false,
     });
     expect(a).toMatchObject({ value: '1', check_state: 'passed', check_reason: null, submitted_at: T0 + 9_000, duration_ms: 9_000 });

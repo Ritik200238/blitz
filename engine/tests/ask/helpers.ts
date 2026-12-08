@@ -1,16 +1,16 @@
 // Test tools for the ask part. They write the rows the other parts would write
 // (docs/ARCHITECTURE.md): the accounts part's answers and payments, the money part's offers.
 import { createHash, randomBytes } from 'node:crypto';
-import { PRICE_BY_TYPE, type LastHop } from '../../src/contract.ts';
+import { COINS, type LastHop } from '../../src/contract.ts';
 import { getDb, now } from '../../src/db.ts';
 import { createAiClient } from '../../src/flows/ask.ts';
 import { buildApp } from '../../src/app.ts';
 import { newId } from '../../src/util.ts';
 
 /** Our prices per worker, from the contract (never hard-coded). */
-export const YES = PRICE_BY_TYPE.yes_no;
-export const CHOICE = PRICE_BY_TYPE.choice;
-export const NUM = PRICE_BY_TYPE.number;
+export const YES = COINS.ckb.prices.yes_no;
+export const CHOICE = COINS.ckb.prices.choice;
+export const NUM = COINS.ckb.prices.number;
 export const app = buildApp();
 
 export const LAST_HOP: LastHop = {

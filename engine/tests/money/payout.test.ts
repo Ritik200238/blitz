@@ -409,8 +409,8 @@ describe('POST /api/worker/sync', () => {
     expect(res.status).toBe(200);
     expect(res.body.worker).toMatchObject({ id: w.id, payLineState: 'ready', queuedPayments: 1 });
     expect(res.body.invoiceRequests).toEqual([
-      { paymentId: ps[0].paymentId, amount: ps[0].amount, payload: ps[0].payload },
-      { paymentId: ps[1].paymentId, amount: ps[1].amount, payload: ps[1].payload },
+      { paymentId: ps[0].paymentId, amount: ps[0].amount, coin: 'ckb', payload: ps[0].payload },
+      { paymentId: ps[1].paymentId, amount: ps[1].amount, coin: 'ckb', payload: ps[1].payload },
     ]);
     expect(res.body.recentPayments.map((p) => p.id)).toEqual(ps.slice(2).reverse().map((p) => p.paymentId));
     expect(res.body.paused).toBe(false);

@@ -1,7 +1,7 @@
 // The starter questions: enough of them, well-formed, right answers really right, and seeding is repeatable.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
-import { PRICE_BY_TYPE, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
+import { COINS, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem } from '../../src/seed/data.ts';
 import { checkSeedItem, seedAll, seedTaskId } from '../../src/seed/seed.ts';
@@ -149,7 +149,7 @@ describe('seedAll', () => {
 
     for (const t of rows<{ kind: string; answer_type: 'yes_no' | 'choice' | 'number'; price: number; state: string; workers_needed: number }>('SELECT * FROM tasks')) {
       expect(t.state).toBe('open');
-      expect(t.price).toBe(t.kind === 'test' ? 0 : PRICE_BY_TYPE[t.answer_type]);
+      expect(t.price).toBe(t.kind === 'test' ? 0 : COINS.ckb.prices[t.answer_type]);
       if (t.kind !== 'platform') expect(t.workers_needed).toBe(1);
     }
     const item = HIDDEN_SEED.find((i) => i.type === 'choice')!;

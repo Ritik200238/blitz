@@ -171,7 +171,8 @@ const { getFunder } = await import('../../src/fiber/funding.ts');
 const { lockAnswer, proofMatches, checkSwap } = await import('../../src/fiber/swap.ts');
 const { verifyHubPeers } = await import('../../src/fiber/peers.ts');
 const { startTicker, stopTicker } = await import('../../src/ticker.ts');
-const { PRICE_BY_TYPE } = await import('../../src/contract.ts');
+const { PAY } = await import('../../src/coin.ts');
+const PRICE_BY_TYPE = PAY.prices;
 const { serve } = await import('@hono/node-server');
 const { ccc } = await import('@ckb-ccc/core');
 

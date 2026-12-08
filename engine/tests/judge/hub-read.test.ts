@@ -165,16 +165,16 @@ describe('hub-read: a wallet that is down or broken', () => {
 });
 
 describe('chain-read: only the balance question', () => {
-  it('allows get_cells_capacity and nothing else', async () => {
+  it('allows the two balance reads and nothing else', async () => {
     const seen: string[] = [];
     setRpcFetchForTests(async (_url, init) => {
       seen.push((JSON.parse(init.body) as { method: string }).method);
       return answer({ capacity: '0x64' });
     });
     try {
-      expect([...CHAIN_READ_METHODS]).toEqual(['get_cells_capacity']);
+      expect([...CHAIN_READ_METHODS]).toEqual(['get_cells_capacity', 'get_cells']);
       await chainCall('get_cells_capacity', [{}]);
-      for (const m of ['send_transaction', 'test_tx_pool_accept', 'clear_tx_pool', 'remove_transaction', 'get_cells']) {
+      for (const m of ['send_transaction', 'test_tx_pool_accept', 'clear_tx_pool', 'remove_transaction', 'get_transaction', 'get_live_cell']) {
         await expect(chainCall(m as 'get_cells_capacity', [])).rejects.toBeInstanceOf(NotReadOnlyError);
       }
       expect(seen).toEqual(['get_cells_capacity']);

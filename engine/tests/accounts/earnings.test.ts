@@ -66,10 +66,10 @@ describe('pure math', () => {
     expect(hourlyUsd(300_000_000, 0, 0.01)).toBeNull();
   });
 
-  it('the seeded prices give at least the minimum hourly pay at the estimated task times', async () => {
-    const { PRICE_BY_TYPE, EST_SECONDS_BY_TYPE } = await import('../../src/contract.ts');
+  it('the dollar coin prices give at least the minimum hourly pay at the estimated task times', async () => {
+    const { COINS, EST_SECONDS_BY_TYPE } = await import('../../src/contract.ts');
     for (const type of ['yes_no', 'choice', 'number'] as const) {
-      expect(hourlyUsd(PRICE_BY_TYPE[type], EST_SECONDS_BY_TYPE[type] * 1000, config.DEMO_USD_PER_CKB)!).toBeGreaterThanOrEqual(config.MINIMUM_HOURLY_USD);
+      expect(hourlyUsd(COINS.rusd.prices[type], EST_SECONDS_BY_TYPE[type] * 1000, COINS.rusd.usdPerCoin)!).toBeGreaterThanOrEqual(config.MINIMUM_HOURLY_USD);
     }
   });
 });
@@ -83,7 +83,7 @@ describe('earnings in the worker view', () => {
       tasksPaid: 0,
       workMs: 0,
       hourlyUsd: null,
-      demoUsdPerCkb: config.DEMO_USD_PER_CKB,
+      usdPerCoin: config.USD_PER_CKB,
       minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
     });
   });
@@ -126,9 +126,9 @@ describe('earnings in the worker view', () => {
     expect(e.today).toBe(700_000_000);
     expect(e.tasksPaid).toBe(3);
     expect(e.workMs).toBe(40_000);
-    // 12 CKB * $0.01 = $0.12 in 40 s -> $10.80 per hour
-    expect(e.hourlyUsd).toBe(Math.round(((12 * config.DEMO_USD_PER_CKB) / (40_000 / 3_600_000)) * 100) / 100);
-    if (config.DEMO_USD_PER_CKB === 0.01) expect(e.hourlyUsd).toBe(10.8);
+    // 12 CKB at the CKB price, in 40 s
+    expect(e.hourlyUsd).toBe(Math.round(((12 * config.USD_PER_CKB) / (40_000 / 3_600_000)) * 100) / 100);
+    if (config.USD_PER_CKB === 0.0009) expect(e.hourlyUsd).toBe(0.97);
 
     // The numbers match the receipts: the sum of the paid payments in the list.
     const list = (await (await app.request('/api/worker/payments', { headers: auth(w.token) })).json()) as PaymentsRes;
@@ -190,6 +190,7 @@ describe('GET /api/worker/payments', () => {
     const taskId = row<{ task_id: string }>('SELECT task_id FROM payments WHERE id = ?', p2).task_id;
     expect(payments[1]).toEqual({
       id: p2,
+      coin: 'ckb',
       taskId,
       question: expect.any(String),
       amount: 400_000_000,
@@ -218,7 +219,7 @@ describe('views used by the other parts', () => {
     const w = await readyWorker(app, { payLine: 'ready' });
     const p = await doTask(w, { price: 300_000_000, durationMs: 1000 });
     const { answer_id, task_id } = row<{ answer_id: string; task_id: string }>('SELECT answer_id, task_id FROM payments WHERE id = ?', p);
-    expect(invoiceRequestFor(p)).toEqual({ paymentId: p, amount: 300_000_000, payload: { taskId: task_id, answerId: answer_id, type: 'number', value: 5 } });
+    expect(invoiceRequestFor(p)).toEqual({ paymentId: p, amount: 300_000_000, coin: 'ckb', payload: { taskId: task_id, answerId: answer_id, type: 'number', value: 5 } });
     for (const state of ['awaiting_channel', 'invoiced', 'paying', 'paid', 'failed']) {
       getDb().prepare('UPDATE payments SET state = ? WHERE id = ?').run(state, p);
       expect(invoiceRequestFor(p)).toBeNull();
@@ -304,8 +305,9 @@ describe('GET /api/config (public)', () => {
       hubWsAddr: '/ip4/127.0.0.1/tcp/8428/ws/p2p/QmHub',
       watchDoorUrl: 'ws://127.0.0.1:8439',
       startCoinsCkb: config.START_COINS_CKB,
-      payLineCkb: config.WORKER_CHANNEL_CKB,
-      demoUsdPerCkb: config.DEMO_USD_PER_CKB,
+      payLineCoins: config.WORKER_CHANNEL_CKB,
+      coin: 'ckb',
+      usdPerCkb: config.USD_PER_CKB,
       paused: false,
     });
     expect(text).not.toContain('very-secret');

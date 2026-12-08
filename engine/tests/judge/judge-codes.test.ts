@@ -31,7 +31,7 @@ describe('judge codes', () => {
   });
 
   it('an admin creates a code with a budget in CKB; it is stored in shannons', async () => {
-    const res = await create({ label: '  Judge   Asha ', budgetCkb: 200 });
+    const res = await create({ label: '  Judge   Asha ', budgetCoins: 200 });
     expect(res.status).toBe(201);
     const body = (await res.json()) as AdminCreateCodeRes;
     expect(body.code).toMatchObject({ label: 'Judge Asha', budget: 20_000_000_000, used: 0, left: 20_000_000_000, workers: 0, questions: 0 });
@@ -44,9 +44,9 @@ describe('judge codes', () => {
 
   it('refuses bad labels and budgets', async () => {
     const bad: unknown[] = [
-      {}, { label: 'x' }, { budgetCkb: 10 }, { label: '', budgetCkb: 10 }, { label: 'x'.repeat(61), budgetCkb: 10 },
-      { label: 'J', budgetCkb: 0 }, { label: 'J', budgetCkb: -5 }, { label: 'J', budgetCkb: '200' }, { label: 'J', budgetCkb: 100_001 },
-      { label: 'J', budgetCkb: 0.000000001 }, { label: 7, budgetCkb: 10 },
+      {}, { label: 'x' }, { budgetCoins: 10 }, { label: '', budgetCoins: 10 }, { label: 'x'.repeat(61), budgetCoins: 10 },
+      { label: 'J', budgetCoins: 0 }, { label: 'J', budgetCoins: -5 }, { label: 'J', budgetCoins: '200' }, { label: 'J', budgetCoins: 100_001 },
+      { label: 'J', budgetCoins: 0.000000001 }, { label: 7, budgetCoins: 10 },
     ];
     for (const body of bad) expect((await create(body)).status, JSON.stringify(body)).toBe(422);
     expect(getDb().prepare('SELECT COUNT(*) AS n FROM judge_codes').get()).toEqual({ n: 0 });
@@ -85,12 +85,12 @@ describe('judge codes', () => {
 
   it('an admin can change a budget, but not below what was used', async () => {
     const code = addJudgeCode('AAAA-BBBB-CCCC-DDDD-EEEE', 10 * 1e8, 6 * 1e8);
-    const set = (budgetCkb: unknown) => app.request(`/api/admin/judge-codes/${code}/budget`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ budgetCkb }) });
+    const set = (budgetCoins: unknown) => app.request(`/api/admin/judge-codes/${code}/budget`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ budgetCoins }) });
     expect((await set(5)).status).toBe(422);
     expect((await set('50')).status).toBe(422);
     expect((await set(50)).status).toBe(200);
     expect(await check(code)).toMatchObject({ budget: 50 * 1e8, used: 6 * 1e8, left: 44 * 1e8 });
-    expect((await app.request('/api/admin/judge-codes/NOPE/budget', { method: 'POST', headers: adminHeaders(), body: '{"budgetCkb":5}' })).status).toBe(404);
+    expect((await app.request('/api/admin/judge-codes/NOPE/budget', { method: 'POST', headers: adminHeaders(), body: '{"budgetCoins":5}' })).status).toBe(404);
   });
 
   it('an admin can take a code away; it then stops working', async () => {

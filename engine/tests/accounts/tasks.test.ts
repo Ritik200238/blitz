@@ -356,3 +356,18 @@ describe('POST /api/worker/tasks/:id/start', () => {
     for (const w of ws) expect((await start(app, w, g)).status).toBe(200);
   });
 });
+
+describe('tasks in another coin', () => {
+  it('are not listed and cannot be started: their price is in a coin this site does not pay in', async () => {
+    const w = await readyWorker(app);
+    goOnline(w);
+    const mine = addTask();
+    const other = addTask();
+    getDb().prepare("UPDATE tasks SET coin = 'rusd' WHERE id = ?").run(other);
+    const ids = await listTaskIds(app, w);
+    expect(ids).toContain(mine);
+    expect(ids).not.toContain(other);
+    const res = await start(app, w, other);
+    expect(res.status).toBe(409);
+  });
+});

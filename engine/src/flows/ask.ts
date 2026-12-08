@@ -514,7 +514,7 @@ function settledStatus(taskId: string): AskStatus {
   const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
   if (task?.prepaid === 1) {
     const done = prepaidAnswers(taskId);
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, prepaid: true } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true } };
   }
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
   return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id) } };
@@ -572,7 +572,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
         .run(now(), task.id);
       if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
     }
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, prepaid: true } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
     if (settleChargedPrepaid(task)) return settledStatus(task.id);

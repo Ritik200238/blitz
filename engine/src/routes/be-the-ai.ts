@@ -121,7 +121,7 @@ async function callDemoAi(path: string, init: { method: 'GET' | 'POST'; body?: u
 const aiOffline = () => fail(503, 'ai_offline', 'The demo AI is not running right now. Please try again in a moment.');
 
 // ---- only known words, whole numbers and ids pass from the AI program to the page ----
-const STEPS = new Set(['asked', 'waiting', 'offer', 'checked', 'limit_ok', 'paying', 'paid', 'unlocked', 'discarded', 'proof_sent', 'refused', 'failed', 'done']);
+const STEPS = new Set(['asked', 'waiting', 'offer', 'checked', 'limit_ok', 'paying', 'paid', 'unlocked', 'discarded', 'proof_sent', 'photo', 'refused', 'failed', 'done']);
 const NUMBER_FIELDS = ['price', 'workers', 'answers', 'needed', 'count', 'total', 'index', 'amount', 'fee', 'payMs', 'left'] as const;
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 const isWord = (v: unknown): v is string => typeof v === 'string' && /^[a-z_]{1,40}$/.test(v);

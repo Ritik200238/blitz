@@ -41,6 +41,12 @@ export async function unlock(args: { ciphertext: string; iv: string; preimage: s
   }
 }
 
+/** The photo fingerprint the worker's wallet locked with the answer, if any. */
+export function lockedPhoto(plain: unknown): string | null {
+  const photo = (plain as { photo?: unknown } | null)?.photo;
+  return typeof photo === 'string' && /^[0-9a-f]{64}$/.test(photo) ? photo : null;
+}
+
 /**
  * The last gate before the AI. Takes whatever came out of the lock and returns the answer only if:
  *  - it is for the task the AI asked (not an answer to some other question), and

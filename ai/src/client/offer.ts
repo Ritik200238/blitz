@@ -18,6 +18,10 @@ function parseLastHop(v: unknown): LastHop | null {
   return { pubkey: h.pubkey, channel_outpoint: h.channel_outpoint, fee_rate: h.fee_rate, tlc_expiry_delta: h.tlc_expiry_delta };
 }
 
+/** A photo's fingerprint: 64 lower-case hex characters. */
+export const isSha256 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+export const isDistance = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
 /** A well-formed offer, or null. Unknown fields are dropped. */
 export function parseOffer(raw: unknown): Offer | null {
   if (raw === null || typeof raw !== 'object') return null;
@@ -38,6 +42,8 @@ export function parseOffer(raw: unknown): Offer | null {
     ciphertext: o.ciphertext as string,
     iv: o.iv as string,
     lastHop,
+    photo: isSha256(o.photo) ? o.photo : null,
+    distanceM: isDistance(o.distanceM) ? o.distanceM : null,
   };
 }
 

@@ -8,21 +8,25 @@
 //   4. Paying returns the payment's secret. The secret opens the locked answer (the fair swap).
 //   5. The opened answer is kept only if it is a valid value for the question. Anything else is thrown away.
 //   6. Send the secrets back as proof, so the workers' receipts are final.
+//      A photo question: only now fetch each photo, and keep it only if it matches the fingerprint that was
+//      inside the locked answer.
 //   7. Several workers, and something is still unpaid: a payment failed after another went through (so
 //      there is no majority yet), or the server still lists offers after our proofs (an invoice that came
 //      in while we were paying). Ask again for what is unpaid and pay it, at most twice more.
 //
 // Rule for this file: nothing a worker or the server wrote as text may reach the caller. The result
-// holds reason words, numbers, ids that look like ids, and one answer value. That is all.
+// holds reason words, numbers, ids that look like ids, and one answer value. A photo question adds the
+// photos themselves (image bytes, checked against the lock). That is all.
 import { agreedAnswer, isAnswerType, isSafeId, isValidAnswer } from '../answers.ts';
 import { ServerUnreachableError, type BlitzApi, type PaidReply, type StatusReply } from '../api.ts';
 import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
-import { acceptAnswer, secretMatchesHash, unlock } from '../unlock.ts';
-import { MAJORITY_MAX_WORKERS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
+import { createHash } from 'node:crypto';
+import { acceptAnswer, lockedPhoto, secretMatchesHash, unlock } from '../unlock.ts';
+import { MAJORITY_MAX_WORKERS, NEAR_RADIUS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
 import { coinInvoiceUdt } from '../coin.ts';
-import { judgeInvoice, parseOffer } from './offer.ts';
-import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
+import { isDistance, isSha256, judgeInvoice, parseOffer } from './offer.ts';
+import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type HumanPhoto, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
 
 export interface AskDeps {
   api: BlitzApi;
@@ -80,8 +84,18 @@ function questionProblem(q: AskQuestion): boolean {
     const d = q.deadlineSeconds;
     if (d !== undefined && (!Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > SIGNOFF_DEADLINE.maxSeconds)) return true;
   } else if (q.deadlineSeconds !== undefined) return true;
+  if (q.photo !== undefined && typeof q.photo !== 'boolean') return true;
+  if (q.photo === true && q.purpose === 'signoff') return true;
+  if (q.near !== undefined) {
+    const n = q.near;
+    if (n === null || typeof n !== 'object') return true;
+    if (!Number.isFinite(n.lat) || Math.abs(n.lat) > 90 || !Number.isFinite(n.lng) || Math.abs(n.lng) > 180) return true;
+    if (!Number.isSafeInteger(n.radiusM) || n.radiusM < NEAR_RADIUS.minM || n.radiusM > NEAR_RADIUS.maxM) return true;
+  }
   return false;
 }
+
+const sha256Of = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
 export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions = {}): Promise<AskResult> {
   const { api, node, limit, maxFee } = deps;
@@ -154,6 +168,34 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     req.purpose = 'signoff';
     if (q.deadlineSeconds !== undefined) req.deadlineSeconds = q.deadlineSeconds;
   }
+  if (q.photo === true) req.photo = true;
+  if (q.near !== undefined) req.near = { lat: q.near.lat, lng: q.near.lng, radiusM: q.near.radiusM };
+  const wantPhoto = q.photo === true;
+  /** Paid answers that came with a photo fingerprint, and how far each paid person was. */
+  const proofs: Omit<HumanPhoto, 'bytes'>[] = [];
+  const distances: number[] = [];
+
+  /** Fetches each paid answer's photo and keeps it only if it is the one the lock named. */
+  const fetchPhotos = async (): Promise<HumanPhoto[]> => {
+    const out: HumanPhoto[] = [];
+    for (const [index, p] of proofs.entries()) {
+      let bytes: Uint8Array | null = null;
+      for (let attempt = 0; attempt < 3 && bytes === null; attempt += 1) {
+        if (attempt > 0) await sleep(500 * attempt);
+        const got = await api.photo(taskId as string, p.paymentId);
+        if (got !== null && sha256Of(got) === p.sha256) bytes = got;
+      }
+      emit('photo', { index, ok: bytes !== null });
+      out.push({ ...p, bytes });
+    }
+    return out;
+  };
+  /** What a photo or a place question adds to a good result. */
+  const evidence = async () => ({
+    ...(wantPhoto ? { photos: await fetchPhotos() } : {}),
+    ...(q.near === undefined ? {} : { distancesM: [...distances] }),
+  });
+
   let price: number;
   let prepaid = false;
   try {
@@ -288,7 +330,18 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
         failuresInARow = 0;
         if (reply.kind === 'settled') {
           if (reply.answers === null) return no('server_error');
-          const valid = reply.answers.filter((v): v is AnswerValue => isValidAnswer(q.answerType, v, optionCount));
+          const valid: AnswerValue[] = [];
+          for (const [i, v] of reply.answers.entries()) {
+            if (!isValidAnswer(q.answerType, v, optionCount)) continue;
+            const photo = reply.photos[i];
+            const paymentId = reply.receipts[i];
+            // A photo was asked for: an answer without one is not the answer that was bought.
+            if (wantPhoto && (!isSha256(photo) || paymentId === undefined)) continue;
+            if (wantPhoto) proofs.push({ paymentId: paymentId as string, sha256: photo as string, answer: v });
+            const d = reply.distances[i];
+            if (isDistance(d)) distances.push(d);
+            valid.push(v);
+          }
           // What was charged counts against this program's own limit too, as a payment would.
           if (reply.paid > 0) limit.record(reply.paid);
           // The server reports the total; it is booked on the first receipt so the sums are right.
@@ -297,9 +350,10 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
           const agreed = agreedAnswer(valid, workers);
           if (!agreed) return no(valid.length < reply.answers.length ? 'answer_discarded' : 'no_majority');
           if (!isSafeId(taskId)) return no('server_error');
+          const extra = await evidence();
           emit('done', { ok: true });
           const sums = totals();
-          return { ok: true, ...sums, payMs: 0, taskId: taskId as string, answer: agreed.value, answerType: q.answerType, votes: agreed.votes, workers };
+          return { ok: true, ...sums, payMs: 0, taskId: taskId as string, answer: agreed.value, answerType: q.answerType, votes: agreed.votes, workers, ...extra };
         }
         if (reply.kind === 'waiting') {
           if (reply.answers !== lastAnswers) {
@@ -412,11 +466,13 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
 
         // ---- the fair swap: the secret that paying returned opens this worker's answer ----
         if (secretMatchesHash(outcome.preimage, offer.paymentHash)) secrets.push({ paymentHash: offer.paymentHash, preimage: outcome.preimage });
-        const value = acceptAnswer(await unlock({ ciphertext: offer.ciphertext, iv: offer.iv, preimage: outcome.preimage }), {
-          taskId: taskId as string,
-          answerType: q.answerType,
-          optionCount,
-        });
+        const plain = await unlock({ ciphertext: offer.ciphertext, iv: offer.iv, preimage: outcome.preimage });
+        let value = acceptAnswer(plain, { taskId: taskId as string, answerType: q.answerType, optionCount });
+        // A photo question: the locked answer must name the photo, and it must be the one the offer named.
+        const photo = lockedPhoto(plain);
+        if (wantPhoto && (photo === null || (offer.photo !== null && offer.photo !== photo))) value = null;
+        if (value !== null && wantPhoto) proofs.push({ paymentId: offer.paymentId, sha256: photo as string, answer: value });
+        if (value !== null && offer.distanceM !== null) distances.push(offer.distanceM);
         if (value === null) {
           tally.discarded += 1;
           emit('discarded', { index });
@@ -485,10 +541,12 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     return no(answers.length === 0 ? 'answer_discarded' : 'no_majority');
   }
   if (!isSafeId(taskId)) return no('server_error');
+  const extra = await evidence();
   emit('done', { ok: true });
   const sums = totals();
   return {
     ok: true,
+    ...extra,
     ...sums,
     taskId,
     answer: agreed.value,

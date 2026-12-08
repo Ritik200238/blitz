@@ -1,9 +1,10 @@
-// The four HTTP calls an AI makes to the Blitz server. Nothing else in this package talks to it.
+// The HTTP calls an AI makes to the Blitz server. Nothing else in this package talks to it.
 //
 //   POST   /api/ask            -> 202 { taskId, price, workers }   (422 when our max price is below their price)
 //   GET    /api/ask/:id        -> 202 waiting | 402 offers | 200 settled | 410 expired | 422 no_agreement
 //   POST   /api/ask/:id/paid   -> 200 settled
 //   DELETE /api/ask/:id        -> 200 cancelled
+//   GET    /api/ask/:id/photo/:paymentId -> the photo of one paid answer (image/jpeg)
 //   GET    /api/prepaid        -> 200 balance (prepaid keys)
 //   POST   /api/prepaid/topup  -> 201 an invoice to pay from any Fiber wallet
 //
@@ -12,7 +13,7 @@
 import { isCoinId } from './coin.ts';
 import type { AnswerType, CoinId } from './wire.ts';
 import { isSafeId } from './answers.ts';
-import type { AskReq } from './wire.ts';
+import { PHOTO_MAX_BYTES, type AskReq } from './wire.ts';
 
 /** The server did not answer (down, wrong address, timed out). Worth trying again. */
 export class ServerUnreachableError extends Error {
@@ -34,8 +35,8 @@ export type StatusReply =
   | { kind: 'waiting'; answers: number; needed: number }
   /** Offers are passed on unchecked; the client checks each one before it pays. */
   | { kind: 'offers'; offers: unknown[]; total: number }
-  /** answers: only for a prepaid question (unchecked here; the client checks each one). */
-  | { kind: 'settled'; paid: number; receipts: string[]; answers: unknown[] | null }
+  /** answers, photos, distances: only for a prepaid question (unchecked here; the client checks each one). */
+  | { kind: 'settled'; paid: number; receipts: string[]; answers: unknown[] | null; photos: unknown[]; distances: unknown[] }
   | { kind: 'expired' }
   | { kind: 'no_agreement' }
   | { kind: 'not_found' }
@@ -218,6 +219,25 @@ export class BlitzApi {
     return { kind: 'refused', reason: 'server_error' };
   }
 
+  /**
+   * The photo of one paid answer. The server hands it over only after the payment's proof (or the prepaid charge).
+   * null when it is not there, too big, or not a JPEG. The caller checks it against the fingerprint in the lock.
+   */
+  async photo(taskId: string, paymentId: string): Promise<Uint8Array | null> {
+    try {
+      const res = await this.fetchImpl(`${this.base}/${encodeURIComponent(taskId)}/photo/${encodeURIComponent(paymentId)}`, {
+        headers: { authorization: `Bearer ${this.apiKey}` },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (res.status !== 200 || !(res.headers.get('content-type') ?? '').startsWith('image/jpeg')) return null;
+      if (Number(res.headers.get('content-length') ?? 0) > PHOTO_MAX_BYTES) return null;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return bytes.length > 3 && bytes.length <= PHOTO_MAX_BYTES && bytes[0] === 0xff && bytes[1] === 0xd8 ? bytes : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Takes back a question nobody has started. True when the server confirmed it. */
   async cancel(taskId: string): Promise<boolean> {
     const { status } = await this.send('DELETE', `/${encodeURIComponent(taskId)}`);
@@ -229,5 +249,7 @@ function toSettled(json: Record<string, unknown>): StatusReply {
   const paid = count(json.paid);
   const receipts = Array.isArray(json.receipts) ? json.receipts.filter(isSafeId) : [];
   const answers = json.prepaid === true && Array.isArray(json.answers) ? (json.answers as unknown[]) : null;
-  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts, answers };
+  const photos = Array.isArray(json.photos) ? (json.photos as unknown[]) : [];
+  const distances = Array.isArray(json.distances) ? (json.distances as unknown[]) : [];
+  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts, answers, photos, distances };
 }

@@ -29,6 +29,11 @@ export type LanguageCode = keyof typeof LANGUAGE_NAMES;
 export const isLanguageCode = (v: unknown): v is LanguageCode => typeof v === 'string' && Object.hasOwn(LANGUAGE_NAMES, v);
 /** question: the usual. signoff: "OK to do this?" before an action that cannot be undone (yes_no, true = approve). */
 export type AskPurpose = 'question' | 'signoff';
+/** Photo proof (engine contract.ts PHOTO_RULES): the biggest photo the server keeps, in bytes. */
+export const PHOTO_MAX_BYTES = 1_500_000;
+/** Near a place (engine contract.ts NEAR_RULES). */
+export const NEAR_RADIUS = { minM: 200, maxM: 50_000 } as const;
+export interface NearPlace { lat: number; lng: number; radiusM: number }
 /** A sign-off's deadline in seconds (engine contract.ts SIGNOFF_DEADLINE). */
 export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
 /** A majority question with no majority after the first answers asks more people, up to this many (engine contract.ts). */
@@ -53,6 +58,10 @@ export interface Offer {
   ciphertext: string;
   iv: string;
   lastHop: LastHop;
+  /** Photo questions: SHA-256 of the photo (also inside the locked answer). */
+  photo: string | null;
+  /** Near-a-place questions: how far the person was, rounded to 100 m. */
+  distanceM: number | null;
 }
 
 export interface AskReq {
@@ -74,6 +83,10 @@ export interface AskReq {
   purpose?: AskPurpose;
   /** Sign-offs only: how long people have to decide (SIGNOFF_DEADLINE). Default 120. */
   deadlineSeconds?: number;
+  /** The answer must come with a photo (costs more per person). */
+  photo?: boolean;
+  /** Only people within radiusM metres of this point may answer. */
+  near?: NearPlace;
 }
 export interface AskRes {
   taskId: string;
@@ -97,4 +110,6 @@ export interface LockedAnswerPayload {
   answerId: string;
   type: AnswerType;
   value: AnswerValue;
+  /** Photo questions only: SHA-256 of the photo bytes. */
+  photo?: string;
 }

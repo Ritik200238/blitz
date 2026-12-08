@@ -481,8 +481,9 @@ export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }
   | { status: 'payment_required'; offers: Offer[]; total: number }
   // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
-  // photos: for a prepaid question, the SHA-256 of each answer's photo (null when none), same order as answers.
-  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; prepaid?: true }
+  // photos and distances: for a prepaid question, each answer's photo SHA-256 and rounded distance from the place
+  // (null when none), same order as answers.
+  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; prepaid?: true }
   | { status: 'expired' }
   | { status: 'no_agreement' };
 /** GET /api/prepaid. Amounts in the pay coin's smallest unit. */

@@ -112,6 +112,12 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
   const owed = db
     .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM payments WHERE payer = 'server' AND coin = ? AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced', 'paying')")
     .get(PAY.id) as { n: number; amount: number };
+  const owedOtherCoins = db
+    .prepare(
+      `SELECT coin, COUNT(*) AS payments, COALESCE(SUM(amount), 0) AS amount FROM payments
+       WHERE payer = 'server' AND coin != ? AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced', 'paying') GROUP BY coin ORDER BY coin`,
+    )
+    .all(PAY.id) as AdminBudgetRes['owedOtherCoins'];
   const codes = db
     .prepare('SELECT COUNT(*) AS n, COALESCE(SUM(budget), 0) AS reserved, COALESCE(SUM(used), 0) AS used, COALESCE(SUM(MAX(budget - used, 0)), 0) AS left FROM judge_codes WHERE coin = ?')
     .get(PAY.id) as { n: number; reserved: number; used: number; left: number };
@@ -136,6 +142,7 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
       deniedTodayByCap: denied.n,
     },
     owed: { payments: owed.n, amount: owed.amount },
+    owedOtherCoins,
     judgeCodes: { count: codes.n, reserved: codes.reserved, used: codes.used, left: codes.left },
   };
 }

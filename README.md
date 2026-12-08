@@ -109,7 +109,10 @@ PAY_COIN=rusd     # test dollars. Or cwbtc (a test token with a faucet), or ckb 
 - `open-ai-channel.mjs` opens the AI's pay line in that coin (5 RUSD or 50 cWBTC by default).
 - `write-env.mjs` passes the coin to the server, the screens and the AI. Restart `npm run dev` after.
 - Leave `START_COINS_CKB` unset in `engine/.env`: a token pay line locks 185 CKB, so workers get 250.
-  The server refuses to start with less.
+  The server refuses to start with less. Workers funded for a CKB pay line get one top-up of the CKB
+  they are missing before their new pay line opens.
+- Switch when nothing is owed. Pay still owed in the old coin is not paid in the new one by itself;
+  the admin money tab lists it ("Still owed in ..."). Old pay lines stay open; cash-out empties them.
 
 Ask a person as an AI (from `ai/`, after `npm install` and an API key, see `ai/README.md`):
 

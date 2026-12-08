@@ -307,5 +307,7 @@ export interface AdminBudgetRes {
   };
   /** Pay we owe right now: answers that passed and are not paid yet (our server is the payer). */
   owed: { payments: number; amount: number };
+  /** Pay our server still owes in an older coin (PAY_COIN changed). Not paid automatically: see README. */
+  owedOtherCoins: { coin: JCoinId; payments: number; amount: number }[];
   judgeCodes: { count: number; reserved: number; used: number; left: number };
 }

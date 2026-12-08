@@ -209,6 +209,9 @@ export function BudgetTab({ password, onProblem }: TabProps) {
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Row label="Ready to pay out in pay lines" value={pay(b.payLines.ours)} sub={`${b.payLines.ready} ready · ${b.payLines.opening} opening`} />
           <Row label="We owe right now" value={pay(b.owed.amount)} sub={`${b.owed.payments} answers passed, not paid yet`} />
+          {b.owedOtherCoins.map((o) => (
+            <Row key={o.coin} label={`Still owed in ${o.coin.toUpperCase()} (the coin before)`} value={pay(o.amount, o.coin)} sub={`${o.payments} answers. Not paid in the new coin by itself: switch back to pay them, or pay these workers by hand`} />
+          ))}
           <Row label="New workers today" value={`${b.workers.fundedToday} of ${b.workers.maxPerDay}`} sub={`${b.workers.leftToday} left today · ${b.workers.deniedTodayByCap} turned away`} />
           <Row label="More new workers we can afford" value={b.newWorkersCovered === null ? 'not known' : `about ${b.newWorkersCovered}`} sub={b.payCoin === 'ckb' ? `${b.startCoinsCkb} CKB coins + ${b.payLineCkb} CKB pay line each` : `${b.startCoinsCkb} CKB coins + a pay line of ${b.payLineCoins} ${SCREEN_COIN.symbol} and ${b.payLineCkb} CKB each`} />
           <Row label="Kept for judges" value={pay(b.judgeCodes.left)} sub={`${b.judgeCodes.count} codes · ${pay(b.judgeCodes.used)} used`} />

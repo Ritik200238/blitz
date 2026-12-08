@@ -7,7 +7,7 @@
 //   AI_RPC_TOKEN             only if the node's RPC needs a token
 //   AI_SERVICE_PORT          where the demo AI program listens     default 8450 (always on 127.0.0.1)
 //   AI_SERVICE_TOKEN         if set, callers must send it as a Bearer token
-//   AI_MAX_PER_PAYMENT_CKB   spending limit, one payment           default 1
+//   AI_MAX_PER_PAYMENT_CKB   spending limit, one payment           default 3 (a photo answer costs over 2 CKB)
 //   AI_MAX_PER_HOUR_CKB      spending limit, one hour (with fees)  default 10
 //   AI_MAX_FEE_CKB           most one payment may cost in fees     default 0.01
 import { isCoinId } from './coin.ts';
@@ -101,7 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotEnvF
       nodeRpcUrl,
       nodeRpcToken: env.AI_RPC_TOKEN || undefined,
       limit: {
-        maxPerPayment: amount('AI_MAX_PER_PAYMENT', coin === 'rusd' ? '0.2' : '1'),
+        maxPerPayment: amount('AI_MAX_PER_PAYMENT', coin === 'rusd' ? '0.3' : '3'),
         maxPerWindow: amount('AI_MAX_PER_HOUR', coin === 'rusd' ? '2' : '10'),
         windowSeconds: 3600,
       },

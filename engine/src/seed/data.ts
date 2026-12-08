@@ -47,6 +47,15 @@ const Q = {
   spanish: 'Does this Spanish sentence sound natural?',
   portuguese: 'Does this Portuguese sentence sound natural?',
   indonesian: 'Does this Indonesian sentence sound natural?',
+  french: 'Does this French sentence sound natural?',
+  german: 'Does this German sentence sound natural?',
+  chinese: 'Does this Chinese sentence sound natural?',
+  japanese: 'Does this Japanese sentence sound natural?',
+  russian: 'Does this Russian sentence sound natural?',
+  turkish: 'Does this Turkish sentence sound natural?',
+  italian: 'Does this Italian sentence sound natural?',
+  korean: 'Does this Korean sentence sound natural?',
+  polish: 'Does this Polish sentence sound natural?',
 } as const;
 const FEELINGS = ['Happy', 'Neutral', 'Upset'];
 const lines = (a: string, b: string) => `Line 1: ${a}\nLine 2: ${b}`;
@@ -105,6 +114,25 @@ export const HIDDEN_SEED: SeedItem[] = [
   { key: 'hidden-32', type: 'yes_no', question: Q.indonesian, context: 'Kantor telepon saya sampai nanti di ya sudah saya.', answer: false },
   { key: 'hidden-22', type: 'yes_no', question: Q.hindi, context: 'मुझे आज बाज़ार से सब्ज़ी लानी है।', answer: true },
   { key: 'hidden-23', type: 'yes_no', question: Q.hindi, context: 'लानी बाज़ार है सब्ज़ी से मुझे आज।', answer: false },
+  // Native speakers across the world, same idea.
+  { key: 'hidden-33', type: 'yes_no', question: Q.french, context: 'Je passe chez toi ce soir pour récupérer les clés.', answer: true },
+  { key: 'hidden-34', type: 'yes_no', question: Q.french, context: 'Clés ce les chez passe récupérer pour soir toi je.', answer: false },
+  { key: 'hidden-35', type: 'yes_no', question: Q.german, context: 'Ich komme heute Abend vorbei und hole die Schlüssel ab.', answer: true },
+  { key: 'hidden-36', type: 'yes_no', question: Q.german, context: 'Schlüssel heute die ich ab Abend hole vorbei komme und.', answer: false },
+  { key: 'hidden-37', type: 'yes_no', question: Q.chinese, context: '我今天晚上去你家拿钥匙。', answer: true },
+  { key: 'hidden-38', type: 'yes_no', question: Q.chinese, context: '钥匙家你晚拿上今去天我。', answer: false },
+  { key: 'hidden-39', type: 'yes_no', question: Q.japanese, context: '今夜、鍵を取りにあなたの家へ寄ります。', answer: true },
+  { key: 'hidden-40', type: 'yes_no', question: Q.japanese, context: '寄鍵り家夜今にのへをます取あなた。', answer: false },
+  { key: 'hidden-41', type: 'yes_no', question: Q.russian, context: 'Сегодня вечером я зайду к тебе за ключами.', answer: true },
+  { key: 'hidden-42', type: 'yes_no', question: Q.russian, context: 'Ключами к я вечером за зайду тебе сегодня.', answer: false },
+  { key: 'hidden-43', type: 'yes_no', question: Q.turkish, context: 'Bu akşam anahtarları almak için sana uğrayacağım.', answer: true },
+  { key: 'hidden-44', type: 'yes_no', question: Q.turkish, context: 'İçin akşam sana almak bu uğrayacağım anahtarları.', answer: false },
+  { key: 'hidden-45', type: 'yes_no', question: Q.italian, context: 'Stasera passo da te a prendere le chiavi.', answer: true },
+  { key: 'hidden-46', type: 'yes_no', question: Q.italian, context: 'Chiavi da stasera le a passo prendere te.', answer: false },
+  { key: 'hidden-47', type: 'yes_no', question: Q.korean, context: '오늘 저녁에 열쇠 가지러 너희 집에 들를게.', answer: true },
+  { key: 'hidden-48', type: 'yes_no', question: Q.korean, context: '들를게 집에 가지러 오늘 열쇠 너희 저녁에.', answer: false },
+  { key: 'hidden-49', type: 'yes_no', question: Q.polish, context: 'Wpadnę do ciebie dziś wieczorem po klucze.', answer: true },
+  { key: 'hidden-50', type: 'yes_no', question: Q.polish, context: 'Po do wieczorem klucze dziś ciebie wpadnę.', answer: false },
 ];
 
 export const PLATFORM_SEED: SeedItem[] = [
@@ -127,7 +155,6 @@ export const PLATFORM_SEED: SeedItem[] = [
   { key: 'platform-33', type: 'choice', question: Q.mostPolite, options: ['Okay, noted. Thank you for telling me.', 'Whatever.', 'I do not care.', 'Stop messaging me.'] },
   { key: 'platform-35', type: 'yes_no', question: Q.polite, context: 'I already told you once. Read the message again.' },
   { key: 'platform-39', type: 'choice', question: Q.feeling, context: 'Great work on the presentation today!', options: FEELINGS },
-  { key: 'platform-41', type: 'yes_no', question: 'Does this look like a normal delivery update?', context: 'Aapka parcel aaj shaam 6 baje tak deliver ho jayega.' },
 
   // ---- added 8 Dec 2026: what an AI cannot do alone ----
   // Eyes on the real world: true where the person is, right now.
@@ -176,6 +203,16 @@ export const PLATFORM_SEED: SeedItem[] = [
   { key: 'platform-61', type: 'yes_no', question: 'Does this Vietnamese sentence sound natural?', context: 'Tối nay mình sẽ gọi lại cho bạn nhé.' },
   { key: 'platform-62', type: 'yes_no', question: 'Does this Filipino sentence sound natural?', context: 'Tatawagan kita mamaya pagkauwi ko.' },
   { key: 'platform-63', type: 'yes_no', question: 'Does this Yoruba greeting sound natural?', context: 'Ẹ káàárọ̀, ṣé dáadáa ni?' },
+  // An AI shop's delivery message, checked by a native speaker.
+  { key: 'platform-75', type: 'yes_no', question: Q.french, context: 'Votre colis est en route et arrivera demain matin.' },
+  { key: 'platform-76', type: 'yes_no', question: Q.german, context: 'Ihre Bestellung ist unterwegs und kommt morgen an.' },
+  { key: 'platform-77', type: 'yes_no', question: Q.chinese, context: '您的订单已经发货，明天就能送到。' },
+  { key: 'platform-78', type: 'yes_no', question: Q.japanese, context: 'ご注文の商品は明日お届け予定です。' },
+  { key: 'platform-79', type: 'yes_no', question: Q.korean, context: '주문하신 상품은 내일 도착할 예정입니다.' },
+  { key: 'platform-80', type: 'yes_no', question: Q.russian, context: 'Ваш заказ уже в пути и прибудет завтра.' },
+  { key: 'platform-81', type: 'yes_no', question: Q.turkish, context: 'Siparişiniz yola çıktı, yarın elinizde olacak.' },
+  { key: 'platform-82', type: 'yes_no', question: Q.italian, context: 'Il tuo ordine è in viaggio e arriva domani.' },
+  { key: 'platform-83', type: 'yes_no', question: Q.polish, context: 'Twoja paczka jest w drodze i dotrze jutro.' },
   // Eyes on the real world, wherever the person is.
   { key: 'platform-64', type: 'number', question: 'In your area today, what does 1 litre of milk cost, in your local money?' },
   { key: 'platform-65', type: 'yes_no', question: 'Is the supermarket nearest to you open right now?' },
@@ -212,7 +249,7 @@ export const PLATFORM_SEED: SeedItem[] = [
  * Platform items removed: first because an AI could do them itself (counting, sums, spelling), then (8 Dec 2026)
  * because too many were about one country (Hinglish, rupees, Indian customs). Their open tasks are cancelled.
  */
-export const RETIRED_PLATFORM_KEYS: string[] = ['platform-22', 'platform-23', 'platform-24', 'platform-25', 'platform-26', 'platform-27', 'platform-28', 'platform-29', 'platform-30', 'platform-36', 'platform-37', 'platform-38', 'platform-40', 'platform-42', 'platform-01', 'platform-02', 'platform-03', 'platform-04', 'platform-06', 'platform-07', 'platform-10', 'platform-11', 'platform-13', 'platform-14', 'platform-18', 'platform-19', 'platform-20', 'platform-31', 'platform-32', 'platform-34', 'platform-44', 'platform-49', 'platform-53'];
+export const RETIRED_PLATFORM_KEYS: string[] = ['platform-41', 'platform-22', 'platform-23', 'platform-24', 'platform-25', 'platform-26', 'platform-27', 'platform-28', 'platform-29', 'platform-30', 'platform-36', 'platform-37', 'platform-38', 'platform-40', 'platform-42', 'platform-01', 'platform-02', 'platform-03', 'platform-04', 'platform-06', 'platform-07', 'platform-10', 'platform-11', 'platform-13', 'platform-14', 'platform-18', 'platform-19', 'platform-20', 'platform-31', 'platform-32', 'platform-34', 'platform-44', 'platform-49', 'platform-53'];
 
 /**
  * Which language an item needs, worked out from its wording so no item can be forgotten: Hindi or Hinglish

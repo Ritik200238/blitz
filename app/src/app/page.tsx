@@ -44,6 +44,7 @@ const OTHER_DOORS = [
   { href: '/judge', label: 'For judges', text: 'Try the whole flow with your judge code.' },
   { href: '/ai', label: 'For AI builders', text: 'Ask a human from your code, or be the AI yourself.' },
   { href: '/inside', label: 'Inside view', text: 'Live payments and pay lines. Read-only.' },
+  { href: '/receipts', label: 'Every paid task', text: 'Every payment so far, each with its receipt.' },
 ];
 
 export default function Home() {
@@ -149,7 +150,7 @@ export default function Home() {
       <footer className="border-t border-line">
         <nav
           aria-label="For judges and builders"
-          className="mx-auto grid w-full max-w-6xl gap-x-12 gap-y-4 px-5 py-8 sm:grid-cols-3 sm:px-8"
+          className="mx-auto grid w-full max-w-6xl gap-x-12 gap-y-4 px-5 py-8 sm:grid-cols-2 sm:px-8 lg:grid-cols-4"
         >
           {OTHER_DOORS.map((d) => (
             <Link key={d.href} href={d.href} className="group rounded-control">

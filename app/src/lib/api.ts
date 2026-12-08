@@ -16,6 +16,7 @@ import type {
   PaymentsRes,
   OnChainRes,
   ReceiptRes,
+  ReceiptsRes,
   RegisterReq,
   RegisterRes,
   StartRes,
@@ -207,4 +208,6 @@ export const api = {
   onChain: () => call<OnChainRes>('/worker/onchain'),
 
   receipt: (paymentId: string) => call<ReceiptRes>(`/receipts/${id(paymentId)}`, { auth: false }),
+  receipts: (peopleOnly: boolean, after: string | null) =>
+    call<ReceiptsRes>(`/receipts?people=${peopleOnly ? 1 : 0}${after ? `&after=${encodeURIComponent(after)}` : ''}`, { auth: false }),
 };

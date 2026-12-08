@@ -92,7 +92,9 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
             <BoltMark className="size-5 text-money" />
             Blitz
           </Link>
-          <p className="text-sm text-ink-3">Help AI, get paid in 1 second</p>
+          <Link href="/receipts" className="rounded-control text-sm font-medium text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink">
+            Every paid task
+          </Link>
         </div>
       </header>
 

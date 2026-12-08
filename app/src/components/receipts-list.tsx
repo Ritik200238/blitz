@@ -55,7 +55,7 @@ export function ReceiptsList() {
       <main className="mx-auto max-w-3xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
         <h1 className="text-3xl font-black tracking-tight">Every paid task</h1>
         <p className="mt-2 leading-7 text-ink-2">
-          Each one was a real Fiber payment to a person&rsquo;s browser wallet, in practice money. Open any of them to
+          Each one was a real Fiber payment to a person&rsquo;s browser wallet, in test money. Open any of them to
           see the receipt and check it in your own browser.
         </p>
 
@@ -72,8 +72,8 @@ export function ReceiptsList() {
         {totals && (
           <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Stat term="Tasks paid" value={totals.paid.toLocaleString('en-US')} />
-            <Stat term={`${SCREEN_COIN.screen.short} paid`} value={coins(totals.amount)} />
-            <Stat term="Middle payment time" value={totals.medianPayMs === null ? '—' : seconds(totals.medianPayMs)} />
+            <Stat term={`Total ${SCREEN_COIN.screen.short} paid`} value={coins(totals.amount)} />
+            <Stat term="Typical payment time" value={totals.medianPayMs === null ? '—' : seconds(totals.medianPayMs)} />
           </dl>
         )}
         {totals && !peopleOnly && totals.byDemo > 0 && (

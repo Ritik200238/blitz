@@ -50,7 +50,10 @@ export function speedWords(e: AskEstimate): { online: string; usual: string } {
   const usual =
     e.usualMs === null
       ? 'Not enough answers yet to say how fast'
-      : `Usually answered in about ${waitWords(e.usualMs)}${e.byPerson < e.sample ? ', counting our demo robot' : ''}`;
+      : `Usually answered in about ${waitWords(e.usualMs)}${
+          // Not said twice: with no people online, the line above already names the robot.
+          e.byPerson < e.sample && !(e.peopleOnline === 0 && e.demoOnline) ? ', counting our demo robot' : ''
+        }`;
   return { online, usual };
 }
 

@@ -80,7 +80,7 @@ export function usd(value: number): string {
 /** Measured pay time: 412 -> "0.4 s", 60 -> "0.06 s", 1440 -> "1.4 s". */
 export function seconds(ms: number): string {
   const s = ms / 1000;
-  if (s < 0.1) return `${s.toFixed(2)} s`;
+  if (s < 0.095) return `${s.toFixed(2)} s`; // 0.095 and up reads 0.1 s, never 0.10 s
   if (s < 10) return `${s.toFixed(1)} s`;
   return `${Math.round(s)} s`;
 }

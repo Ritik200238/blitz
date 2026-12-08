@@ -37,7 +37,8 @@ const PAID_BY = {
 
 /** "$12.96 an hour" for this one task, next to what we aim for. Words only when there is a dollar value. */
 function HourlyRow({ p }: { p: PaymentView }) {
-  if (p.workMs === null || p.workMs <= 0) return null;
+  // The demo robot answers at once: its time and hourly pay would say nothing about a person's.
+  if (p.isDemoWorker || p.workMs === null || p.workMs <= 0) return null;
   const work = seconds(p.workMs);
   if (p.hourlyUsd === null) {
     return <Row term="Time spent">{work}</Row>;
@@ -184,7 +185,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
                 Demo robot: our own program answered, not a person
               </span>
             )}
-            <span className="rounded-full border border-line-strong px-2 py-0.5 text-ink-2">{coinInfo(p.coin).usdPerCoin === 1 ? 'Test dollars' : 'Practice money'}</span>
+            <span className="rounded-full border border-line-strong px-2 py-0.5 text-ink-2">{coinInfo(p.coin).usdPerCoin === 1 ? 'Test dollars' : 'Test money'}</span>
           </div>
         </div>
 

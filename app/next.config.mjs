@@ -6,6 +6,7 @@ const engine = (process.env.ENGINE_URL || 'http://127.0.0.1:8460').replace(/\/$/
 
 /** @type {import('next').NextConfig} */
 const config = {
+  poweredByHeader: false,
   // Lets several dev servers run from this folder at once (each with its own build folder).
   distDir: process.env.NEXT_DIST_DIR || '.next',
   // The browser wallet (Fiber WASM node) uses SharedArrayBuffer. Browsers only allow that on
@@ -18,6 +19,14 @@ const config = {
         { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
         { key: 'Cross-Origin-Embedder-Policy', value: 'require-corp' },
         { key: 'Cross-Origin-Resource-Policy', value: 'cross-origin' },
+        // Nobody may put these pages in a frame (a hidden Cash out or admin button under a stranger's page).
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        // A judge link carries its code in the address: other sites get our name only, never the path.
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        // The photo and near-me tasks need these two, from our own pages only.
+        { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=()' },
       ],
     }];
   },

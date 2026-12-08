@@ -330,3 +330,17 @@ describe('GET /api/config (public)', () => {
     expect(rows('SELECT * FROM settings')).toHaveLength(1);
   });
 });
+
+describe('GET /api/receipts (the list totals)', () => {
+  it('adds up only payments in the coin the site pays in: units of two coins do not add', async () => {
+    const w = await readyWorker(app, { payLine: 'ready' });
+    const inCkb = await doTask(w, { price: 300_000_000, durationMs: 4_000 });
+    const inToken = await doTask(w, { price: 300_000_000, durationMs: 4_000 });
+    markPaid(inCkb, Date.now(), { payMs: 100 });
+    markPaid(inToken, Date.now(), { payMs: 100 });
+    getDb().prepare(`UPDATE payments SET coin = 'cwbtc', amount = 300 WHERE id = ?`).run(inToken);
+    const { totals } = (await (await app.request('/api/receipts')).json()) as { totals: { paid: number; amount: number } };
+    expect(totals.paid).toBe(2);
+    expect(totals.amount).toBe(300_000_000);
+  });
+});

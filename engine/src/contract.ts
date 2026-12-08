@@ -444,6 +444,7 @@ export interface ReceiptsRes {
   /** Pass as `after` for the next page; null when there is no more. */
   next: string | null;
   /** Over all paid payments (with people=1: only those paid to real people, not the demo worker). */
+  /** `amount` adds up only the payments made in the coin the site pays in now: units of two coins do not add. */
   totals: { paid: number; amount: number; medianPayMs: number | null; byPeople: number; byDemo: number };
 }
 

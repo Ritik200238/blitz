@@ -69,11 +69,11 @@ function receiptTotals(peopleOnly: boolean): ReceiptsRes['totals'] {
   const scope = peopleOnly ? 'AND w.is_demo = 0' : '';
   const sums = db
     .prepare(
-      `SELECT COUNT(*) AS paid, COALESCE(SUM(p.amount), 0) AS amount,
+      `SELECT COUNT(*) AS paid, COALESCE(SUM(CASE WHEN p.coin = ? THEN p.amount END), 0) AS amount,
               COALESCE(SUM(w.is_demo = 0), 0) AS byPeople, COALESCE(SUM(w.is_demo = 1), 0) AS byDemo
          FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.state = 'paid' ${scope}`,
     )
-    .get() as { paid: number; amount: number; byPeople: number; byDemo: number };
+    .get(PAY.id) as { paid: number; amount: number; byPeople: number; byDemo: number };
   const timed = (db.prepare(`SELECT COUNT(*) AS n FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.state = 'paid' AND p.pay_ms IS NOT NULL ${scope}`).get() as { n: number }).n;
   // The lower middle value: for an even count this is one of the two middle times, never an average of them.
   const median = timed === 0 ? null : (db

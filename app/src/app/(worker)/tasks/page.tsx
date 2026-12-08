@@ -265,6 +265,7 @@ function TasksFlow() {
       intro={`Tap a task to answer it. You are paid when your answer passes its check. Prices are in ${SCREEN_COIN.words}.`}
     >
       <div className="space-y-4">
+        <RecoverLine />
         <SetupStrip />
         <LanguagePicker />
 
@@ -325,7 +326,6 @@ function TasksFlow() {
                 {locationError && <p className="mt-2 font-semibold text-bad">{locationError}</p>}
               </Notice>
             )}
-            <RecoverLine />
             {hidden && worker && <LockedTasks level={worker.level} count={hidden.levelHidden + hidden.photoHidden} />}
             {listError && tasks === null ? (
               <Notice

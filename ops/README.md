@@ -54,6 +54,7 @@ both peer lists instead of trusting the call (a wrong address gives no error).
 | `stop-nodes.mjs` | Stops the door and the nodes. Checks each PID file against the live process (same program, same start time) first |
 | `status.mjs` | Read-only overview. `--json` for machines |
 | `fund.mjs` | One faucet claim per address, ever (marker files in `nodes/faucet/`). Waits for the coins on-chain. If the faucet refuses, says so and fills the empty wallets from the funding wallet. `--retry-refused` asks the faucet again |
+| `split-coins.mjs` | Token pay coin only: gives the hub the token in several cells, so one half-opened pay line cannot block the others. Claim the token for the funding wallet first |
 | `open-ai-channel.mjs` | Opens the AI -> hub pay line (`--amount=500`), waits for ready on both sides. Never opens a second one |
 | `watch-door.mjs` | The door itself (started by `start-nodes.mjs`) |
 | `ckb-rpc-cache.mjs` | The CKB RPC cache (started by `start-nodes.mjs`) |

@@ -284,7 +284,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
           </p>
           <p className="mt-2 text-sm leading-6 text-ink-3">
             Worked out from {e.tasksPaid} paid {e.tasksPaid === 1 ? 'task' : 'tasks'} and{' '}
-            {workTime(e.workMs)} of real task time (a task counts as at least 5 seconds). Practice coins have no real price, so this is an illustration,
+            {workTime(e.workMs)} of real task time (a task counts as at least 5 seconds). Test coins have no real price, so this is an illustration,
             not income.
           </p>
         </>

@@ -99,7 +99,7 @@ export function resetPayoutForTests(): void {
 // ---------------------------------------------------------------------------------------------
 
 const INVOICE_WORDS: Record<string, string> = {
-  invoice_currency: 'This payment request is not for practice money.',
+  invoice_currency: 'This payment request is not for test money.',
   invoice_amount: 'This payment request is for a different amount than the task pays.',
   invoice_hash: 'This payment request does not match the locked answer.',
   invoice_payee: 'This payment request is for a different wallet.',

@@ -245,7 +245,7 @@ beTheAiRoutes.post('/ask', async (c) => {
     if (asker.kind === 'judge') {
       const budget = judgeBudget(asker.code);
       if (!budget || budget.left < cost) {
-        return fail(403, 'budget_used_up', 'This judge code does not have enough practice money left for this question.');
+        return fail(403, 'budget_used_up', 'This judge code does not have enough test money left for this question.');
       }
     }
     let reply;

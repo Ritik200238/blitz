@@ -122,7 +122,7 @@ function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, wait
   const title = stage === 'coins' ? 'Sending your starting coins' : 'Opening your pay line';
   const why =
     stage === 'coins'
-      ? `We are sending ${startCoins ?? 'your'} practice coins to your wallet, so it can open a pay line. ${
+      ? `We are sending ${startCoins ?? 'your'} test coins to your wallet, so it can open a pay line. ${
           coinsSent ? 'They are sent; we are waiting for the transfer to be confirmed.' : 'The transfer is recorded publicly, which is what takes the time.'
         }`
       : 'Your pay line is the direct line we pay you through. Opening it happens once. After that, each payment takes about a second.';

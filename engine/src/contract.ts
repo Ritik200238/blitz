@@ -43,7 +43,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
   // Small on purpose: a 250 CKB pay line lets our server pay out only 150 CKB (100 CKB per side is a reserve
   // that cannot move; measured 7 Dec 2026), so 0.3-0.5 CKB gives 300-500 tasks per pay line.
   ckb: {
-    id: 'ckb', symbol: 'CKB', words: 'practice coins', screen: { per: UNITS_PER_COIN, short: 'CKB' }, usdPerCoin: null, udt: null, udtCellDep: null,
+    id: 'ckb', symbol: 'CKB', words: 'test coins', screen: { per: UNITS_PER_COIN, short: 'CKB' }, usdPerCoin: null, udt: null, udtCellDep: null,
     prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN },
     screenOutFee: 0.1 * UNITS_PER_COIN,
     photoFee: 2 * UNITS_PER_COIN,

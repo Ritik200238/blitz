@@ -61,7 +61,7 @@ export function moneyNote(coin: CoinInfo = SCREEN_COIN): string {
     return `Test dollars: ${coin.symbol}, a dollar coin on the CKB test network. They are not real money yet; the payment itself really happened.`;
   }
   if (coin.id === 'ckb') {
-    return 'Practice coins: CKB on the test network. They are not real money; the dollar figure is what the same amount of real CKB is worth at the market price we show.';
+    return 'Test coins: CKB on the test network. They are not real money; the dollar figure is what the same amount of real CKB is worth at the market price we show.';
   }
   return `Test points: tiny amounts of a test token (${coin.symbol}) on the CKB test network; ${(UNITS_PER_COIN / coin.screen.per).toLocaleString('en-US')} points make one token. They are not real money; the payment itself really happened.`;
 }

@@ -100,7 +100,7 @@ export async function register(c: Context, body: Record<string, unknown>): Promi
   if (!isWalletId(pubkey)) return fail(400, 'bad_pubkey', 'That is not a wallet id.');
   const lock = normLockScript(body.lockScript);
   if (!lock || !(await addressMatchesLock(address, lock))) {
-    return fail(400, 'bad_address', 'The wallet address is not a practice-money address.');
+    return fail(400, 'bad_address', 'The wallet address is not a test network address.');
   }
 
   const db = getDb();

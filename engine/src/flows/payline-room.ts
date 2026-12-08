@@ -8,6 +8,7 @@
 // 30 s and notes it here. Kept in memory: after a restart the room is unknown for one pass, and unknown
 // never blocks anyone.
 import { getDb } from '../db.ts';
+import { PAY } from '../coin.ts';
 
 /** A reading older than this is not trusted (the reconcile lane runs every 30 s). */
 const FRESH_MS = 2 * 60_000;
@@ -27,9 +28,9 @@ function owedNotSent(workerId: string): number {
   const r = getDb()
     .prepare(
       `SELECT COALESCE(SUM(amount), 0) AS n FROM payments
-       WHERE worker_id = ? AND (state IN ('awaiting_invoice', 'invoiced') OR (state = 'failed' AND payer = 'server'))`,
+       WHERE worker_id = ? AND coin = ? AND (state IN ('awaiting_invoice', 'invoiced') OR (state = 'failed' AND payer = 'server'))`,
     )
-    .get(workerId) as { n: number };
+    .get(workerId, PAY.id) as { n: number };
   return r.n;
 }
 

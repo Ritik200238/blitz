@@ -9,7 +9,7 @@ import type { FiberInvoice } from './hub.ts';
 
 export interface InvoiceFacts {
   currency: string;
-  /** shannons; null when the invoice names no amount. */
+  /** units of the invoice's coin; null when the invoice names no amount. */
   amount: bigint | null;
   /** lower case, 0x-prefixed */
   paymentHash: string;
@@ -20,6 +20,8 @@ export interface InvoiceFacts {
   createdAt: number;
   /** ms since 1970; null when the invoice has no expiry attribute (Fiber then treats it as never expiring). */
   expiresAt: number | null;
+  /** The token the invoice is in, as molecule hex (lower case); null for CKB. */
+  udtScriptHex: string | null;
   features: string[];
 }
 
@@ -36,6 +38,7 @@ export function invoiceFacts(inv: FiberInvoice): InvoiceFacts {
   const payee = attr(inv, 'payee_public_key');
   const algorithm = attr(inv, 'hash_algorithm');
   const feature = attr(inv, 'feature');
+  const udt = attr(inv, 'udt_script');
   return {
     currency: inv.currency,
     amount: inv.amount == null ? null : BigInt(inv.amount),
@@ -46,6 +49,7 @@ export function invoiceFacts(inv: FiberInvoice): InvoiceFacts {
     // Same sum Fiber does in CkbInvoice::is_expired: timestamp (ms) + expiry (s -> ms).
     expiresAt: typeof expirySeconds === 'string' ? createdAt + Number(BigInt(expirySeconds)) * 1000 : null,
     features: Array.isArray(feature) ? feature.filter((f): f is string => typeof f === 'string') : [],
+    udtScriptHex: typeof udt === 'string' ? udt.toLowerCase() : null,
   };
 }
 
@@ -56,10 +60,11 @@ export type InvoiceProblem =
   | 'invoice_payee'
   | 'invoice_algorithm'
   | 'invoice_expired'
-  | 'invoice_no_hints';
+  | 'invoice_no_hints'
+  | 'invoice_coin';
 
 export interface InvoiceExpectation {
-  /** shannons the payment row says we owe */
+  /** units of the pay coin the payment row says we owe */
   amount: number;
   /** the hash the worker's page sent next to the invoice */
   paymentHash: string;
@@ -70,6 +75,8 @@ export interface InvoiceExpectation {
   minLifeMs: number;
   /** AI-paid invoices are reached through a routing hint, which Fiber refuses unless the invoice allows it. */
   needsRoutingHints: boolean;
+  /** The pay coin's token script as molecule hex; null/absent when paying in CKB. */
+  udtScriptHex?: string | null;
 }
 
 /** null when the invoice is exactly what we asked for; otherwise the first thing that is wrong with it. */
@@ -82,5 +89,7 @@ export function checkInvoice(facts: InvoiceFacts, want: InvoiceExpectation): Inv
   if (facts.hashAlgorithm !== 'sha256') return 'invoice_algorithm';
   if (facts.expiresAt !== null && facts.expiresAt < want.nowMs + want.minLifeMs) return 'invoice_expired';
   if (want.needsRoutingHints && !facts.features.some((f) => /trampoline/i.test(f))) return 'invoice_no_hints';
+  // An invoice in another coin would be paid in that coin: CKB for a dollar task, or the reverse.
+  if (facts.udtScriptHex !== (want.udtScriptHex ?? null)) return 'invoice_coin';
   return null;
 }

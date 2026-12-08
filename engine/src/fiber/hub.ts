@@ -5,6 +5,7 @@
 // Note: native nodes report channel state "ChannelReady", browser nodes "CHANNEL_READY".
 // Always compare with isChannelReady() from util.ts, never with a literal.
 import { config } from '../config.ts';
+import type { ScriptJson } from '../contract.ts';
 import { isChannelReady, normPubkey, toHex } from '../util.ts';
 import { makeRpc, type RpcCall } from './rpc.ts';
 
@@ -49,6 +50,8 @@ export interface FiberChannel {
   state: { state_name: string; state_flags?: unknown };
   local_balance: string;
   remote_balance: string;
+  /** The token the pay line is in; null/absent for CKB. Balances are then in that token's units. */
+  funding_udt_type_script?: ScriptJson | null;
   offered_tlc_balance: string;
   received_tlc_balance: string;
   created_at: string;
@@ -91,8 +94,10 @@ export interface FiberPayment {
 
 export interface OpenChannelParams {
   pubkey: string;
-  /** shannons */
+  /** In the pay line's coin: shannons for CKB, token units for a token pay line. */
   fundingAmount: number | bigint;
+  /** The token to open the pay line in (Fiber `funding_udt_type_script`); absent for CKB. */
+  fundingUdt?: ScriptJson | null;
   /** Worker pay lines are private: they are not announced to the network. */
   isPublic: boolean;
 }
@@ -145,7 +150,12 @@ export function makeHub(call: RpcCall): Hub {
 
     openChannel: (p) =>
       call<{ temporary_channel_id: string }>('open_channel', [
-        { pubkey: rpcPubkey(p.pubkey), funding_amount: toHex(p.fundingAmount), public: p.isPublic },
+        {
+          pubkey: rpcPubkey(p.pubkey),
+          funding_amount: toHex(p.fundingAmount),
+          public: p.isPublic,
+          ...(p.fundingUdt ? { funding_udt_type_script: p.fundingUdt } : {}),
+        },
       ]),
 
     listChannels: async (filter = {}) => {

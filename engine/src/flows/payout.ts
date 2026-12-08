@@ -12,6 +12,7 @@
 //   - If we do not know whether the hub got the order (timeout), the row stays 'paying'. It only goes back to
 //     "ask for a new invoice" when the hub itself says the payment failed or that it never heard of it.
 //   - The payment secret is stored only after the payment settled, and never goes into an event.
+import { PAY, scriptMoleculeHex } from '../coin.ts';
 import type { InvoiceReq, LastHop } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -45,6 +46,7 @@ const MAX_REVIVES = 5;
 
 export interface PaymentRow {
   id: string;
+  coin: string;
   answer_id: string;
   worker_id: string;
   task_id: string;
@@ -122,6 +124,8 @@ export async function acceptInvoice(w: WorkerRow, req: InvoiceReq): Promise<{ pa
     if (p.payment_hash === hash && (p.state === 'invoiced' || p.state === 'paying' || p.state === 'paid')) return { payment: p, already: true };
     throw new Refusal(409, 'wrong_state', 'This payment is not waiting for a payment request.');
   }
+  // Pay owed in a coin we no longer pay in waits: an invoice in today's coin would pay the wrong amount.
+  if (p.coin !== PAY.id) throw new Refusal(409, 'other_coin', 'This payment is in a coin we are not paying in right now. It stays owed to you.');
   if (w.channel_state !== 'ready' || !w.channel_outpoint) throw new Refusal(409, 'pay_line_not_ready', 'Your pay line is not ready yet.');
 
   // The last hop is what an AI uses to find this worker's private pay line. It must be OUR server and THIS pay line.
@@ -159,6 +163,7 @@ export async function acceptInvoice(w: WorkerRow, req: InvoiceReq): Promise<{ pa
     nowMs: now(),
     minLifeMs: MIN_INVOICE_LIFE_MS,
     needsRoutingHints: payer === 'ai',
+    udtScriptHex: PAY.udt ? scriptMoleculeHex(PAY.udt) : null,
   });
   if (problem) {
     logEvent('payment.invoice_refused', ids(p), { problem });

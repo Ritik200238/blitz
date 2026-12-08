@@ -1,6 +1,7 @@
 // The two calls the worker's page makes about money. Mounted at /api/worker.
 //   POST /invoices  the wallet's invoice for one passed answer. Our own tasks are paid before we answer.
 //   POST /sync      every ~2 s: "I am online", plus everything the page needs to show and do next.
+import { PAY } from '../coin.ts';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { noteSync } from '../accounts/presence.ts';
@@ -92,7 +93,7 @@ moneyRoutes.post('/sync', async (c) => {
     console.warn(`[sync] could not check invoice expiry: ${(e as Error).message}`);
   }
 
-  const waiting = db.prepare("SELECT id FROM payments WHERE worker_id = ? AND state = 'awaiting_invoice' ORDER BY created_at, rowid").all(w.id) as { id: string }[];
+  const waiting = db.prepare("SELECT id FROM payments WHERE worker_id = ? AND state = 'awaiting_invoice' AND coin = ? ORDER BY created_at, rowid").all(w.id, PAY.id) as { id: string }[];
   const recent = db.prepare('SELECT id FROM payments WHERE worker_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 10').all(w.id) as { id: string }[];
 
   const res: SyncRes = {

@@ -12,6 +12,7 @@ import { logEvent } from '../events.ts';
 import { getHub, type FiberChannel } from '../fiber/hub.ts';
 import { isChannelReady } from '../util.ts';
 import { noteRoom } from './payline-room.ts';
+import { PAY } from '../coin.ts';
 
 interface ReadyLine { id: string; channel_outpoint: string; channel_ready_at: number }
 
@@ -27,8 +28,8 @@ export function resetReconcileForTests(): void {
 
 function recordedSince(workerId: string, since: number): number {
   const r = getDb()
-    .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE worker_id = ? AND state = 'paid' AND paid_at >= ?")
-    .get(workerId, since) as { total: number };
+    .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE worker_id = ? AND state = 'paid' AND paid_at >= ? AND coin = ?")
+    .get(workerId, since, PAY.id) as { total: number };
   return r.total;
 }
 

@@ -7,6 +7,8 @@
 //   payLineStep() channel_state: none -> opening -> ready | failed;  ready -> closing -> closed (the worker cashed out)
 //                                closed -> opening again (a new pay line, so pay still owed and new work can be paid)
 // All state lives in the database, so a restart continues where it stopped.
+import { inPayCoin, PAY } from '../coin.ts';
+import { UNITS_PER_COIN } from '../contract.ts';
 import { config } from '../config.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -363,10 +365,11 @@ function markReady(w: WorkerRow, ch: FiberChannel): void {
   const at = now();
   const released = db.transaction(() => {
     db.prepare(
-      "UPDATE workers SET channel_state = 'ready', channel_id = ?, channel_outpoint = ?, channel_ready_at = ?, channel_error = NULL WHERE id = ?",
-    ).run(ch.channel_id, ch.channel_outpoint, at, w.id);
-    const queued = db.prepare("SELECT id, task_id FROM payments WHERE worker_id = ? AND state = 'awaiting_channel' ORDER BY created_at, rowid").all(w.id) as { id: string; task_id: string }[];
-    db.prepare("UPDATE payments SET state = 'awaiting_invoice' WHERE worker_id = ? AND state = 'awaiting_channel'").run(w.id);
+      "UPDATE workers SET channel_state = 'ready', channel_id = ?, channel_outpoint = ?, channel_ready_at = ?, channel_error = NULL, channel_coin = ? WHERE id = ?",
+    ).run(ch.channel_id, ch.channel_outpoint, at, PAY.id, w.id);
+    // Only pay in this pay line's coin; pay owed in another coin keeps waiting (flows/payout.ts refuses it).
+    const queued = db.prepare("SELECT id, task_id FROM payments WHERE worker_id = ? AND state = 'awaiting_channel' AND coin = ? ORDER BY created_at, rowid").all(w.id, PAY.id) as { id: string; task_id: string }[];
+    db.prepare("UPDATE payments SET state = 'awaiting_invoice' WHERE worker_id = ? AND state = 'awaiting_channel' AND coin = ?").run(w.id, PAY.id);
     return queued;
   })();
   logEvent('payline.ready', { workerId: w.id }, {
@@ -391,7 +394,7 @@ function openFailed(w: WorkerRow, attempts: number, error: string): void {
 async function watchOpening(): Promise<void> {
   const hub = getHub();
   for (const w of workersWhere("channel_state = 'opening'")) {
-    const channels = liveChannels(await hub.listChannels({ pubkey: w.pubkey }));
+    const channels = liveChannels(await hub.listChannels({ pubkey: w.pubkey })).filter(inPayCoin);
     const ready = readyChannel(channels);
     if (ready) {
       markReady(w, ready);
@@ -462,8 +465,9 @@ async function openNext(): Promise<void> {
   const w = candidates.find((c) => peerConnected(peers, c.pubkey));
   if (!w) return;
 
-  // Never open a second pay line next to one that already exists (each locks WORKER_CHANNEL_CKB of ours).
-  const existing = liveChannels(await hub.listChannels({ pubkey: w.pubkey }));
+  // Never open a second pay line in the pay coin next to one that already exists (each locks money of ours).
+  // A line in another coin (from before PAY_COIN changed) does not count: it cannot pay today's tasks.
+  const existing = liveChannels(await hub.listChannels({ pubkey: w.pubkey })).filter(inPayCoin);
   const ready = readyChannel(existing);
   if (ready) {
     markReady(w, ready);
@@ -479,11 +483,12 @@ async function openNext(): Promise<void> {
   }
 
   try {
-    const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: ckbToShannons(config.WORKER_CHANNEL_CKB), isPublic: false });
+    const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: payLineFunding(), fundingUdt: PAY.udt, isPublic: false });
     db.prepare("UPDATE workers SET channel_state = 'opening', channel_attempts = ?, channel_error = NULL, channel_opened_at = ? WHERE id = ?").run(attempt, now(), w.id);
     logEvent('payline.opening', { workerId: w.id }, {
       attempt,
-      ckb: config.WORKER_CHANNEL_CKB,
+      coin: PAY.id,
+      amount: payLineFunding(),
       temporaryChannelId: res.temporary_channel_id,
       reopen: w.channel_state === 'closed',
     });
@@ -501,9 +506,9 @@ function releaseQueued(): void {
   const rows = db
     .prepare(
       `SELECT p.id, p.worker_id, p.task_id FROM payments p JOIN workers w ON w.id = p.worker_id
-       WHERE p.state = 'awaiting_channel' AND w.channel_state = 'ready'`,
+       WHERE p.state = 'awaiting_channel' AND w.channel_state = 'ready' AND p.coin = ?`,
     )
-    .all() as { id: string; worker_id: string; task_id: string }[];
+    .all(PAY.id) as { id: string; worker_id: string; task_id: string }[];
   for (const r of rows) {
     const moved = db.prepare("UPDATE payments SET state = 'awaiting_invoice' WHERE id = ? AND state = 'awaiting_channel'").run(r.id);
     if (moved.changes === 1) logEvent('payment.released', { workerId: r.worker_id, taskId: r.task_id, paymentId: r.id }, { why: 'pay line was already ready' });
@@ -564,8 +569,38 @@ async function watchEnding(): Promise<void> {
   }
 }
 
+/** What our server puts into a new pay line, in the pay coin's units. */
+const payLineFunding = (): number =>
+  PAY.udt ? Math.round(config.WORKER_CHANNEL_COINS * UNITS_PER_COIN) : ckbToShannons(config.WORKER_CHANNEL_CKB);
+
+export const OLD_COIN_MESSAGE = 'We now pay in a different coin, so you get a new pay line. Your old one stays yours: cash it out any time.';
+
+/**
+ * PAY_COIN changed: a ready pay line in the old coin cannot pay today's tasks. The worker goes back to "no pay
+ * line", so openNext() opens one in the new coin next to it. Our server's unpaid pay in the new coin waits for
+ * it; pay owed in the old coin stays owed (flows/payout.ts will not ask for it in the wrong coin).
+ */
+function leaveOldCoin(): void {
+  const db = getDb();
+  const rows = db.prepare("SELECT id, channel_outpoint, channel_coin FROM workers WHERE channel_state = 'ready' AND COALESCE(channel_coin, 'ckb') != ?").all(PAY.id) as {
+    id: string; channel_outpoint: string | null; channel_coin: string | null;
+  }[];
+  for (const r of rows) {
+    db.transaction(() => {
+      db.prepare("UPDATE workers SET channel_state = 'none', channel_attempts = 0, channel_error = ?, channel_outpoint = NULL, channel_id = NULL, channel_ready_at = NULL, channel_coin = NULL WHERE id = ? AND channel_state = 'ready'")
+        .run(OLD_COIN_MESSAGE, r.id);
+      db.prepare(
+        `UPDATE payments SET state = 'awaiting_channel', invoice = NULL, payment_hash = NULL, ciphertext = NULL, iv = NULL, last_hop = NULL, invoiced_at = NULL
+         WHERE worker_id = ? AND coin = ? AND payer = 'server' AND state IN ('awaiting_invoice', 'invoiced')`,
+      ).run(r.id, PAY.id);
+    })();
+    logEvent('payline.old_coin', { workerId: r.id }, { outpoint: r.channel_outpoint, was: r.channel_coin ?? 'ckb', now: PAY.id });
+  }
+}
+
 /** One pass of the pay-line lane. */
 export async function payLineStep(): Promise<void> {
+  leaveOldCoin();
   releaseQueued();
   await watchEnding();
   await watchOpening();

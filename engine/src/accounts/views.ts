@@ -28,6 +28,9 @@ import { parseJson } from '../util.ts';
 import { earningsFor, hourlyUsd } from './earnings.ts';
 import { config } from '../config.ts';
 
+/** A single task shorter than this gets no per-hour figure on its receipt. */
+export const MIN_WORK_MS_FOR_HOURLY = 5_000;
+
 /** Dollars per whole coin: fixed for a dollar coin, the market figure in the settings for CKB, else null. */
 const usdPerCoin = (coin: CoinId): number | null => COINS[coin]?.usdPerCoin ?? (coin === 'ckb' ? config.USD_PER_CKB : null);
 import { trustOf } from '../checks/hidden.ts';
@@ -169,7 +172,8 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
             : 'ai_went_quiet'
           : 'answer',
     workMs: r.duration_ms,
-    hourlyUsd: r.duration_ms === null ? null : hourlyUsd(r.amount, r.duration_ms, usdPerCoin(r.coin as CoinId)),
+    // Under a few seconds the per-hour figure is silly ($150 an hour for a 1 s tap), so the receipt shows only the time.
+    hourlyUsd: r.duration_ms === null || r.duration_ms < MIN_WORK_MS_FOR_HOURLY ? null : hourlyUsd(r.amount, r.duration_ms, usdPerCoin(r.coin as CoinId)),
     minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
   };
 }

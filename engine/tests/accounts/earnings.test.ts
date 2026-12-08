@@ -207,13 +207,16 @@ describe('GET /api/worker/payments', () => {
       options: null,
       isDemoWorker: false,
       basis: 'answer',
-      // 4 CKB for 1 s of work at $0.0009 per CKB: $0.0036 a second, $12.96 an hour.
+      // 1 s of work: too short for a per-hour figure on one receipt.
       workMs: 1000,
-      hourlyUsd: 12.96,
+      hourlyUsd: null,
       minimumHourlyUsd: 8,
     });
     expect(payments[0]).toMatchObject({ state: 'awaiting_invoice', fee: null, payMs: null, paidAt: null, paymentHash: null, aiGuess: null, payer: 'server' });
     expect(text).not.toContain('secret-preimage');
+    // From 5 s of work up, a receipt carries the per-hour figure: 4 CKB in 10 s at $0.0009 per CKB is $1.30 an hour.
+    const p4 = await doTask(w, { price: 400_000_000, durationMs: 10_000 });
+    expect(paymentView(p4)).toMatchObject({ workMs: 10_000, hourlyUsd: 1.3, minimumHourlyUsd: 8 });
     expect(text).not.toMatch(/preimage|"invoice"|ciphertext|session|last_?hop/i);
   });
 });

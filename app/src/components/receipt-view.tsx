@@ -41,7 +41,8 @@ function HourlyRow({ p }: { p: PaymentView }) {
   if (p.hourlyUsd === null) {
     return <Row term="Time spent">{work}</Row>;
   }
-  const atTestPrice = coinInfo(p.coin).usdPerCoin !== 1;
+  // A coin without a fixed dollar value (CKB) is priced from the market figure in our settings.
+  const marketPriced = coinInfo(p.coin).usdPerCoin !== 1;
   const above = p.hourlyUsd >= p.minimumHourlyUsd;
   return (
     <Row term="Hourly pay for this task">
@@ -49,7 +50,7 @@ function HourlyRow({ p }: { p: PaymentView }) {
         about ${p.hourlyUsd.toFixed(2)} an hour
       </span>
       <span className="block text-xs font-normal text-ink-3">
-        {work} of work{atTestPrice ? ', at the real CKB price' : ', in test dollars'}. We aim for at least ${p.minimumHourlyUsd.toFixed(2)} an hour.
+        {work} of work{marketPriced ? ', at the real CKB price' : ', in test dollars'}. We aim for at least ${p.minimumHourlyUsd.toFixed(2)} an hour.
       </span>
     </Row>
   );

@@ -1,6 +1,7 @@
 // The first page: what Blitz is, in one screen. An AI asks, a person answers, the money lands.
 // Honest from the start: the money is test money for now, and the examples say they are examples.
 
+import { priceWords, SCREEN_COIN } from '@/lib/format';
 import Link from 'next/link';
 import { StartButton } from '@/components/landing-live';
 import { PhoneDemo } from '@/components/phone-demo';
@@ -9,13 +10,16 @@ import { SpeedEstimate } from '@/components/speed-estimate';
 import { ButtonLink } from '@/components/ui/button';
 import { TEST_QUESTIONS } from '@/lib/contract';
 
-/** Things an AI cannot find out by itself, from all over. Examples, with example prices. */
+// The prices are the ones this site really pays, in its test money.
+const PHOTO_PAY = priceWords(SCREEN_COIN.prices.yes_no + SCREEN_COIN.photoFee);
+
+/** Things an AI cannot find out by itself, from all over. Example questions. */
 const ASKS: { q: string; lang?: string; who: string; pay: string }[] = [
-  { q: 'Can a car get through this street?', who: 'Wrocław, photo', pay: '$0.28' },
-  { q: 'இந்த விளம்பரம் இயல்பாக இருக்கிறதா?', lang: 'ta', who: 'Chennai, Tamil speaker', pay: '$0.04' },
-  { q: 'What does 1 kg of rice cost at this shop today?', who: 'Lagos, photo and number', pay: '$0.28' },
-  { q: 'Is this reply polite enough to send a customer?', who: 'Nairobi, Swahili speaker', pay: '$0.04' },
-  { q: 'The agent wants to refund this order. Approve?', who: 'Anyone, 60 s to decide', pay: '$0.03' },
+  { q: 'Can a car get through this street?', who: 'Wrocław, photo', pay: PHOTO_PAY },
+  { q: 'இந்த விளம்பரம் இயல்பாக இருக்கிறதா?', lang: 'ta', who: 'Chennai, Tamil speaker', pay: priceWords(SCREEN_COIN.prices.choice) },
+  { q: 'What does 1 kg of rice cost at this shop today?', who: 'Lagos, photo and number', pay: priceWords(SCREEN_COIN.prices.number + SCREEN_COIN.photoFee) },
+  { q: 'Is this reply polite enough to send a customer?', who: 'Nairobi, Swahili speaker', pay: priceWords(SCREEN_COIN.prices.yes_no) },
+  { q: 'The agent wants to refund this order. Approve?', who: 'Anyone, 60 s to decide', pay: priceWords(SCREEN_COIN.prices.yes_no) },
 ];
 
 const SWAP = [
@@ -92,7 +96,7 @@ export default function Home() {
             <h2 id="asks-title" className={H2}>
               Things only a person can tell an AI
             </h2>
-            <p className="mt-4 text-ink-3">Examples, with example prices.</p>
+            <p className="mt-4 text-ink-3">Example questions, at our real task prices. Test money for now.</p>
           </div>
           <ul className="divide-y-2 divide-sunk">
             {ASKS.map((a) => (

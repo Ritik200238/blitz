@@ -2,11 +2,15 @@
 //
 //   node --experimental-strip-types src/cli.ts "Is this sentence natural Hindi?" --type yes_no --max 3
 //   node --experimental-strip-types src/cli.ts "Which reads best?" --type choice --options "First|Second|Third" --max 4 --guess 2
-//   node --experimental-strip-types src/cli.ts "How many chairs are in the photo?" --type number --max 5 --workers 3
+//   node --experimental-strip-types src/cli.ts "Does this Tamil ad sound natural?" --type yes_no --max 3 --language ta --workers 3
+//   node --experimental-strip-types src/cli.ts "OK to send this refund note?" --type yes_no --max 3 --signoff --deadline 60 --context "..."
+//   node --experimental-strip-types src/cli.ts "What does 1 litre of milk cost near you, in rupees?" --type number --max 5 --workers 3
 //   (or: npm run ask -- "question" --type yes_no --max 3)
 //
 //   --max       the most to pay ONE person, in CKB
 //   --guess     the AI's own guess: yes / no, an option number starting at 1, or a number
+//   --language  only people who speak this language answer (hi, ta, bn, mr, te, ... see LANGUAGE_NAMES)
+//   --signoff   a human yes before an action: yes/no only, yes = approve; --deadline <seconds> (30-1800, default 120)
 //   --service   send the question to the running demo AI program (shares its spending limit)
 //               instead of paying from this process (which starts with a fresh limit)
 //   --json      print the result as JSON at the end
@@ -17,11 +21,12 @@ import { ConfigError, loadConfig } from './config.ts';
 import { ckb, createAskHuman } from './index.ts';
 import type { AskQuestion, AskResult, Step } from './client/types.ts';
 import { ckbText, describeStep, moneyNote, setMoneyUnit, waitText } from './words.ts';
-import type { AnswerType, AnswerValue } from './wire.ts';
+import { LANGUAGE_NAMES, isLanguageCode, type AnswerType, type AnswerValue } from './wire.ts';
 import { isAnswerType } from './answers.ts';
 
 const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
        [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]
+       [--language <code>] [--signoff [--deadline <seconds>]]
        --balance            show this key's prepaid balance
        --speed [--type t]   how many people are online and how fast they usually answer
        --topup <coins>      get an invoice that adds <coins> to the prepaid balance (pay it from any Fiber wallet)`;
@@ -139,6 +144,9 @@ async function main(): Promise<number> {
         workers: { type: 'string' },
         guess: { type: 'string' },
         context: { type: 'string' },
+        language: { type: 'string' },
+        signoff: { type: 'boolean', default: false },
+        deadline: { type: 'string' },
         service: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -171,6 +179,19 @@ async function main(): Promise<number> {
   }
   if (values.context !== undefined) question.context = values.context;
   if (values.guess !== undefined) question.guess = parseGuess(answerType, values.guess);
+  if (values.language !== undefined) {
+    if (!isLanguageCode(values.language)) return die(`--language must be one of: ${Object.keys(LANGUAGE_NAMES).join(', ')}`);
+    question.language = values.language;
+  }
+  if (values.signoff) {
+    if (answerType !== 'yes_no') return die('--signoff needs --type yes_no (yes = approve)');
+    question.purpose = 'signoff';
+    if (values.deadline !== undefined) {
+      const d = Number(values.deadline);
+      if (!Number.isSafeInteger(d) || d < 30 || d > 1800) return die('--deadline must be whole seconds from 30 to 1800');
+      question.deadlineSeconds = d;
+    }
+  } else if (values.deadline !== undefined) return die('--deadline only goes with --signoff');
 
   let config;
   try {

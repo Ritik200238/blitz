@@ -356,9 +356,24 @@ describe('when things go wrong', () => {
       { ...yesNo, guess: 1 },
       { ...yesNo, maxPrice: 1.5 },
       { ...yesNo, answerType: 'text' as never },
+      { ...yesNo, language: 'klingon' as never },
+      { ...yesNo, purpose: 'vote' as never },
+      { ...yesNo, deadlineSeconds: 60 },
+      { question: 'Send it or hold it?', answerType: 'choice', options: ['Send', 'Hold'], maxPrice: CKB, purpose: 'signoff' } as AskQuestion,
+      { ...yesNo, purpose: 'signoff', deadlineSeconds: 10 } as AskQuestion,
     ];
     for (const q of bad) expect(await ask(q)).toMatchObject({ ok: false, reason: 'bad_request' });
     expect(engine.tasks.size).toBe(0);
+  });
+  it('sends the language, and a sign-off with its deadline', async () => {
+    engine.onAsk = (task) => void engine.humanAnswers(task.id, true);
+    expect(await askHuman({ ...yesNo, language: 'ta' }, deps, FAST)).toMatchObject({ ok: true });
+    expect(await askHuman({ ...yesNo, purpose: 'signoff', deadlineSeconds: 60 }, deps, FAST)).toMatchObject({ ok: true, answer: true });
+    const [plain, signoff] = [...engine.tasks.values()].map((t) => t.req);
+    expect(plain).toMatchObject({ language: 'ta' });
+    expect(plain).not.toHaveProperty('purpose');
+    expect(signoff).toMatchObject({ purpose: 'signoff', deadlineSeconds: 60 });
+    expect(signoff).not.toHaveProperty('language');
   });
   it('two asks at once cannot beat the budget together', async () => {
     deps.limit = new SpendingLimit({ maxPerPayment: 6 * CKB, maxPerWindow: 4 * CKB });

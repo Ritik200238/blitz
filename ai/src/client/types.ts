@@ -1,5 +1,5 @@
 // What askHuman takes and gives back.
-import type { AnswerType, AnswerValue } from '../wire.ts';
+import type { AnswerType, AnswerValue, AskPurpose, LanguageCode } from '../wire.ts';
 
 export interface AskQuestion {
   /** The question a person will read. */
@@ -15,6 +15,12 @@ export interface AskQuestion {
   workers?: 1 | 3;
   /** The AI's own guess. Never shown to the worker; shown next to the human's answer afterwards. */
   guess?: AnswerValue;
+  /** Only people who speak this language may answer, e.g. 'ta' for Tamil (LANGUAGE_NAMES). */
+  language?: LanguageCode;
+  /** 'signoff': ask a person to approve an action before you take it. answerType must be yes_no; true = approve. */
+  purpose?: AskPurpose;
+  /** Sign-offs only: seconds people have to decide, 30 to 1800. Default 120. */
+  deadlineSeconds?: number;
 }
 
 /**

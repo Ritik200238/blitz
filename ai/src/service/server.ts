@@ -71,6 +71,9 @@ function toQuestion(body: unknown): AskQuestion {
   if (b.options !== undefined) q.options = b.options as string[];
   if (b.workers !== undefined) q.workers = b.workers as 1 | 3;
   if (b.guess !== undefined) q.guess = b.guess as boolean | number;
+  if (b.language !== undefined) q.language = b.language as AskQuestion['language'];
+  if (b.purpose !== undefined) q.purpose = b.purpose as AskQuestion['purpose'];
+  if (b.deadlineSeconds !== undefined) q.deadlineSeconds = b.deadlineSeconds as number;
   return q;
 }
 

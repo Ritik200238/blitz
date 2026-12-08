@@ -19,7 +19,7 @@ import { ServerUnreachableError, type BlitzApi, type PaidReply, type StatusReply
 import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
 import { acceptAnswer, secretMatchesHash, unlock } from '../unlock.ts';
-import { MAJORITY_MAX_WORKERS, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
+import { MAJORITY_MAX_WORKERS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
 import { coinInvoiceUdt } from '../coin.ts';
 import { judgeInvoice, parseOffer } from './offer.ts';
 import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
@@ -73,6 +73,13 @@ function questionProblem(q: AskQuestion): boolean {
     if (q.options.some((o) => typeof o !== 'string' || o.trim() === '' || o.trim().length > 80)) return true;
   } else if (q.options !== undefined) return true;
   if (q.guess !== undefined && !isValidAnswer(q.answerType, q.guess, q.options?.length ?? 0)) return true;
+  if (q.language !== undefined && !isLanguageCode(q.language)) return true;
+  if (q.purpose !== undefined && q.purpose !== 'question' && q.purpose !== 'signoff') return true;
+  if (q.purpose === 'signoff') {
+    if (q.answerType !== 'yes_no') return true;
+    const d = q.deadlineSeconds;
+    if (d !== undefined && (!Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > SIGNOFF_DEADLINE.maxSeconds)) return true;
+  } else if (q.deadlineSeconds !== undefined) return true;
   return false;
 }
 
@@ -142,6 +149,11 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (q.options !== undefined) req.options = q.options;
   if (q.workers !== undefined) req.workers = q.workers;
   if (q.guess !== undefined) req.guess = q.guess;
+  if (q.language !== undefined) req.language = q.language;
+  if (q.purpose === 'signoff') {
+    req.purpose = 'signoff';
+    if (q.deadlineSeconds !== undefined) req.deadlineSeconds = q.deadlineSeconds;
+  }
   let price: number;
   let prepaid = false;
   try {

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { ckb, toCkb, type AskHuman, type AskOptions } from '../index.ts';
 import type { AskQuestion, AskResult, Step } from '../client/types.ts';
 import { ckbText, describeStep, moneyNote, moneySymbol, waitText } from '../words.ts';
-import type { AnswerType, AnswerValue } from '../wire.ts';
+import { LANGUAGE_NAMES, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '../wire.ts';
 
 export interface McpServerOptions {
   /** Where the Blitz app runs; receipts are at <appUrl>/receipt/<paymentId>. */
@@ -41,6 +41,21 @@ const askInput = {
   maxPriceCkb: z.number().positive().describe('The most to pay ONE person, in whole coins of the pay coin (the status tool names it). A yes/no question costs 0.3 CKB, 0.03 RUSD or 0.000003 cWBTC.'),
   workers: z.union([z.literal(1), z.literal(3)]).optional().describe('1 (default) or 3. With 3 people the answer most of them gave wins; each is paid.'),
   guess: z.union([z.boolean(), z.number()]).optional().describe('Your own guess, in the same form as the answer (for choice: the option position from 0). Never shown to the worker.'),
+  language: z
+    .enum(Object.keys(LANGUAGE_NAMES) as [LanguageCode, ...LanguageCode[]])
+    .optional()
+    .describe(`Only people who speak this language answer. Use it for anything about how a text sounds to native speakers. Codes: ${Object.entries(LANGUAGE_NAMES).map(([c, n]) => `${c} ${n}`).join(', ')}.`),
+  signoff: z
+    .boolean()
+    .optional()
+    .describe('true: ask a person to approve an action BEFORE you take it (send an email, pay an invoice, publish). Needs answerType yes_no; the answer true means approved. Put what you are about to do in context.'),
+  deadlineSeconds: z
+    .number()
+    .int()
+    .min(SIGNOFF_DEADLINE.minSeconds)
+    .max(SIGNOFF_DEADLINE.maxSeconds)
+    .optional()
+    .describe(`Only with signoff: seconds people have to decide (default ${SIGNOFF_DEADLINE.defaultSeconds}). If nobody decides in time there is no answer and nothing is paid: treat that as "not approved".`),
 };
 
 const askOutput = {
@@ -135,6 +150,12 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
       if (args.context !== undefined) question.context = args.context;
       if (args.workers !== undefined) question.workers = args.workers;
       if (args.guess !== undefined) question.guess = args.guess;
+      if (args.language !== undefined) question.language = args.language;
+      if (args.signoff) {
+        if (args.answerType !== 'yes_no') return fail('A sign-off is answered approve or reject: use answerType yes_no.');
+        question.purpose = 'signoff';
+        if (args.deadlineSeconds !== undefined) question.deadlineSeconds = args.deadlineSeconds;
+      } else if (args.deadlineSeconds !== undefined) return fail('deadlineSeconds only goes with signoff: true.');
 
       const token = extra._meta?.progressToken;
       let progress = 0;

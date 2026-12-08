@@ -18,6 +18,19 @@ export const COIN_UDT: Record<CoinId, ScriptJson | null> = {
 };
 
 export type AnswerType = 'yes_no' | 'choice' | 'number';
+
+/** Languages a question can ask for: only people who speak it may answer (engine contract.ts LANGUAGES). */
+export const LANGUAGE_NAMES = {
+  hi: 'Hindi', ta: 'Tamil', bn: 'Bengali', mr: 'Marathi', te: 'Telugu', kn: 'Kannada', ml: 'Malayalam', gu: 'Gujarati',
+  pa: 'Punjabi', ur: 'Urdu', en: 'English', id: 'Indonesian', sw: 'Swahili', yo: 'Yoruba', ha: 'Hausa', tl: 'Filipino',
+  vi: 'Vietnamese', pt: 'Portuguese', es: 'Spanish', ar: 'Arabic',
+} as const;
+export type LanguageCode = keyof typeof LANGUAGE_NAMES;
+export const isLanguageCode = (v: unknown): v is LanguageCode => typeof v === 'string' && Object.hasOwn(LANGUAGE_NAMES, v);
+/** question: the usual. signoff: "OK to do this?" before an action that cannot be undone (yes_no, true = approve). */
+export type AskPurpose = 'question' | 'signoff';
+/** A sign-off's deadline in seconds (engine contract.ts SIGNOFF_DEADLINE). */
+export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
 /** A majority question with no majority after the first answers asks more people, up to this many (engine contract.ts). */
 export const MAJORITY_MAX_WORKERS = 5;
 /** yes_no -> boolean. choice -> the option's position (0, 1, 2...). number -> a finite number. Nothing else, ever. */
@@ -55,6 +68,12 @@ export interface AskReq {
   guess?: AnswerValue;
   /** The coin the AI pays in. Absent means CKB. */
   coin?: CoinId;
+  /** Only people who speak this language may answer. */
+  language?: LanguageCode;
+  /** 'signoff': approve/reject an action before the AI takes it. Needs answerType yes_no (true = approve). */
+  purpose?: AskPurpose;
+  /** Sign-offs only: how long people have to decide (SIGNOFF_DEADLINE). Default 120. */
+  deadlineSeconds?: number;
 }
 export interface AskRes {
   taskId: string;

@@ -253,7 +253,7 @@ const PRICE: Record<AnswerType, number> = { yes_no: 300_000_000, choice: 400_000
 
 interface FakeTask {
   id: string;
-  req: { question: string; answerType: AnswerType; options?: string[]; maxPrice: number; workers?: number; guess?: unknown };
+  req: { question: string; answerType: AnswerType; options?: string[]; maxPrice: number; workers?: number; guess?: unknown; language?: string; purpose?: string; deadlineSeconds?: number };
   price: number;
   workers: number;
   state: 'open' | 'settled' | 'expired' | 'cancelled' | 'no_agreement';

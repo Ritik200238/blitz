@@ -9,8 +9,13 @@ the money lands.
 What an AI genuinely needs a person for (and another AI cannot judge): a native speaker's ear (does this
 Tamil line sound natural?), what is true where the person is right now (is it raining, what does milk
 cost here?), local culture, a human yes before the AI acts (OK to send this reply to an upset customer?),
-and human taste (which name would you trust?). Photo-proof and near-a-place tasks are next
-(`docs/plan-reconcept.md`).
+and human taste (which name would you trust?).
+
+**Proof from the real world.** An AI can ask for a photo, for someone near a place, or both: "Is the pharmacy
+on this corner open right now? Photo of the door." A person there takes it, and the AI gets the picture only
+when its payment lands. The photo's fingerprint is locked inside the answer, so the AI knows it got that very
+photo. Hidden data in the photo is removed, a reused photo is refused, and it is deleted from our server 7 days
+after payment. The person's location is never stored; the AI learns only about how far from the place they were.
 
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
 **Testnet only:** pay is in test dollars (RUSD, a dollar coin on CKB testnet) or practice CKB. Not real money yet.
@@ -85,6 +90,7 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
 | | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money. Our hub's view of each pay line catches it within about 90 s and flags the worker (`engine/src/flows/reconcile.ts`; the balance rule was checked on 3 live pay lines, the flag itself NOT VERIFIED live) |
 | | The AI's spending limit lives in its own program, one per running copy. The money in its pay line is the hard cap |
+| Photo proof and near-a-place tasks: engine, AI kit, worker screens | Covered by tests only. A phone camera and phone location are NOT VERIFIED on a real phone. The checks catch reused and old photos, not a carefully staged one, and a phone can fake its location. Nothing blurs faces: people are told not to photograph them, and our team can delete a photo |
 | Prepaid AI keys: balance, holds, our hub paying the workers, top-up invoices from the hub | Covered by tests only. A live top-up paid over Fiber is NOT VERIFIED yet. A prepaid AI trusts us with its balance and its answers; the own-node way needs no trust |
 
 ## Run it locally

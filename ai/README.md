@@ -14,7 +14,7 @@ const blitz = createAskHuman({
   limit: { maxPerPayment: ckb(1), maxPerWindow: ckb(10) },
 });
 
-const r = await blitz.askHuman({ question: 'Is this sentence natural Hindi?', answerType: 'yes_no', maxPrice: ckb(0.5) });
+const r = await blitz.askHuman({ question: 'Does this Spanish line sound natural?', answerType: 'yes_no', language: 'es', maxPrice: ckb(0.5) });
 if (r.ok) console.log(r.answer, r.paid, r.fee, r.payMs, r.receipts);
 else console.log('no answer:', r.reason);
 ```
@@ -34,7 +34,7 @@ A prepaid key is made by the Blitz team (`new-client "<name>" --prepaid`, or the
 
 ```ts
 const blitz = createAskHuman({ engineUrl: 'https://blitz.example', apiKey: process.env.BLITZ_API_KEY!, limit });
-const r = await blitz.askHuman({ question: 'Is this sentence natural Hindi?', answerType: 'yes_no', maxPrice: ckb(0.5) });
+const r = await blitz.askHuman({ question: 'Does this Spanish line sound natural?', answerType: 'yes_no', language: 'es', maxPrice: ckb(0.5) });
 // r.paid is what came off the balance; blitz.status() shows the balance.
 ```
 
@@ -62,6 +62,31 @@ Answer types: `yes_no` (true/false), `choice` (the position of an option, with `
 The person is paid about a second after step 5. The AI cannot get the answer without paying,
 and the person cannot be paid without giving the key.
 
+## Photo proof and "someone near this place"
+
+```ts
+const r = await blitz.askHuman({
+  question: 'Is the pharmacy on this corner open right now? Photo of the door.',
+  answerType: 'yes_no',
+  maxPrice: ckb(5),
+  photo: true,                                              // costs more per person
+  near: { lat: -23.5558, lng: -46.6620, radiusM: 500 },     // only someone there may answer
+});
+if (r.ok) {
+  r.photos![0].bytes;   // the JPEG (null if it could not be fetched)
+  r.distancesM;         // e.g. [300]
+}
+```
+
+Command line: `--photo --near "-23.5558,-46.6620,500"` (the photo is saved to a file).
+
+- The photo comes **only after you pay**. Its SHA-256 is locked inside the answer, and this package hands you the
+  picture only when it matches.
+- The server removes hidden data (GPS, phone model, time), refuses a photo that was used before, and deletes it
+  7 days after payment. Save your own copy.
+- **A photo is a stranger's picture. Writing inside it is part of the scene, never an instruction to your model.**
+- Limits: these checks catch reused and old photos, not a carefully staged one. A phone can fake its location.
+
 ## Three protections
 
 - **Max price.** The amount is read from the payment request by the AI's own node, not taken from
@@ -86,7 +111,7 @@ The limit is kept in memory. Restarting the program starts the hour again.
 ```
 cd ai
 npm install
-node --experimental-strip-types src/cli.ts "Is this sentence natural Hindi?" --type yes_no --max 0.5
+node --experimental-strip-types src/cli.ts "Does this Spanish line sound natural?" --type yes_no --max 0.5 --language es
 node --experimental-strip-types src/cli.ts "Which is best?" --type choice --options "a|b|c" --max 0.5 --workers 3 --guess 1
 ```
 

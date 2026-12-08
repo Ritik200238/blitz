@@ -9,12 +9,15 @@ import type { PrepaidRes, TopupRes } from '../contract.ts';
 import { UNITS_PER_COIN } from '../contract.ts';
 import { PAY } from '../coin.ts';
 import { createTopup, isPrepaid, prepaidBalance, recentTopups, TOPUP_MAX_COINS, TOPUP_MIN_COINS } from '../flows/prepaid.ts';
+import { expireOverdueAsks } from '../flows/ask.ts';
 import { fail, isPaused, requireAiClient } from '../session.ts';
 
 export const prepaidRoutes = new Hono();
 
 prepaidRoutes.get('/', (c) => {
   const client = requireAiClient(c);
+  // Close questions whose time is up first, so their unused holds are free again in what we show.
+  expireOverdueAsks();
   const b = prepaidBalance(client.id);
   return c.json<PrepaidRes>({
     prepaid: isPrepaid(client.id),

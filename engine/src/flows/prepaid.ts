@@ -142,6 +142,10 @@ const viewOf = (r: TopupRow): TopupView => ({
 
 /** At most this many unpaid top-up invoices per key, so a key cannot fill our hub with invoices. */
 const MAX_OPEN_TOPUPS = 5;
+/** Top-ups being made right now (asking the hub for the invoice), per key: counted against the cap too. */
+const making = new Map<string, number>();
+/** A top-up the hub cannot tell us about for this long after it ran out is closed (and flagged), so it cannot block the check. */
+const TOPUP_UNCHECKABLE_GRACE_MS = 24 * 3_600_000;
 
 export async function createTopup(aiClientId: string, coins: unknown): Promise<TopupView> {
   if (!isPrepaid(aiClientId)) fail(409, 'not_prepaid', 'This API key pays with its own Fiber node. Ask us to make it a prepaid key.');
@@ -154,19 +158,28 @@ export async function createTopup(aiClientId: string, coins: unknown): Promise<T
   const open = db.prepare("SELECT COUNT(*) AS n FROM prepaid_topups WHERE ai_client_id = ? AND state = 'open' AND expires_at > ?").get(aiClientId, now()) as {
     n: number;
   };
-  if (open.n >= MAX_OPEN_TOPUPS) fail(429, 'too_many_topups', `You have ${open.n} unpaid top-ups. Pay or let them run out first.`);
+  const inFlight = making.get(aiClientId) ?? 0;
+  if (open.n + inFlight >= MAX_OPEN_TOPUPS) fail(429, 'too_many_topups', `You have ${open.n + inFlight} unpaid top-ups. Pay or let them run out first.`);
 
   // Our own secret for the invoice: the hub settles with it when the payment arrives.
   const preimage = `0x${randomBytes(32).toString('hex')}`;
-  const made = await getHub().newInvoice({
-    amount: units,
-    currency: 'Fibt', // testnet only (contract.ts ConfigRes.network)
-    description: `Blitz prepaid top-up, ${coins} ${PAY.symbol}`,
-    payment_preimage: preimage,
-    hash_algorithm: 'sha256',
-    expirySeconds: TOPUP_EXPIRY_S,
-    udtTypeScript: PAY.udt,
-  });
+  making.set(aiClientId, inFlight + 1);
+  let made;
+  try {
+    made = await getHub().newInvoice({
+      amount: units,
+      currency: 'Fibt', // testnet only (contract.ts ConfigRes.network)
+      description: `Blitz prepaid top-up, ${coins} ${PAY.symbol}`,
+      payment_preimage: preimage,
+      hash_algorithm: 'sha256',
+      expirySeconds: TOPUP_EXPIRY_S,
+      udtTypeScript: PAY.udt,
+    });
+  } finally {
+    const left = (making.get(aiClientId) ?? 1) - 1;
+    if (left > 0) making.set(aiClientId, left);
+    else making.delete(aiClientId);
+  }
   const paymentHash = made.invoice.data.payment_hash;
   const at = now();
   const row: TopupRow = {
@@ -199,13 +212,22 @@ export function recentTopups(aiClientId: string, limit = 10): TopupView[] {
 /** Credits top-ups the hub says are paid, and closes those that ran out. Runs on the ticker. */
 export async function topupStep(): Promise<void> {
   const db = getDb();
-  const open = db.prepare("SELECT * FROM prepaid_topups WHERE state = 'open' ORDER BY created_at LIMIT 50").all() as TopupRow[];
+  const open = db.prepare("SELECT * FROM prepaid_topups WHERE state = 'open' ORDER BY created_at LIMIT 200").all() as TopupRow[];
   for (const t of open) {
     let status: string;
     try {
       status = (await getHub().getInvoice(t.payment_hash)).status;
     } catch {
-      continue; // the hub does not answer: ask again next time
+      // The hub does not answer: ask again next time. If it still cannot tell us a day after the invoice ran out
+      // (for example the hub was reset), close it so it cannot block the others, and flag it for our team: if it
+      // was in fact paid, an admin grant makes it right.
+      if (now() > t.expires_at + TOPUP_UNCHECKABLE_GRACE_MS) {
+        const closed = db.prepare("UPDATE prepaid_topups SET state = 'expired' WHERE id = ? AND state = 'open'").run(t.id);
+        if (closed.changes === 1) {
+          logEvent('prepaid.topup_unchecked', {}, { aiClientId: t.ai_client_id, topupId: t.id, amount: t.amount, coin: t.coin, paymentHash: t.payment_hash });
+        }
+      }
+      continue;
     }
     if (status === 'Paid') {
       db.transaction(() => {

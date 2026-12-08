@@ -5,6 +5,7 @@ import { config } from '../../src/config.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { logEvent } from '../../src/events.ts';
 import { insideFunnel } from '../../src/judge/funnel.ts';
+import { visitsByAddress } from '../../src/routes/public.ts';
 import { registerWorker } from '../accounts/helpers.ts';
 
 const app = buildApp();
@@ -12,6 +13,7 @@ const visit = (body: unknown) => app.request('/api/visit', { method: 'POST', hea
 
 beforeEach(() => {
   resetDbForTests();
+  visitsByAddress.clear();
   config.ADMIN_PASSWORD = 'funnel-admin';
 });
 
@@ -20,11 +22,23 @@ describe('invite links', () => {
     const a = await registerWorker(app);
     expect(a.view.inviteCode).toMatch(/^[0-9a-f]{10}$/);
     const b = await registerWorker(app, { ref: a.view.inviteCode });
+    // A different browser (cookie) and address for b, so the invite counts; c and d use made-up codes.
     const c = await registerWorker(app, { ref: 'ffffffffff' }); // nobody's code
     const d = await registerWorker(app, { ref: "x' OR 1=1" });
     const by = (id: string) => (getDb().prepare('SELECT invited_by FROM workers WHERE id = ?').get(id) as { invited_by: string | null }).invited_by;
     expect([by(b.id), by(c.id), by(d.id)]).toEqual([a.id, null, null]);
     expect(b.view.inviteCode).not.toBe(a.view.inviteCode);
+  });
+
+  it('a second wallet from the same browser or address is not an invite', async () => {
+    const a = await registerWorker(app);
+    const again = await registerWorker(app, { ref: a.view.inviteCode, cookie: a.setCookie?.split(';')[0] });
+    expect((getDb().prepare('SELECT invited_by FROM workers WHERE id = ?').get(again.id) as { invited_by: string | null }).invited_by).toBeNull();
+  });
+
+  it('one address cannot inflate the visit count', async () => {
+    for (let i = 0; i < 30; i++) await visit({});
+    expect((getDb().prepare("SELECT count FROM visits WHERE source = 'direct'").get() as { count: number }).count).toBe(20);
   });
 
   it('visits are counted per day and source, and nothing else is kept', async () => {
@@ -65,18 +79,19 @@ describe('sign-up funnel', () => {
 
     const f = insideFunnel(Date.now() + 1000, 7);
     expect(f.all.visits).toBe(2);
-    expect(f.all.steps.map((s) => [s.key, s.people, s.percentOfStart])).toEqual([
-      ['wallet', 2, null],
-      ['test', 2, 100],
-      ['coins', 1, 50],
-      ['payline', 1, 50],
-      ['paid', 1, 50],
+    expect(f.all.steps.map((s) => [s.key, s.people, s.percentOfStart, s.percentOfPrevious])).toEqual([
+      ['visit', 2, null, null],
+      ['wallet', 2, null, 100],
+      ['test', 2, 100, 100],
+      ['coins', 1, 50, 50],
+      ['payline', 1, 50, 100],
+      ['paid', 1, 50, 100],
     ]);
-    expect(f.all.steps[1].medianMsFromPrevious).toBe(90_000); // 60 s and 120 s
-    expect(f.all.steps[2].medianMsFromPrevious).toBe(40_000);
-    expect(f.byInvite.steps[0].people).toBe(1);
+    expect(f.all.steps[2].medianMsFromPrevious).toBe(90_000); // 60 s and 120 s
+    expect(f.all.steps[3].medianMsFromPrevious).toBe(40_000);
+    expect(f.byInvite.steps[1].people).toBe(1);
     expect(f.byInvite.visits).toBe(1);
-    expect(f.direct.steps.map((s) => s.people)).toEqual([1, 1, 1, 1, 1]);
+    expect(f.direct.steps.map((s) => s.people)).toEqual([1, 1, 1, 1, 1, 1]);
     expect(f.topInviterCounts).toEqual([1]);
   });
 

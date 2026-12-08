@@ -56,12 +56,15 @@ export interface SummaryWindow {
 
 /** One step of the sign-up funnel. */
 export interface FunnelStep {
-  key: 'wallet' | 'test' | 'coins' | 'payline' | 'paid';
+  key: 'visit' | 'wallet' | 'test' | 'coins' | 'payline' | 'paid';
   label: string;
   /** People who reached this step (once each). */
   people: number;
-  /** Share of the people who made a wallet, 0-100 with one decimal. null for the first step or no people. */
+  /** Share of the people who made a wallet, 0-100 with one decimal. null for visits and wallet, or no people. */
   percentOfStart: number | null;
+  /** Share of the step before, 0-100 with one decimal: where people drop off. null for the first step or none before.
+   *  Wallet vs visits is rough: visits are per browser per day, not per person. */
+  percentOfPrevious: number | null;
   /** Middle time from the step before to this one. null when nobody reached it. */
   medianMsFromPrevious: number | null;
 }
@@ -70,7 +73,8 @@ export interface FunnelGroup {
   visits: number | null;
   steps: FunnelStep[];
 }
-/** GET /api/inside/funnel?days=7: people who signed up in the last `days` days, demo worker left out. */
+/** GET /api/inside/funnel?days=7: people who signed up in the last `days` whole UTC days (today included), demo worker left out.
+ *  Visits use the same days. */
 export interface FunnelRes {
   generatedAt: number;
   days: number;

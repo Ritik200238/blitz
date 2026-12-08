@@ -41,13 +41,17 @@ function firstTimes(event: string, ids: string[]): Map<string, number> {
   return out;
 }
 
-function group(people: PersonRow[], times: Map<string, number>[], visits: number | null): FunnelGroup {
+const pct = (part: number, whole: number): number | null => (whole === 0 ? null : Math.round((part / whole) * 1000) / 10);
+
+function group(people: PersonRow[], times: Map<string, number>[], visits: number): FunnelGroup {
   const made = people.length;
   const steps: FunnelStep[] = [
-    { key: 'wallet', label: 'Made a wallet (signed up)', people: made, percentOfStart: null, medianMsFromPrevious: null },
+    { key: 'visit', label: 'Opened the site (visits, rough)', people: visits, percentOfStart: null, percentOfPrevious: null, medianMsFromPrevious: null },
+    { key: 'wallet', label: 'Made a wallet (signed up)', people: made, percentOfStart: null, percentOfPrevious: pct(made, visits), medianMsFromPrevious: null },
   ];
   // Time of the step before, per person: starts at sign-up.
   let before = new Map(people.map((p) => [p.id, p.created_at]));
+  let previous = made;
   STEP_EVENTS.forEach((s, i) => {
     const at = times[i];
     const reached = people.filter((p) => at.has(p.id));
@@ -59,16 +63,22 @@ function group(people: PersonRow[], times: Map<string, number>[], visits: number
       key: s.key,
       label: s.label,
       people: reached.length,
-      percentOfStart: made === 0 ? null : Math.round((reached.length / made) * 1000) / 10,
+      percentOfStart: pct(reached.length, made),
+      percentOfPrevious: pct(reached.length, previous),
       medianMsFromPrevious: median(gaps),
     });
     before = new Map(reached.map((p) => [p.id, at.get(p.id) as number]));
+    previous = reached.length;
   });
   return { visits, steps };
 }
 
+/** Midnight UTC of the day `at` falls on. */
+const utcDayStart = (at: number): number => Math.floor(at / DAY_MS) * DAY_MS;
+
 export function insideFunnel(at: number, days: number): FunnelRes {
-  const since = at - days * DAY_MS;
+  // Whole UTC days, today included, for both sign-ups and visits (visits are only counted per day).
+  const since = utcDayStart(at) - (days - 1) * DAY_MS;
   const people = roAll<PersonRow>(
     'SELECT id, created_at, (invited_by IS NOT NULL) AS invited FROM workers WHERE is_demo = 0 AND created_at >= ? ORDER BY created_at',
     since,

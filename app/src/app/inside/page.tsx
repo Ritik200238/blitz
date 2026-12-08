@@ -17,20 +17,20 @@ const FUNNEL_EVERY_MS = 30_000;
 
 /** One funnel group as a table: people per step, share of sign-ups, usual time from the step before. */
 function FunnelTable({ title, g }: { title: string; g: FunnelGroup }) {
-  const top = Math.max(1, g.steps[0]?.people ?? 0);
+  const top = Math.max(1, ...g.steps.map((s) => s.people));
   return (
     <div>
-      <h3 className="mb-2 text-sm font-semibold text-ink-2">
-        {title}
-        {g.visits !== null && <span className="font-normal text-ink-3"> · {g.visits} visits (one per browser per day)</span>}
-      </h3>
+      <h3 className="mb-2 text-sm font-semibold text-ink-2">{title}</h3>
       <ol className="flex flex-col gap-1.5">
         {g.steps.map((s) => (
           <li key={s.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 text-sm">
             <div className="min-w-0">
               <div className="flex justify-between gap-2">
                 <span className="truncate text-ink">{s.label}</span>
-                <span className="font-mono text-ink">{s.people}{s.percentOfStart !== null ? ` · ${s.percentOfStart}%` : ''}</span>
+                <span className="font-mono text-ink" title={s.percentOfStart !== null ? `${s.percentOfStart}% of sign-ups` : undefined}>
+                  {s.people}
+                  {s.percentOfPrevious !== null ? ` · ${s.percentOfPrevious}% of the step before` : ''}
+                </span>
               </div>
               <div className="mt-0.5 h-1.5 rounded-full bg-sunk" aria-hidden>
                 <div className="h-1.5 rounded-full bg-money" style={{ width: `${Math.round((s.people / top) * 100)}%` }} />
@@ -355,8 +355,8 @@ export default function InsidePage() {
           </section>
 
           <section className={CARD} aria-labelledby="h-funnel">
-            <h2 id="h-funnel" className="font-display text-xl font-semibold text-ink">Sign-up funnel (last 7 days)</h2>
-            <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo worker is left out. Visits are a rough count: nothing about a visitor is kept.</p>
+            <h2 id="h-funnel" className="font-display text-xl font-semibold text-ink">Sign-up funnel (last 7 days, today included)</h2>
+            <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo worker is left out. Visits are a rough count, one per browser per day: nothing about a visitor is kept.</p>
             {funnel ? (
               <div className="flex flex-col gap-5">
                 <FunnelTable title="Everyone" g={funnel.all} />

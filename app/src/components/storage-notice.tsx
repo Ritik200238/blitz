@@ -23,8 +23,7 @@ export function StorageNotice() {
   return (
     <Notice tone="wait" className="mb-6" title="This browser may clear your wallet when space runs low">
       <p>
-        Your wallet lives only in this browser. Cash out often, so your money is on the chain and not only here.
-        Adding Blitz to your home screen makes the browser more likely to keep it.
+        Your wallet lives only in this browser. Save its backup file on the Earnings page, and cash out often. Adding Blitz to your home screen makes the browser more likely to keep it.
       </p>
       <button type="button" onClick={close} className="mt-2 min-h-11 text-sm font-medium underline underline-offset-2">
         Got it

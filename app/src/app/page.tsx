@@ -52,7 +52,7 @@ const GOOD_TO_KNOW = [
   },
   {
     title: 'Your wallet lives in this browser',
-    text: 'Use the same browser each time. Clearing its saved data removes the wallet.',
+    text: 'Use the same browser each time. Clearing its saved data removes the wallet, so save the backup file on your earnings page.',
   },
 ];
 

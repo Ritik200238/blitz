@@ -9,6 +9,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { CashOut } from '@/components/cash-out';
 import { OnChainBalance } from '@/components/on-chain-balance';
+import { RecoverLine } from '@/components/recover-line';
+import { WalletBackup } from '@/components/wallet-backup';
 import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
@@ -97,6 +99,7 @@ function Earnings() {
           </div>
         </dl>
 
+        <RecoverLine />
         <Hourly earnings={e} />
         <Trust worker={worker} />
         {worker.inviteCode && (
@@ -172,6 +175,9 @@ function Earnings() {
           </p>
           <div className="mt-3">
             <CashOut />
+          </div>
+          <div className="mt-3">
+            <WalletBackup />
           </div>
           {/* After a close, forced or not, the chain is the truth about what reached the worker's address. */}
           {worker && (worker.payLineState === 'closing' || worker.payLineState === 'closed') && (

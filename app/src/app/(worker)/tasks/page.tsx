@@ -10,6 +10,7 @@ import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
 import { LanguagePicker } from '@/components/language-picker';
 import { LockedTasks } from '@/components/locked-tasks';
+import { RecoverLine } from '@/components/recover-line';
 import { PhotoCapture } from '@/components/photo-capture';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
 import { Countdown, TaskTags } from '@/components/task-tags';
@@ -324,6 +325,7 @@ function TasksFlow() {
                 {locationError && <p className="mt-2 font-semibold text-bad">{locationError}</p>}
               </Notice>
             )}
+            <RecoverLine />
             {hidden && worker && <LockedTasks level={worker.level} count={hidden.levelHidden + hidden.photoHidden} />}
             {listError && tasks === null ? (
               <Notice

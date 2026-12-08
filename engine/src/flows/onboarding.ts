@@ -57,6 +57,8 @@ const OPEN_RETRY_GAP_MS = 2_000;
 const OPEN_ROUND_COOLDOWN_MS = 60_000;
 /** One opening blocks the others at most this long (ready took 47-78 s in our tests). */
 const OPEN_LANE_MS = 3 * 60_000;
+/** ...and not at all once its page has gone quiet, after this long (so a reload or a blip does not count). */
+const OPEN_GONE_AFTER_MS = 40_000;
 /** The hub shows a channel right after open_channel returns; if it is gone this long after, the open failed. */
 const OPEN_APPEAR_GRACE_MS = 15_000;
 /** An opening that is still not ready after this long is marked failed (the worker probably left). */
@@ -544,7 +546,11 @@ async function openNext(): Promise<void> {
   if (isPaused()) return;
   const db = getDb();
   const at = now();
-  const busy = db.prepare("SELECT 1 FROM workers WHERE channel_state = 'opening' AND channel_opened_at > ? LIMIT 1").get(at - OPEN_LANE_MS);
+  // Someone who closed their page cannot finish the opening, so they must not hold everyone behind them. (If
+  // their funding still has our coins tied up, the next try is refused and simply tried again.)
+  const busy = workersWhere("channel_state = 'opening' AND channel_opened_at > ?", at - OPEN_LANE_MS).some(
+    (w) => at - (w.channel_opened_at ?? 0) < OPEN_GONE_AFTER_MS || (w.hub_connected === 1 && syncedRecently(w.id, at)),
+  );
   if (busy) return;
 
   const candidates = workersWhere(

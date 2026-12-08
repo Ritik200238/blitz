@@ -338,6 +338,19 @@ describe('pay line', () => {
     expect(fiber.count('open_channel')).toBe(2);
   });
 
+  it('someone who closed their page does not hold the next person up', async () => {
+    const gone = online();
+    const next = online();
+    await payLineStep();
+    expect(worker(gone.id).channel_state).toBe('opening');
+    // A minute ago the opening started, and the page has not synced since.
+    getDb().prepare('UPDATE workers SET channel_opened_at = ? WHERE id = ?').run(Date.now() - 60_000, gone.id);
+    noteSync(gone.id, Date.now() - 60_000);
+    keepOnline(next.id);
+    await payLineStep();
+    expect(worker(next.id).channel_state).toBe('opening');
+  });
+
   it('ready: stores id, outpoint and time, and releases only that worker\'s queued pay', async () => {
     const a = online();
     const other = online({ channel_state: 'failed', channel_attempts: 20 });

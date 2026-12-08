@@ -2,13 +2,15 @@
 // Everything the screens need is the BlitzWallet interface in ./types.
 
 import type { InvoiceRequest, LastHop } from '@/lib/contract';
-import { SHANNONS_PER_CKB } from '@/lib/contract';
+import { COINS, SHANNONS_PER_CKB } from '@/lib/contract';
+import { SCREEN_COIN } from '@/lib/format';
 import { numberToHex, samePubkey, strip0x, with0x } from './hex';
 import { InvoiceBook } from './invoiceBook';
 import { DamagedKeysError, loadOrCreateKeys, publicKeyHex } from './keys';
 import { signLoginNonce } from './login';
 import { bootNode, canReachSafetyWatcher, type BootedNode, type RawChannel, type RawInvoiceResult, type RawPeer } from './node';
-import { isUnansweredRequest, NO_PAY_LINE, outpointString, pickPayLine, readyChannel, samePayLine } from './payLine';
+import { inCoin, isUnansweredRequest, NO_PAY_LINE, outpointString, pickPayLine, readyChannel, readyChannelsAnyCoin, samePayLine } from './payLine';
+import type { Script } from '@fiber-pay/sdk/browser';
 import { CallQueue, type Priority } from './queue';
 import { lockAnswer } from './swap';
 import { acquireTabLock, type TabLock } from './tabLock';
@@ -36,8 +38,12 @@ const VERIFY_FOR_MS = 5000;
 const ACCEPT_AFTER_MS = 45_000;
 const ACCEPT_RETRY_MS = 30_000;
 const ACCEPT_MAX_TRIES = 3;
-/** What the wallet puts into the pay line when it answers by hand: 100 CKB, the amount used in our tests. */
-const ACCEPT_FUNDING = 100n * BigInt(SHANNONS_PER_CKB);
+/**
+ * What the wallet puts into the pay line when it answers by hand: 100 CKB for a CKB pay line (the amount used
+ * in our tests). For a token pay line it is in token units, and the worker has none: 0, as when it is
+ * accepted by itself (spike/token-test: the accepting side put in no tokens, only its CKB reserve).
+ */
+const ACCEPT_FUNDING = SCREEN_COIN.udt ? 0n : 100n * BigInt(SHANNONS_PER_CKB);
 /** Invoices are good for one hour (docs/ARCHITECTURE.md). */
 const INVOICE_EXPIRY_S = 3600;
 /** Fee rate for closing the pay line: the node's documented default (shannons per 1000 weight). */
@@ -506,7 +512,9 @@ class Wallet implements BlitzWallet {
 
     // The payer reaches this wallet over its private pay line with our server, so the invoice must come with
     // a hint that names that pay line. Read it fresh.
-    const channel = readyChannel(await this.listChannels(session, undefined, 'user'), session.hub);
+    // The pay line in the payment's coin: an invoice in one coin is paid over a pay line in that coin.
+    if (!COINS[req.coin]) throw new WalletError('This pay request is not valid.', 'bad_request');
+    const channel = readyChannel(await this.listChannels(session, undefined, 'user'), session.hub, COINS[req.coin]);
     const outpoint = channel ? outpointString(channel.channel_outpoint) : null;
     if (!channel || !outpoint) throw new WalletError(PLAIN.noPayLine, 'no_pay_line');
 
@@ -518,6 +526,8 @@ class Wallet implements BlitzWallet {
         node.newInvoice({
           amount: numberToHex(req.amount),
           currency: 'Fibt',
+          // In the payment's coin. Our server refuses an invoice in any other (engine fiber/invoice.ts).
+          ...(COINS[req.coin].udt ? { udt_type_script: COINS[req.coin].udt as unknown as Script } : {}),
           payment_preimage: locked.secret,
           hash_algorithm: 'sha256',
           // Without this, a payment that carries a routing hint is refused
@@ -564,27 +574,31 @@ class Wallet implements BlitzWallet {
     const session = this.requireSession();
     const info = this.state.info;
     if (!session.hub || !info) throw new WalletError('There is no open pay line to cash out.', 'no_pay_line');
-    const channel = readyChannel(await this.listChannels(session, undefined, 'user'), session.hub);
+    // Every pay line with our server, the pay coin's first: one left from an older coin is emptied too.
+    const open = readyChannelsAnyCoin(await this.listChannels(session, undefined, 'user'), session.hub).sort((a, b) => Number(inCoin(b)) - Number(inCoin(a)));
+    const channel = open[0];
     if (!channel) throw new WalletError('There is no open pay line to cash out.', 'no_pay_line');
 
     // fiber-docs build/close-channel.mdx, FIBER-GUIDE block 10: close together with our server, money goes to
     // the wallet's own address.
-    await this.call(
-      session,
-      'shutdown_channel',
-      (node) =>
-        node.shutdownChannel({
-          channel_id: with0x(channel.channel_id),
-          close_script: {
-            code_hash: with0x(info.lockScript.code_hash),
-            hash_type: info.lockScript.hash_type as 'type' | 'data' | 'data1' | 'data2',
-            args: with0x(info.lockScript.args),
-          },
-          fee_rate: numberToHex(CLOSE_FEE_RATE),
-        }),
-      'user',
-      60_000,
-    );
+    for (const line of open) {
+      await this.call(
+        session,
+        'shutdown_channel',
+        (node) =>
+          node.shutdownChannel({
+            channel_id: with0x(line.channel_id),
+            close_script: {
+              code_hash: with0x(info.lockScript.code_hash),
+              hash_type: info.lockScript.hash_type as 'type' | 'data' | 'data1' | 'data2',
+              args: with0x(info.lockScript.args),
+            },
+            fee_rate: numberToHex(CLOSE_FEE_RATE),
+          }),
+        'user',
+        60_000,
+      );
+    }
     this.set({ payLine: { ...this.state.payLine, state: 'closing' } });
 
     // The closing transaction is known once both sides have signed it.

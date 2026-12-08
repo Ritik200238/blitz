@@ -6,7 +6,9 @@
 // The SDK is imported here with import(), never at the top of a file, so that server rendering and
 // `next build` never load it (it needs Worker, SharedArrayBuffer and IndexedDB).
 
-import type { FiberBrowserNode, FiberWasmFactory } from '@fiber-pay/sdk/browser';
+import type { FiberBrowserNode, FiberWasmFactory, UdtWhitelistEntry } from '@fiber-pay/sdk/browser';
+import type { CoinInfo } from '@/lib/contract';
+import { SCREEN_COIN } from '@/lib/format';
 import { strip0x } from './hex';
 import type { WalletKeys } from './keys';
 
@@ -41,6 +43,8 @@ export interface RawChannel {
   state: { state_name: string; state_flags?: string | string[] };
   local_balance: string;
   remote_balance: string;
+  /** The token the pay line is in; null/absent for CKB. Balances are then in that token's units. */
+  funding_udt_type_script?: { code_hash: string; hash_type: string; args: string } | null;
   enabled?: boolean;
   tlc_expiry_delta: string;
   tlc_fee_proportional_millionths: string;
@@ -88,6 +92,24 @@ export class ConfigPatchError extends Error {
 }
 
 /** Applies the testnet fix. Throws if the config does not look the way the fix expects. */
+/**
+ * The pay coin's token for the wallet's udt_whitelist (Fiber config), so it can join a pay line in that token
+ * and make invoices in it. Without an entry the SDK lists RUSD only (sdk dist, TESTNET_RUSD_UDT), and that
+ * entry only auto-accepts a pay line of 10 RUSD or more. Ours start smaller, and the only peer this wallet
+ * ever has is our server's wallet (no bootnodes; a browser cannot be dialled), so any amount is accepted.
+ * Fiber: is_udt_type_auto_accept in fiber-lib ckb/contracts.rs (amount >= auto_accept_amount).
+ */
+export function udtConfig(coin: CoinInfo): { udtWhitelist?: UdtWhitelistEntry[] } {
+  if (!coin.udt || !coin.udtCellDep) return {};
+  const dep = coin.udtCellDep;
+  const cellDep =
+    'type_id' in dep
+      ? { typeId: dep.type_id }
+      : { cellDep: { outPoint: { txHash: dep.cell_dep.out_point.tx_hash, index: dep.cell_dep.out_point.index }, depType: dep.cell_dep.dep_type } };
+  // The SDK's Script type wants 0x-template strings; ours are the same values as plain strings.
+  return { udtWhitelist: [{ name: coin.symbol, script: coin.udt, cellDeps: [cellDep], autoAcceptAmount: '1' } as unknown as UdtWhitelistEntry] };
+}
+
 export function applyTestnetFix(config: string): { config: string; replaced: number } {
   if (!/^\s*chain:\s*testnet\s*$/m.test(config)) throw new ConfigPatchError('this is not a testnet config');
   const replaced = config.split(OBSOLETE_AUTH_TX).length - 1;
@@ -200,7 +222,7 @@ export async function bootNode(keys: WalletKeys, watchDoorUrl: string | null): P
     // The SDK wipes its copy of the keys when the node stops, so give it its own copies.
     credential: new sdk.RawKeyCredentialProvider(keys.fiberKey.slice(), keys.ckbKey.slice(), keys.id),
     // No public bootnodes: this wallet only ever talks to our server's wallet.
-    nodeConfig: { bootnodes: [], logLevel: 'info' },
+    nodeConfig: { bootnodes: [], logLevel: 'info', ...udtConfig(SCREEN_COIN) },
   });
 
   try {

@@ -1,5 +1,7 @@
 // Reads the pay line with our server out of the node's channel list. Pure functions, no node calls.
 
+import type { CoinInfo } from '@/lib/contract';
+import { SCREEN_COIN } from '@/lib/format';
 import { hexToNumber, samePubkey, toHex, fromHex } from './hex';
 import type { RawChannel } from './node';
 import type { PayLineView } from './types';
@@ -76,7 +78,7 @@ export function pickPayLine(channels: RawChannel[], pending: RawChannel[], hubPu
   let best: PayLineView = NO_PAY_LINE;
   const seen = new Set<string>();
   for (const channel of [...channels, ...pending]) {
-    if (!samePubkey(channel.pubkey, hubPubkey)) continue;
+    if (!samePubkey(channel.pubkey, hubPubkey) || !inCoin(channel)) continue;
     if (seen.has(channel.channel_id)) continue;
     seen.add(channel.channel_id);
     const view = toView(channel);
@@ -85,8 +87,22 @@ export function pickPayLine(channels: RawChannel[], pending: RawChannel[], hubPu
   return best;
 }
 
-export function readyChannel(channels: RawChannel[], hubPubkey: string): RawChannel | null {
-  return channels.find((c) => samePubkey(c.pubkey, hubPubkey) && stateName(c) === 'CHANNEL_READY') ?? null;
+/** True when the pay line is in this coin (a token's type script, or CKB when the coin has none). */
+export function inCoin(channel: RawChannel, coin: CoinInfo = SCREEN_COIN): boolean {
+  const f = channel.funding_udt_type_script ?? null;
+  if (!coin.udt || !f) return !coin.udt && !f;
+  const low = (x: string) => x.replace(/^0x/i, '').toLowerCase();
+  return low(f.code_hash) === low(coin.udt.code_hash) && f.hash_type === coin.udt.hash_type && low(f.args) === low(coin.udt.args);
+}
+
+/** The ready pay line with our server in the pay coin. One in an older coin cannot be paid over. */
+export function readyChannel(channels: RawChannel[], hubPubkey: string, coin: CoinInfo = SCREEN_COIN): RawChannel | null {
+  return channels.find((c) => samePubkey(c.pubkey, hubPubkey) && stateName(c) === 'CHANNEL_READY' && inCoin(c, coin)) ?? null;
+}
+
+/** Every ready pay line with our server, in any coin: cash-out empties them all. */
+export function readyChannelsAnyCoin(channels: RawChannel[], hubPubkey: string): RawChannel[] {
+  return channels.filter((c) => samePubkey(c.pubkey, hubPubkey) && stateName(c) === 'CHANNEL_READY');
 }
 
 /**

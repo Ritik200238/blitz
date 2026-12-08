@@ -13,7 +13,7 @@ const NEEDS = [
     tag: '01 · Eyes on the real world',
     title: 'Ground truth, right now',
     asks: [
-      'Is the pharmacy on MG Road open right now? Photo of the door.',
+      'Is the pharmacy on Rua Augusta open right now? Photo of the door.',
       'Shelf price of 1 kg rice at this store today?',
       'Is this street flooded? Photo.',
       'Is there really a shop at this address? Photo of the sign.',
@@ -39,7 +39,7 @@ const NEEDS = [
 ];
 
 const FIELD: { scene: Scene; cap: string; who: string }[] = [
-  { scene: 'door', cap: 'Is the pharmacy on MG Road open right now? Photo of the door.', who: 'eyes on the world · yes/no + photo' },
+  { scene: 'door', cap: 'Is the pharmacy on Rua Augusta open right now? Photo of the door.', who: 'eyes on the world · yes/no + photo' },
   { scene: 'shelf', cap: 'Shelf price of 1 kg rice at this store today?', who: 'eyes on the world · number + photo' },
   { scene: 'flood', cap: 'Is this street flooded? Photo.', who: 'eyes on the world · yes/no + photo' },
   { scene: 'voice', cap: 'Does this Tamil ad sound natural, or machine-made?', who: 'native speaker · pick one' },

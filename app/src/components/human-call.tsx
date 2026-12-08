@@ -28,8 +28,8 @@ interface ExampleCall {
 const EXAMPLE_CALLS: ExampleCall[] = [
   {
     from: 'AI travel agent',
-    near: 'MG Road, Chennai',
-    q: 'Is the pharmacy on MG Road open right now? Photo of the door.',
+    near: 'Rua Augusta, São Paulo',
+    q: 'Is the pharmacy on Rua Augusta open right now? Photo of the door.',
     scene: 'door',
     lines: [['Taken by', 'a person 1.2 km away'], ['Answer', 'YES · photo attached'], ['Check', 'photo is fresh · passed']],
   },

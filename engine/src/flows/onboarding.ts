@@ -461,8 +461,13 @@ function markReady(w: WorkerRow, ch: FiberChannel): void {
 }
 
 /** One try to open did not work. Inside a round the next try comes 2 s later; a full round ends in 'failed'. */
+/** Only our server puts the token into a pay line, so this means our own coins are tied up in another opening. */
+const OUR_COINS_BUSY = /UDT owner cells/i;
+
 function openFailed(w: WorkerRow, attempts: number, error: string): void {
-  const roundOver = attempts % OPEN_TRIES_PER_ROUND === 0;
+  // Not the person's fault: it does not use up one of their tries.
+  if (OUR_COINS_BUSY.test(error)) attempts -= 1;
+  const roundOver = attempts > 0 && attempts % OPEN_TRIES_PER_ROUND === 0 && !OUR_COINS_BUSY.test(error);
   getDb()
     .prepare('UPDATE workers SET channel_state = ?, channel_attempts = ?, channel_error = ?, channel_opened_at = ? WHERE id = ?')
     .run(roundOver ? 'failed' : 'none', attempts, error, now(), w.id);
@@ -490,15 +495,18 @@ async function watchOpening(): Promise<void> {
         /* older nodes do not know only_pending; the generic reason stands */
       }
       openFailed(w, w.channel_attempts, why);
-    } else if (age > OPEN_GIVE_UP_MS) {
-      // Still half-open. Drop it on the hub too, or it hangs there for good (seen live: one stayed 7 hours).
+    } else if (age > OPEN_GIVE_UP_MS || (age > OPEN_LANE_MS && !(w.hub_connected === 1 && syncedRecently(w.id, now())))) {
+      // Still half-open. Drop it on the hub too, or it hangs there for good (seen live: one stayed 7 hours) and
+      // keeps our coins tied up, so nobody else's line can open. Sooner when the person has left.
+      let refused = false;
       for (const ch of channels) {
         try {
           await hub.abandonChannel(ch.channel_id);
         } catch {
-          /* the node refuses when the funding may already be on its way: then it is left to finish */
+          refused = true; // the funding may already be on its way: then it is left to finish
         }
       }
+      if (refused && age <= OPEN_GIVE_UP_MS) continue;
       getDb().prepare("UPDATE workers SET channel_state = 'failed', channel_error = ? WHERE id = ?").run('the pay line did not become ready in time', w.id);
       logEvent('payline.failed', { workerId: w.id }, { error: 'not ready in time', seconds: Math.round(age / 1000), final: false });
     }

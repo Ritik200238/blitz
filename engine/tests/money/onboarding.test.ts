@@ -492,6 +492,41 @@ describe('pay line', () => {
   });
 });
 
+describe('openings that go wrong for reasons that are not the person', () => {
+  const waiting = (n: string) => addWorker({ pubkey: '02' + n.repeat(32), test_state: 'passed', coins_state: 'confirmed', hub_connected: 1 });
+
+  it('our own token coins being busy does not use up a try', async () => {
+    const w = waiting('a1');
+    fiber.peers.add(w.pubkey);
+    noteSync(w.id);
+    await payLineStep();
+    expect(worker(w.id).channel_state).toBe('opening');
+    Object.assign(fiber.channels.get(w.pubkey)![0], {
+      failure_detail: 'Insufficient cells available for funding: can not find enough UDT owner cells for funding transaction',
+    });
+    later(16_000);
+    noteSync(w.id);
+    await payLineStep();
+    expect(events('payline.retry')).toHaveLength(1);
+    expect(events('payline.failed')).toHaveLength(0);
+    expect(worker(w.id).channel_attempts).toBeLessThanOrEqual(1);
+  });
+
+  it('a half-open line of someone who left is dropped after 3 minutes, so it stops holding our coins', async () => {
+    const w = waiting('b2');
+    fiber.peers.add(w.pubkey);
+    noteSync(w.id);
+    await payLineStep();
+    expect(worker(w.id).channel_state).toBe('opening');
+    setWorker(w.id, { hub_connected: 0 });
+    fiber.peers.delete(w.pubkey);
+    later(3 * 60_000 + 1_000);
+    await payLineStep();
+    expect(fiber.count('abandon_channel')).toBe(1);
+    expect(worker(w.id).channel_state).toBe('failed');
+  });
+});
+
 describe('pay line closing (the worker cashed out)', () => {
   const readyWorker = () => {
     const pubkey = '03' + 'cd'.repeat(32);

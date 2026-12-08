@@ -26,9 +26,9 @@ const TYPES: { id: AnswerType; label: string }[] = [
   { id: 'number', label: 'A number' },
 ];
 const EXAMPLES: Record<AnswerType, string> = {
-  yes_no: 'Is "यह वाक्य सही है" natural Hindi?',
-  choice: 'Which greeting sounds most natural to a friend?',
-  number: 'How many people can sit at a normal chai stall bench?',
+  yes_no: 'An AI support agent wants to send this to an upset customer: "As per policy, nothing can be done." OK to send?',
+  choice: 'Which name would make you trust a new home-food delivery service more?',
+  number: 'In your area today, what does 1 litre of milk cost, in rupees?',
 };
 const TONE_DOT: Record<Tone, string> = { plain: 'bg-ink-3', wait: 'bg-wait', money: 'bg-money', bad: 'bg-bad' };
 
@@ -193,7 +193,7 @@ export default function BeTheAiPage() {
         <p className="text-sm font-semibold uppercase tracking-wide text-ink-3">Blitz · for AI builders</p>
         <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Be the AI</h1>
         <p className="mt-2 text-ink-2">
-          Ask a real person a small question. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
+          Ask a real person something an AI cannot answer alone: a native speaker’s ear, local truth, a human yes. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
           opens when the person has been paid. Practice money only.
         </p>
       </header>

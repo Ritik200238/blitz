@@ -8,7 +8,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Gate } from '@/components/gate';
 import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
+import { LanguagePicker } from '@/components/language-picker';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
+import { Countdown, TaskTags } from '@/components/task-tags';
 import { TaskResult } from '@/components/task-result';
 import { Blocked, CoinsDenied, PayLineClosed } from '@/components/work-states';
 import { Button } from '@/components/ui/button';
@@ -170,8 +172,10 @@ function TasksFlow() {
           All tasks
         </Button>
         <article className="mt-3 rounded-card border border-line bg-card p-5 sm:p-7">
+          <TaskTags task={task} className="mb-3" />
           <p className="mb-4 text-sm text-ink-3">
-            {ANSWER_TYPE_LABEL[task.answerType]} · about {task.estSeconds} s · no time limit
+            {task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]} · about {task.estSeconds} s ·{' '}
+            {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : 'no time limit'}
           </p>
           <Question
             task={task}
@@ -225,6 +229,7 @@ function TasksFlow() {
     >
       <div className="space-y-4">
         <SetupStrip />
+        <LanguagePicker />
 
         {justReady && (
           <Notice tone="good" title="Your pay line is ready">

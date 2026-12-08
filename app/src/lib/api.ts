@@ -13,6 +13,8 @@ import type {
   ConfigRes,
   InvoiceReq,
   InvoiceRes,
+  LanguageCode,
+  LanguagesReq,
   PaymentsRes,
   OnChainRes,
   ReceiptRes,
@@ -123,7 +125,7 @@ export function readJudgeCode(): string | undefined {
 
 // ---- transport ----
 interface CallOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
   body?: unknown;
   auth?: boolean;
   timeoutMs?: number;
@@ -182,6 +184,7 @@ async function call<T>(path: string, { method = 'GET', body, auth = true, timeou
 }
 
 const post = <T>(path: string, body: unknown, opts: CallOptions = {}) => call<T>(path, { ...opts, method: 'POST', body });
+const put = <T>(path: string, body: unknown, opts: CallOptions = {}) => call<T>(path, { ...opts, method: 'PUT', body });
 const id = (s: string) => encodeURIComponent(s);
 
 // ---- the calls (contract.ts is the source of truth for every shape) ----
@@ -196,6 +199,8 @@ export const api = {
   getTest: () => call<TestGetRes>('/worker/test'),
   postTest: (req: TestPostReq) => post<TestPostRes>('/worker/test', req),
 
+  /** Which languages this worker speaks; answers with the updated WorkerView. */
+  setLanguages: (languages: LanguageCode[]) => put<WorkerView>('/worker/languages', { languages } satisfies LanguagesReq),
   tasks: () => call<TasksRes>('/worker/tasks'),
   startTask: (taskId: string) => post<StartRes>(`/worker/tasks/${id(taskId)}/start`, {}),
   answerTask: (taskId: string, req: AnswerReq) => post<AnswerRes>(`/worker/tasks/${id(taskId)}/answer`, req),

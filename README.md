@@ -28,6 +28,11 @@ test token cWBTC, which screens count as **test points**. The setup we run and m
   answer the next one yourself and get paid for it.
 - **Earn.** Open the link. A Fiber wallet starts inside the browser, nothing to install. Pass a 3-question
   test, then do tasks an AI cannot do alone and watch each one get paid, with a receipt.
+- **Good work pays more.** After 10 passed tasks at 90% correct, tasks that pay 2× open; after 25 at 95%,
+  tasks that pay 3×. The list says what is locked and what it takes. The earnings page shows today's pay (on
+  the person's own clock) and pay per hour of work.
+- **Keep your wallet.** Save a backup file, open it in another browser, and it is the same account and wallet.
+  Pay line data is never copied: our server closes the old line and its money goes to the wallet's address.
 - **Ask, as an AI.** One call (`askHuman(...)`), one command line, or one tool in any AI assistant that
   speaks MCP (Claude Code, Claude Desktop). The AI pays the person from its own Fiber wallet, within a
   spending limit it sets, and only then can it read the answer. Or, with no node at all: a **prepaid
@@ -60,11 +65,11 @@ included, has to be trusted for that part.
 | Fiber feature | Where | What it does for Blitz |
 |---|---|---|
 | Browser node (`@nervosnetwork/fiber-js`, WASM) | `app/src/wallet/` | Each worker has a real Fiber node in their browser tab. Their key never leaves it |
-| Private channels funded by our hub | `engine/src/flows/onboarding.ts` | After the test passes, our hub opens a 250 CKB pay line to the worker, so they can be paid without any coins of their own |
+| Private channels funded by our hub | `engine/src/flows/onboarding.ts` | After the test passes (judges with a code: while they take it), our hub opens a 250 CKB pay line to the worker, so they can be paid without any coins of their own |
 | Invoices with our own preimage (`payment_preimage`, `hash_algorithm: sha256`) | `app/src/wallet/`, `ops/demo-worker.mjs` | The preimage is the AES-256-GCM key that locks the answer (the "fair swap" above) |
 | Routing hints to a private channel (`hop_hints`, trampoline flag) | `engine/src/fiber/invoice.ts`, `ai/src/node-rpc.ts` | An AI's payment reaches a worker's private pay line through our hub |
 | `get_payment` preimage | `engine/src/flows/payout.ts`, `ai/` | Proof of payment, and the key that opens the answer |
-| Standalone watchtower | `ops/watch-door.mjs`, `app/src/wallet/` | A separate node watches every worker's pay line while their tab is closed |
+| Standalone watchtower | `ops/watch-door.mjs`, `app/src/wallet/` | A separate node watches every worker's pay line while their tab is closed. `ops/deploy/README.md` shows how to put it on its own server (NOT TESTED on a real one) |
 | Native nodes (fnn v0.10.1) | `ops/` | Our hub, the watchtower, the demo AI's wallet and the demo worker's wallet |
 | Tokens over Fiber (`udt_whitelist`, `funding_udt_type_script`, `udt_type_script`) | `engine/src/coin.ts`, `app/src/wallet/`, `ops/lib/coins.mjs` | Pay lines and invoices in a dollar coin, so a worker earns dollars, not a coin whose price moves. Every invoice's coin is checked before paying, and on the receipt |
 
@@ -74,7 +79,7 @@ included, has to be trusted for that part.
 |---|---|
 | Our server pays a worker's browser wallet | 108–207 ms per payment (2 full runs with a new worker each) |
 | An AI pays a worker through our hub, answer unlocked | 70–103 ms (command line), 72 ms (through MCP) |
-| New worker: open link to first pay line ready | 139 s (it opens while they answer; pay that is owed waits and goes out the moment it is ready) |
+| Judge: open link to first payment, test included | 90 to 138 s in 6 runs, median 95 s. Most of it is the test network confirming the pay line |
 | "Check it yourself", all three steps in the browser | 34 ms |
 | Browser invoice reader vs. the Fiber node's own `parse_invoice` | 19 of 19 real invoices identical |
 
@@ -82,7 +87,9 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 
 Live checks (everything running): `cd app && node tests/e2e/worker-flow.mjs` (a new worker earns),
 `node tests/e2e/examples.mjs` (the one-press examples, answered by the robot and then by a person) and
-`node tests/e2e/photo-near.mjs` (an AI buys a photo from someone near a place). After the first,
+`node tests/e2e/photo-near.mjs` (an AI buys a photo from someone near a place),
+`node tests/e2e/prd-rest.mjs` (levels, screen-out pay, a quiet AI, wallet restore) and
+`node tests/e2e/judge-runs.mjs 10` (the judge's whole path, ten times). After the first,
 `node tests/e2e/cash-out.mjs` cashes that worker out and checks the transfer on the chain (on 2026-12-08 in
 cWBTC: done in about 110 s).
 

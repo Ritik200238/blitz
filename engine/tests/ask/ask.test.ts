@@ -110,7 +110,7 @@ describe('status', () => {
     expect(offered.json).toMatchObject({ status: 'payment_required', total: YES });
     expect(offered.json.offers).toHaveLength(1);
     expect(offered.json.offers[0]).toMatchObject({ paymentId, invoice: 'fibt1theinvoice', paymentHash: secret.paymentHash, amount: YES, lastHop: { fee_rate: '0x3e8' } });
-    expect(Object.keys(offered.json.offers[0]).sort()).toEqual(['amount', 'ciphertext', 'invoice', 'iv', 'lastHop', 'paymentHash', 'paymentId']);
+    expect(Object.keys(offered.json.offers[0]).sort()).toEqual(['amount', 'ciphertext', 'distanceM', 'invoice', 'iv', 'lastHop', 'paymentHash', 'paymentId', 'photo']);
     expect(events('ask.offered')).toHaveLength(1);
     await status(ai, id);
     expect(events('ask.offered')).toHaveLength(1); // asking again is not a new offer

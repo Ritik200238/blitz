@@ -71,6 +71,8 @@ describe('GET /api/worker/tasks: what is in it', () => {
       language: null,
       purpose: 'question',
       expiresAt: null,
+      photo: false,
+      near: null,
     });
     expect(tasks.find((t) => t.id === a)).toMatchObject({ answerType: 'number', options: null, price: 500_000_000, estSeconds: 15 });
     // No kind, no AI guess, no known answer, no state.

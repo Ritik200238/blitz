@@ -69,7 +69,7 @@ const STEPS = [
 
 const GOOD_TO_KNOW = [
   {
-    title: 'Test money for now',
+    title: 'Practice money for now',
     text: 'The coins you earn here have no real value yet. Everything else is real: the tasks, the checks and the one-second payments.',
   },
   {
@@ -113,7 +113,7 @@ export default function Home() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 sm:px-8">
         <div className="grid items-center gap-12 pb-16 pt-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pt-12">
           <section aria-labelledby="hero-title">
-            <p className="inline-block rotate-1 border-[1.5px] border-dashed border-ink px-2.5 py-1 font-mono text-xs">TEST MONEY · CKB TESTNET</p>
+            <p className="inline-block rotate-1 border-[1.5px] border-dashed border-ink px-2.5 py-1 font-mono text-xs">PRACTICE MONEY · CKB TESTNET</p>
             <h1 id="hero-title" className="mt-5 font-display text-5xl font-extrabold leading-[0.95] tracking-[-0.02em] sm:text-6xl lg:text-7xl">
               Some things only <span className="tape-mark">a person</span> can see.
             </h1>

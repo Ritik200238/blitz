@@ -153,7 +153,7 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
             ) : (
               <>
                 <p className="text-ink-2">
-                  A real person answered a small question for an AI and was paid for it, here, in about a second.
+                  A real person did something for an AI that it could not do alone, and was paid for it, here, in about a second.
                 </p>
                 <div className="mt-4">
                   <ButtonLink href="/start">

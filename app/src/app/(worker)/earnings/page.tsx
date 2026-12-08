@@ -110,8 +110,8 @@ function Earnings() {
             <div className="mt-3">
               <ShareButton
                 path={`/?r=${worker.inviteCode}`}
-                title="Blitz: help AI, get paid in 1 second"
-                text="Answer small questions for AI and get paid in about a second. No sign-up."
+                title="Blitz: the human layer for AI agents"
+                text="Do what AI cannot do alone, and get paid within a second. No sign-up."
                 label="Share my invite link"
               />
             </div>

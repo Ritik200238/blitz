@@ -54,7 +54,7 @@ export function ReceiptsList() {
             <BoltMark className="size-5 text-money" />
             Blitz
           </Link>
-          <p className="text-sm text-ink-3">Help AI, get paid in 1 second</p>
+          <p className="text-sm text-ink-3">The human layer for AI agents</p>
         </div>
       </header>
 

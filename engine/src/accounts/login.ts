@@ -133,14 +133,21 @@ export async function register(c: Context, body: Record<string, unknown>): Promi
     }
     const id = newId('w');
     // Who shared the link this person came by, if anyone. Only counted: invites earn nothing (yet).
-    const inviter =
+    // A second wallet in the same browser, or from the same address, does not count as an invite.
+    const by =
       typeof ref === 'string' && INVITE_CODE.test(ref)
-        ? ((db.prepare('SELECT id FROM workers WHERE invite_code = ?').get(ref) as { id: string } | undefined)?.id ?? null)
-        : null;
+        ? (db.prepare('SELECT id, device_id, ip_hash FROM workers WHERE invite_code = ?').get(ref) as
+            | { id: string; device_id: string; ip_hash: string | null }
+            | undefined)
+        : undefined;
+    const inviter = by && by.device_id !== deviceId && (by.ip_hash === null || by.ip_hash !== ipHash) ? by.id : null;
+    // A fresh code nobody has (checked inside this transaction, so two sign-ups cannot take the same one).
+    let inviteCode = newInviteCode();
+    while (db.prepare('SELECT 1 FROM workers WHERE invite_code = ?').get(inviteCode)) inviteCode = newInviteCode();
     db.prepare(
       `INSERT INTO workers (id, pubkey, address, lock_script, device_id, ip_hash, session_hash, judge_code, created_at, last_seen_at, invite_code, invited_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, pubkey, address, JSON.stringify(lock), deviceId, ipHash, sha256Hex(token), judge, at, at, newInviteCode(), inviter);
+    ).run(id, pubkey, address, JSON.stringify(lock), deviceId, ipHash, sha256Hex(token), judge, at, at, inviteCode, inviter);
     logEvent('worker.registered', { workerId: id }, { judge: judge != null, invited: inviter !== null });
     return id;
   })();

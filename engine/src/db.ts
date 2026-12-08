@@ -39,6 +39,15 @@ function upgrade(d: Database.Database): void {
   add('workers', 'invite_code', 'TEXT');
   add('workers', 'invited_by', 'TEXT');
   d.exec("UPDATE workers SET invite_code = lower(hex(randomblob(5))) WHERE invite_code IS NULL");
+  // Two random codes matching is very unlikely, but the unique index below would then stop the server: re-roll.
+  for (let i = 0; i < 5; i++) {
+    const again = d
+      .prepare(
+        "UPDATE workers SET invite_code = lower(hex(randomblob(5))) WHERE invite_code IS NOT NULL AND rowid NOT IN (SELECT MIN(rowid) FROM workers WHERE invite_code IS NOT NULL GROUP BY invite_code)",
+      )
+      .run();
+    if (again.changes === 0) break;
+  }
   d.exec('CREATE UNIQUE INDEX IF NOT EXISTS workers_invite_code ON workers(invite_code)');
   // How a question was asked: 1 = by a prepaid key, so its answers are paid by our hub and charged to the key.
   add('tasks', 'prepaid', 'INTEGER NOT NULL DEFAULT 0');

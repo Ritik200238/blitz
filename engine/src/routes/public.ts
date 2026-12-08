@@ -5,8 +5,8 @@ import { paidPaymentViews, paymentView } from '../accounts/views.ts';
 import { config } from '../config.ts';
 import { PAY } from '../coin.ts';
 import { getDb } from '../db.ts';
-import { fail, isPaused } from '../session.ts';
-import { normPubkey } from '../util.ts';
+import { clientIp, fail, isPaused } from '../session.ts';
+import { FailureLimiter, normPubkey, sha256Hex } from '../util.ts';
 import { INVITE_CODE } from '../accounts/login.ts';
 
 export const publicRoutes = new Hono();
@@ -30,7 +30,13 @@ publicRoutes.get('/config', (c) =>
  * One visit, counted per day and source (invite link or not). The page sends it once per browser per day.
  * Nothing about the visitor is stored. Anyone can send it, so the count is a rough figure, not exact people.
  */
+export const visitsByAddress = new FailureLimiter(20, 24 * 3_600_000); // in memory only: nothing about a visitor is stored
+
 publicRoutes.post('/visit', async (c) => {
+  // One browser sends one a day. More than 20 a day from one address is someone inflating the count: not counted.
+  const who = sha256Hex(clientIp(c));
+  if (visitsByAddress.blocked(who)) return c.body(null, 204);
+  visitsByAddress.note(who);
   let ref: unknown;
   try {
     ref = ((await c.req.json()) as { ref?: unknown } | null)?.ref;

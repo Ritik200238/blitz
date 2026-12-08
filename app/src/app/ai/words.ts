@@ -80,6 +80,10 @@ export function stepLine(s: Step): Line | null {
       return { title: `Answer thrown away${nth}`, detail: 'What came out of the lock was not a yes/no, a choice or a number.', tone: 'bad' };
     case 'proof_sent':
       return { title: 'Proof of payment sent', detail: "The person's receipt is final.", tone: 'plain' };
+    case 'photo':
+      return s.ok
+        ? { title: 'The photo arrived', detail: 'It is the very photo that was locked with the answer.', tone: 'money' }
+        : { title: 'The photo could not be fetched', detail: 'The answer still stands.', tone: 'bad' };
     case 'refused':
       return { title: 'The AI said no', detail: reasonWords(s.reason), tone: 'bad' };
     case 'failed':

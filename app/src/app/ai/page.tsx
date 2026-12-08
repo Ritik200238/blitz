@@ -4,9 +4,10 @@
 // server (/api/be-the-ai), which only listens to a judge code or the admin password.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LANGUAGE_CODES, LANGUAGES, SHANNONS_PER_CKB, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
+import { LANGUAGE_CODES, LANGUAGES, NEAR_RULES, SHANNONS_PER_CKB, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { SpeedEstimate } from '@/components/speed-estimate';
+import { ProofPhotos } from '@/components/proof-photos';
 
 /** Our prices, in the coin this site pays in (the demo AI pays in the same coin). */
 const PRICE_BY_TYPE = SCREEN_COIN.prices;
@@ -30,6 +31,18 @@ const EXAMPLES: Record<AnswerType, string> = {
   choice: 'Which name would make you trust a new home-food delivery service more?',
   number: 'In your area today, what does 1 litre of milk cost, in your local money?',
 };
+const PHOTO_EXAMPLE = 'Is the pharmacy on this corner open right now? Photo of the door.';
+const RADII: [number, string][] = [[200, '200 m'], [500, '500 m'], [2_000, '2 km'], [10_000, '10 km'], [50_000, '50 km']];
+
+/** "lat, lng" as typed (what map apps give when you copy a point). */
+function parsePoint(text: string): { lat: number; lng: number } | null {
+  const parts = text.split(',').map((p) => p.trim());
+  if (parts.length !== 2 || parts.some((p) => p === '')) return null;
+  const lat = Number(parts[0]);
+  const lng = Number(parts[1]);
+  return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
 const TONE_DOT: Record<Tone, string> = { plain: 'bg-ink-3', wait: 'bg-wait', money: 'bg-money', bad: 'bg-bad' };
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -59,6 +72,11 @@ export default function BeTheAiPage() {
   const [language, setLanguage] = useState<LanguageCode | ''>('');
   const [signoff, setSignoff] = useState(false);
   const [deadline, setDeadline] = useState(String(SIGNOFF_DEADLINE.defaultSeconds));
+  const [photo, setPhoto] = useState(false);
+  const [nearOn, setNearOn] = useState(false);
+  const [point, setPoint] = useState('');
+  const [radius, setRadius] = useState(500);
+  const [pointProblem, setPointProblem] = useState<string | null>(null);
   const [guessYesNo, setGuessYesNo] = useState<boolean | null>(null);
   const [guessChoice, setGuessChoice] = useState<number | null>(null);
   const [guessNumber, setGuessNumber] = useState('');
@@ -71,7 +89,10 @@ export default function BeTheAiPage() {
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const hasAccess = Boolean(access && (access.judgeCode || access.adminPassword));
-  const price = PRICE_BY_TYPE[answerType];
+  const isSignoff = signoff && answerType === 'yes_no';
+  const wantsPhoto = photo && !isSignoff;
+  const price = PRICE_BY_TYPE[answerType] + (wantsPhoto ? SCREEN_COIN.photoFee : 0);
+  const example = wantsPhoto && answerType === 'yes_no' ? PHOTO_EXAMPLE : EXAMPLES[answerType];
 
   const refreshStatus = useCallback(async (who: Access) => {
     try {
@@ -106,6 +127,22 @@ export default function BeTheAiPage() {
     setAnswerType(t);
     // The price follows the kind of question, unless the judge chose a higher max themselves.
     setMaxPrice((old) => (Number(old) * SHANNONS_PER_CKB >= PRICE_BY_TYPE[t] && Number(old) !== PRICE_BY_TYPE[answerType] / SHANNONS_PER_CKB ? old : String(PRICE_BY_TYPE[t] / SHANNONS_PER_CKB)));
+  };
+
+  // Switching the photo on or off changes the price; the max follows it.
+  const pickPhoto = (on: boolean) => {
+    setPhoto(on);
+    setMaxPrice(String((PRICE_BY_TYPE[answerType] + (on ? SCREEN_COIN.photoFee : 0)) / SHANNONS_PER_CKB));
+  };
+
+  const useMyLocation = () => {
+    setPointProblem(null);
+    if (!navigator.geolocation) return setPointProblem('This browser cannot tell where you are.');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => setPoint(`${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`),
+      () => setPointProblem('Your location could not be read. Type the point instead.'),
+      { enableHighAccuracy: true, timeout: 20_000 },
+    );
   };
 
   const useCode = async () => {
@@ -150,6 +187,7 @@ export default function BeTheAiPage() {
     : answerType === 'number' && guessNumber.trim() !== '' && !Number.isFinite(Number(guessNumber)) ? "The AI's guess must be a number."
     : signoff && answerType === 'yes_no' && !(Number.isInteger(Number(deadline)) && Number(deadline) >= SIGNOFF_DEADLINE.minSeconds && Number(deadline) <= SIGNOFF_DEADLINE.maxSeconds)
       ? `The deadline must be ${SIGNOFF_DEADLINE.minSeconds} to ${SIGNOFF_DEADLINE.maxSeconds} seconds.`
+    : nearOn && !parsePoint(point) ? 'Give the place as "latitude, longitude", or use your location.'
     : null;
 
   const ask = async () => {
@@ -162,10 +200,13 @@ export default function BeTheAiPage() {
     if (answerType === 'choice') body.options = cleanOptions;
     if (guess !== null) body.guess = guess;
     if (language !== '') body.language = language;
-    if (signoff && answerType === 'yes_no') {
+    if (isSignoff) {
       body.purpose = 'signoff';
       body.deadlineSeconds = Math.round(Number(deadline));
     }
+    if (wantsPhoto) body.photo = true;
+    const place = nearOn ? parsePoint(point) : null;
+    if (place) body.near = { ...place, radiusM: radius };
     setBusy(true);
     setProblem(null);
     setView(null);
@@ -252,10 +293,10 @@ export default function BeTheAiPage() {
           <div>
             <label htmlFor="q" className={LABEL}>Your question</label>
             <textarea
-              id="q" rows={2} maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={EXAMPLES[answerType]}
+              id="q" rows={2} maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={example}
               className="w-full rounded-control border border-line-strong bg-card px-3 py-2 text-base text-ink placeholder:text-ink-3"
             />
-            <button type="button" className="mt-1 text-sm text-ink-3 underline underline-offset-2 hover:text-ink" onClick={() => setQuestion(EXAMPLES[answerType])}>Use the example</button>
+            <button type="button" className="mt-1 text-sm text-ink-3 underline underline-offset-2 hover:text-ink" onClick={() => setQuestion(example)}>Use the example</button>
           </div>
 
           <fieldset>
@@ -332,6 +373,41 @@ export default function BeTheAiPage() {
             )}
           </div>
 
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            {!isSignoff && (
+              <fieldset>
+                <legend className={LABEL}>Proof from the real world</legend>
+                <div className="flex gap-2">
+                  <Chip on={!photo} onClick={() => pickPhoto(false)}>No photo</Chip>
+                  <Chip on={photo} onClick={() => pickPhoto(true)}>With a photo</Chip>
+                </div>
+                <p className="mt-1 text-sm text-ink-3">
+                  {photo ? 'The person takes a photo. You see it only after the AI has paid. Needs a phone and some past tasks.' : 'Ask for a picture of the thing itself.'}
+                </p>
+              </fieldset>
+            )}
+            <fieldset>
+              <legend className={LABEL}>Where the person must be</legend>
+              <div className="flex gap-2">
+                <Chip on={!nearOn} onClick={() => setNearOn(false)}>Anywhere</Chip>
+                <Chip on={nearOn} onClick={() => setNearOn(true)}>Near a place</Chip>
+              </div>
+              {nearOn && (
+                <div className="mt-2 flex flex-col gap-2">
+                  <input aria-label="Latitude, longitude of the place" className={`${INPUT} font-mono`} value={point} onChange={(e) => setPoint(e.target.value)} placeholder="-23.5558, -46.6620" />
+                  <div className="flex gap-2">
+                    <select aria-label="How close" className={INPUT} value={radius} onChange={(e) => setRadius(Number(e.target.value))}>
+                      {RADII.map(([m, label]) => <option key={m} value={m}>Within {label}</option>)}
+                    </select>
+                    <button type="button" className={`${BTN_SECOND} shrink-0`} onClick={useMyLocation}>Use my location</button>
+                  </div>
+                  {pointProblem && <p role="alert" className="text-sm text-bad">{pointProblem}</p>}
+                  <p className="text-sm text-ink-3">People are checked to be within the distance. The AI never learns where they are, only about how far (to {NEAR_RULES.roundM} m).</p>
+                </div>
+              )}
+            </fieldset>
+          </div>
+
           <SpeedEstimate type={answerType} />
 
           <fieldset>
@@ -402,6 +478,9 @@ export default function BeTheAiPage() {
                   {asked.guess !== null && <p className="text-sm text-ink-3">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
                 </div>
               </div>
+              {access && view?.taskId && result.photos && (
+                <ProofPhotos access={access} taskId={view.taskId} receipts={result.receipts} photos={result.photos} />
+              )}
               <div className="slip-rule my-5" />
               <dl className="grid grid-cols-3 gap-3 font-mono text-sm">
                 <div><dt className="font-sans text-xs text-ink-3">{(result.workers ?? 1) > 1 ? 'Paid to the people' : 'Paid to the person'}</dt><dd className="text-money">{money(result.paid)}</dd></div>

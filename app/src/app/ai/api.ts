@@ -1,6 +1,6 @@
 // Calls and shapes for the "Be the AI" page. Self-contained: this page uses no worker session and no wallet.
 // The shapes mirror engine/src/routes/be-the-ai.ts (they are not in the shared contract file).
-import type { AnswerType, AnswerValue, LanguageCode } from '@/lib/contract';
+import type { AnswerType, AnswerValue, LanguageCode, NearPlace } from '@/lib/contract';
 
 export interface Step {
   step: string;
@@ -19,6 +19,8 @@ export interface Result {
   receipts: string[];
   votes?: number;
   workers?: number;
+  /** Photo questions: each paid answer's photo fingerprint, in the order of `receipts`. */
+  photos?: (string | null)[];
 }
 export interface AskView {
   taskId: string | null;
@@ -47,6 +49,10 @@ export interface AskBody {
   /** A sign-off: approve or not, with a deadline. */
   purpose?: 'signoff';
   deadlineSeconds?: number;
+  /** The person must attach a photo. */
+  photo?: boolean;
+  /** Only people near this point answer. */
+  near?: NearPlace;
 }
 
 /** Who is asking. Sent as headers only, never in the address bar. */
@@ -100,6 +106,19 @@ async function call<T>(path: string, access: Access, init: { method?: string; bo
     throw new ApiProblem(res.status, e.error ?? 'error', e.message ?? 'Something went wrong on our side. Please try again.', typeof e.price === 'number' ? e.price : null);
   }
   return json as T;
+}
+
+/** A paid answer's photo, checked against the fingerprint the AI got out of the locked answer. */
+export async function getPhoto(access: Access, taskId: string, receiptId: string, sha256: string): Promise<Blob> {
+  const headers: Record<string, string> = {};
+  if (access.judgeCode) headers['X-Judge-Code'] = access.judgeCode;
+  else if (access.adminPassword) headers.authorization = `Bearer ${access.adminPassword}`;
+  const res = await fetch(`/api/be-the-ai/ask/${encodeURIComponent(taskId)}/photo/${encodeURIComponent(receiptId)}`, { headers, cache: 'no-store' });
+  if (!res.ok) throw new Error('not available');
+  const bytes = await res.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+  if (digest !== sha256) throw new Error('not the locked photo');
+  return new Blob([bytes], { type: 'image/jpeg' });
 }
 
 export const getStatus = (access: Access) => call<StatusView>('/status', access);

@@ -2,13 +2,16 @@
 //
 //   POST /api/be-the-ai/ask           ask through the demo AI program   -> { taskId, state, timeline, result }
 //   GET  /api/be-the-ai/ask/:taskId   live timeline and result
+//   GET  /api/be-the-ai/examples      the ready-made questions (public)
+//   POST /api/be-the-ai/example       ask one of them: no code needed, rate limited
 //   GET  /api/be-the-ai/status        the AI's spending limit, its pay line, the judge's budget
 //   GET  /api/be-the-ai/ask/:taskId/photo/:receiptId   a paid answer's photo (only once the AI has paid)
 //
 // This is the only way a web page can make the demo AI spend. Every call needs either
 //   - a judge code (header X-Judge-Code) whose reserved budget still covers the question, or
 //   - the admin password as a Bearer token.
-// Without one of those nothing is forwarded. The demo AI program itself (config.DEMO_AI_URL) refuses
+// The ready-made examples (judge/examples.ts) are the one exception: fixed words, a few per visitor per hour, and
+// the AI's own spending limit above that. Without one of these nothing is forwarded. The demo AI program itself (config.DEMO_AI_URL) refuses
 // anything a browser could send it directly (ai/src/service/server.ts).
 //
 // What a judge spends is added to judge_codes.used when the AI's proof of payment arrives
@@ -20,6 +23,7 @@ import { config } from '../config.ts';
 import type { AnswerType, AnswerValue } from '../contract.ts';
 import { askPhoto, expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
 import { findJudgeCode } from '../judge/access.ts';
+import { ASK_EXAMPLES, findExample, robotAnswers, type AskExample } from '../judge/examples.ts';
 import { clientIp, fail, isPaused, requireAdmin } from '../session.ts';
 import { logEvent } from '../events.ts';
 import { FailureLimiter } from '../util.ts';
@@ -48,6 +52,8 @@ export interface BeTheAiResult {
   /** Photo questions: SHA-256 of each paid answer's photo as the AI found it inside the unlocked answer
    *  (same order as receipts; null when none). The page checks the photo it downloads against it. */
   photos?: (string | null)[];
+  /** Present when our demo robot gave some of the answers: how many, and whether they were written in advance. */
+  robot?: { answers: number; scripted: boolean };
 }
 export interface BeTheAiAskRes {
   taskId: string | null;
@@ -95,6 +101,15 @@ function whoIsAsking(c: Context): Asker {
   }
   return fail(401, 'no_judge_code', 'Asking as the AI needs a judge code. Open your judge link first.');
 }
+
+// ---- the ready-made examples ----
+// Asked without a code, so they are capped: a few per address, and a ceiling for everyone together that stays
+// well under the AI's own hourly limit, so visitors cannot use up the budget the judges need.
+export const examplesByIp = new FailureLimiter(6, 10 * 60_000);
+export const examplesAll = new FailureLimiter(30, 60 * 60_000);
+/** Ids of questions started from an example. Memory only: the demo AI forgets its questions on a restart too. */
+const exampleTasks = new Set<string>();
+const KEEP_EXAMPLE_TASKS = 500;
 
 // ---- talking to the demo AI program ----
 class AiOffline extends Error {}
@@ -168,11 +183,15 @@ function cleanResult(raw: unknown, answerType: AnswerType, optionCount: number):
 
 function cleanView(json: Record<string, unknown>, q: { answerType: AnswerType; options: string[] | null; guess: AnswerValue | null }): BeTheAiAskRes {
   const done = json.state === 'done';
+  const taskId = isId(json.taskId) ? json.taskId : null;
+  const result = done ? (cleanResult(json.result, q.answerType, q.options?.length ?? 0) ?? { ok: false, reason: 'server_error', paid: 0, fee: 0, payMs: null, receipts: [] }) : null;
+  // Said by our server from its own records, never by the AI program: a robot's answer must not pass for a person's.
+  const robot = result && taskId ? robotAnswers(taskId) : null;
   return {
-    taskId: isId(json.taskId) ? json.taskId : null,
+    taskId,
     state: done ? 'done' : 'running',
     timeline: cleanTimeline(json.timeline),
-    result: done ? (cleanResult(json.result, q.answerType, q.options?.length ?? 0) ?? { ok: false, reason: 'server_error', paid: 0, fee: 0, payMs: null, receipts: [] }) : null,
+    result: result && robot ? { ...result, robot } : result,
     answerType: q.answerType,
     options: q.options,
     guess: q.guess,
@@ -247,11 +266,61 @@ beTheAiRoutes.post('/ask', async (c) => {
   return c.json<BeTheAiAskRes>(view, view.state === 'done' ? 200 : 202);
 });
 
+beTheAiRoutes.get('/examples', (c) => c.json<{ examples: AskExample[] }>({ examples: ASK_EXAMPLES }));
+
+beTheAiRoutes.post('/example', async (c) => {
+  if (isPaused()) return fail(503, 'paused', 'New questions are paused for a moment. Try again soon.');
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return fail(400, 'bad_json', 'The request body must be JSON.');
+  }
+  const example = findExample((body as { id?: unknown } | null)?.id);
+  if (!example) return fail(404, 'not_found', 'No such example.');
+  const ip = clientIp(c);
+  if (examplesByIp.blocked(ip)) return fail(429, 'slow_down', 'You have tried several just now. Wait a few minutes and try again.');
+  if (examplesAll.blocked('all')) return fail(429, 'slow_down', 'Many people are trying the examples right now. Please try again a little later.');
+  examplesByIp.note(ip);
+  examplesAll.note('all');
+  expireOverdueAsks();
+  let reply;
+  try {
+    reply = await callDemoAi('/ask?wait=0', {
+      method: 'POST',
+      timeoutMs: 20_000,
+      body: {
+        question: example.question,
+        answerType: example.answerType,
+        maxPrice: priceFor(example.answerType, false),
+        workers: 1,
+        guess: example.guess,
+        ...(example.context === null ? {} : { context: example.context }),
+        ...(example.options === null ? {} : { options: example.options }),
+        ...(example.language === null ? {} : { language: example.language }),
+        ...(example.purpose === 'signoff' ? { purpose: 'signoff' } : {}),
+      },
+    });
+  } catch {
+    return aiOffline();
+  }
+  if (reply.status !== 200 && reply.status !== 202) return aiOffline();
+  const view = cleanView(reply.json, example);
+  if (view.taskId !== null) {
+    exampleTasks.add(view.taskId);
+    if (exampleTasks.size > KEEP_EXAMPLE_TASKS) exampleTasks.delete(exampleTasks.values().next().value!);
+    logEvent('be_the_ai.asked', { taskId: view.taskId }, { by: 'example', answerType: example.answerType, workers: 1 });
+  }
+  return c.json<BeTheAiAskRes>(view, view.state === 'done' ? 200 : 202);
+});
+
 beTheAiRoutes.get('/ask/:taskId', async (c) => {
-  const asker = whoIsAsking(c);
-  const task = findDemoAsk(c.req.param('taskId'));
+  const id = c.req.param('taskId');
+  // A ready-made question is read by whoever holds its id. Any other needs its judge or an admin.
+  const asker = exampleTasks.has(id) ? null : whoIsAsking(c);
+  const task = findDemoAsk(id);
   // A judge sees only the questions asked with their own code.
-  if (!task || (asker.kind === 'judge' && task.judge_code !== asker.code)) return fail(404, 'not_found', 'No such question.');
+  if (!task || (asker?.kind === 'judge' && task.judge_code !== asker.code)) return fail(404, 'not_found', 'No such question.');
   let reply;
   try {
     reply = await callDemoAi(`/ask/${task.id}`, { method: 'GET', timeoutMs: 10_000 });

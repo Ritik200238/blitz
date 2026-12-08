@@ -39,8 +39,10 @@ function StartProgress() {
   const at = ORDER.indexOf(step);
 
   // When the current step began, to show how long the person has been waiting.
-  const since = useRef<{ step: BootStep; at: number }>({ step, at: Date.now() });
-  if (since.current.step !== step) since.current = { step, at: Date.now() };
+  // Waiting for "Start anyway" on a low-memory phone is not wallet time: the clock starts again after the tap.
+  const phase = lowMemoryAsk ? 'ask' : step;
+  const since = useRef<{ phase: string; at: number }>({ phase, at: Date.now() });
+  if (since.current.phase !== phase) since.current = { phase, at: Date.now() };
   const elapsed = useElapsed(since.current.at);
 
   const steps: { key: BootStep; title: string; why: string; done: string }[] = [

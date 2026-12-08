@@ -352,7 +352,7 @@ export default function BeTheAiPage() {
                   <p className="font-semibold text-ink">Want a real answer? Be the person yourself.</p>
                   <p className="mt-1">
                     <Link href="/start" target="_blank" className="font-semibold underline underline-offset-2">Open Earn in a second tab</Link>, pass the 3-question test and
-                    wait for your pay line (about 2 minutes). Keep that tab open, press an example here again, and answer it there. People get a minute before the robot steps in.
+                    wait for your pay line (usually 1 to 4 minutes). Keep that tab open, press an example here again, and answer it there. People get a minute before the robot steps in.
                   </p>
                 </div>
               )}

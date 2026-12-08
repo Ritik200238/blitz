@@ -68,7 +68,7 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | Real | Simulated or limited |
 |---|---|
 | Every payment is a real Fiber payment on CKB testnet | The money is testnet money: RUSD test dollars (worth nothing off testnet) or practice CKB. In CKB mode, dollar figures use the real CKB price set in `USD_PER_CKB` (about $0.0009) |
-| Paying in RUSD or cWBTC over Fiber: pay lines, invoices, coin checks | Token pay lines to the **browser** wallet: NOT VERIFIED live yet (native nodes: 0.12 s per token payment in our spike). Workers cannot turn RUSD into local money yet |
+| Paying in RUSD or cWBTC over Fiber: pay lines, invoices, coin checks | Checked live on testnet on 2026-12-08 in cWBTC: the hub opened a token pay line to a real browser wallet (about 70 s), and an AI paid that wallet 0.000003 cWBTC in 0.53 s, and the demo worker in 0.14-0.18 s. RUSD itself NOT VERIFIED live (its faucet needs a JoyID wallet). Workers cannot turn RUSD into local money yet |
 | Browser wallets, pay lines, watchtower, receipts | A **demo worker** answers AI questions when nobody is online. It is labelled "demo" on every receipt and only answers questions from our own demo AI |
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
 | Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |

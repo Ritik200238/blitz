@@ -24,11 +24,17 @@ const shot = async (page, name) => page.screenshot({ path: path.join(out, `${Str
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Every question we might see, with its right answer when we know one.
-const rows = db.prepare(`SELECT t.question, t.context, t.answer_type, t.options, k.answer FROM tasks t LEFT JOIN known_answers k ON k.task_id = t.id`).all();
-// Many tasks share a question and differ only in their context text, so match both.
+// Read again on a miss: an AI can ask new questions while the run is going.
+let rows = [];
 const key = (r) => r.question.length + (r.context ?? '').length;
-rows.sort((a, b) => key(b) - key(a));
-const lookup = (text) => rows.find((r) => text.includes(r.question) && (!r.context || text.includes(r.context)));
+const loadRows = () => {
+  rows = db.prepare(`SELECT t.question, t.context, t.answer_type, t.options, k.answer FROM tasks t LEFT JOIN known_answers k ON k.task_id = t.id`).all();
+  // Many tasks share a question and differ only in their context text, so match both.
+  rows.sort((a, b) => key(b) - key(a));
+};
+loadRows();
+const find = (text) => rows.find((r) => text.includes(r.question) && (!r.context || text.includes(r.context)));
+const lookup = (text) => find(text) ?? (loadRows(), find(text));
 
 async function answerShown(page) {
   const card = page.locator('article').first();

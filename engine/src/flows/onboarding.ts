@@ -126,14 +126,14 @@ export function coinsVerdict(w: WorkerRow, at = now()): CoinsVerdict {
     .prepare(`SELECT 1 FROM workers WHERE device_id = ? AND id != ? AND coins_state IN ${GOT_COINS} LIMIT 1`)
     .get(w.device_id, w.id);
   if (sameDevice) return { ok: false, reason: 'device' };
-  // Judges come with their own reserved budget: they neither hit the public cap nor use it up.
-  if (w.judge_code == null) {
-    const today = db
-      .prepare(`SELECT COUNT(*) AS n FROM workers WHERE judge_code IS NULL AND id != ? AND coins_state IN ${GOT_COINS} AND coins_sent_at >= ?`)
-      .get(w.id, dayStart(at)) as { n: number };
-    if (today.n >= config.MAX_NEW_WORKERS_PER_DAY) return { ok: false, reason: 'daily_cap' };
-  }
-  return { ok: true };
+  // Judges neither hit the public cap nor use it up. Each judge code has a cap of its own: a judge is set up
+  // before passing the test, so without one a leaked code could empty the starting coins.
+  const mine = w.judge_code == null ? 'judge_code IS NULL' : 'judge_code = ?';
+  const today = db
+    .prepare(`SELECT COUNT(*) AS n FROM workers WHERE ${mine} AND id != ? AND coins_state IN ${GOT_COINS} AND coins_sent_at >= ?`)
+    .get(...(w.judge_code == null ? [] : [w.judge_code]), w.id, dayStart(at)) as { n: number };
+  const cap = w.judge_code == null ? config.MAX_NEW_WORKERS_PER_DAY : config.MAX_JUDGE_WORKERS_PER_DAY;
+  return today.n >= cap ? { ok: false, reason: 'daily_cap' } : { ok: true };
 }
 
 /**

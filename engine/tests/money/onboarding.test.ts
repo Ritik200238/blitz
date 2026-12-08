@@ -111,6 +111,17 @@ describe('starting coins', () => {
     expect(funder.sends[0].outputs).toHaveLength(1);
   });
 
+  it('one judge code can only set up so many wallets in a day', async () => {
+    const before = config.MAX_JUDGE_WORKERS_PER_DAY;
+    config.MAX_JUDGE_WORKERS_PER_DAY = 1;
+    const first = addWorker({ judge_code: 'LEAKED' });
+    const second = addWorker({ judge_code: 'LEAKED' });
+    const other = addWorker({ judge_code: 'J2' });
+    await coinsStep();
+    config.MAX_JUDGE_WORKERS_PER_DAY = before;
+    expect([first, second, other].map((w) => worker(w.id).coins_state)).toEqual(['sent', 'denied', 'sent']);
+  });
+
   it('daily cap: denied over the cap, judges skip it, and tomorrow there is room again', async () => {
     config.MAX_NEW_WORKERS_PER_DAY = 2;
     const a = addWorker();

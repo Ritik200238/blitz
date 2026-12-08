@@ -3,7 +3,7 @@
 // refused photo is known while the person is still standing there), and sent with the answer.
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { api, failureMessage } from '@/lib/api';
+import { api, ApiFailure, failureMessage } from '@/lib/api';
 import { PHOTO_RULES } from '@/lib/contract';
 import { PhotoError, shrinkPhoto } from '@/lib/photo';
 import { Button } from './ui/button';
@@ -13,10 +13,12 @@ interface PhotoCaptureProps {
   taskId: string;
   /** The uploaded photo's id, or null while there is none to send. */
   onPhoto(photoId: string | null): void;
+  /** The task closed before the photo arrived: the answer can go without it, for the small time fee. */
+  onClosed(): void;
   disabled?: boolean;
 }
 
-export function PhotoCapture({ taskId, onPhoto, disabled }: PhotoCaptureProps) {
+export function PhotoCapture({ taskId, onPhoto, onClosed, disabled }: PhotoCaptureProps) {
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,6 +42,7 @@ export function PhotoCapture({ taskId, onPhoto, disabled }: PhotoCaptureProps) {
       setSent(true);
       onPhoto(saved.photoId);
     } catch (err) {
+      if (err instanceof ApiFailure && err.code === 'task_closed') onClosed();
       setError(err instanceof PhotoError ? err.message : failureMessage(err));
     } finally {
       setBusy(false);

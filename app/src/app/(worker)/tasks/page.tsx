@@ -28,7 +28,7 @@ const LIST_REFRESH_MS = 4_000;
 
 type View =
   | { name: 'list' }
-  | { name: 'play'; task: TaskView; value: AnswerValue | null; photoId: string | null; sending: boolean; error: string | null }
+  | { name: 'play'; task: TaskView; value: AnswerValue | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null }
   | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
 
 export default function TasksPage() {
@@ -110,7 +110,7 @@ function TasksFlow() {
     setOpenError(null);
     try {
       await withSession(() => api.startTask(task.id));
-      setView({ name: 'play', task, value: null, photoId: null, sending: false, error: null });
+      setView({ name: 'play', task, value: null, photoId: null, closed: false, sending: false, error: null });
     } catch (e) {
       setOpenError(
         isFailure(e, 'refused') || isFailure(e, 'not_found')
@@ -126,12 +126,12 @@ function TasksFlow() {
   // ---- send an answer ----
   const send = async () => {
     if (view.name !== 'play' || view.value === null || view.sending) return;
-    const { task, value, photoId } = view;
-    if (task.photo && photoId === null) return;
+    const { task, value, photoId, closed } = view;
+    if (task.photo && photoId === null && !closed) return;
     setView({ ...view, sending: true, error: null });
     try {
       // A near-a-place task is checked again when answering, with where the phone is now.
-      if (task.near) await withSession(() => shareLocation());
+      if (task.near && !closed) await withSession(() => shareLocation());
       const res = await withSession(() => api.answerTask(task.id, photoId === null ? { value } : { value, photoId }));
       setView({ name: 'result', task, res, answeredAt: Date.now() });
       setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
@@ -186,7 +186,7 @@ function TasksFlow() {
 
   // ---- one question ----
   if (view.name === 'play') {
-    const { task, value, photoId, sending, error } = view;
+    const { task, value, photoId, closed, sending, error } = view;
     return (
       <section aria-label="Task">
         <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
@@ -216,6 +216,7 @@ function TasksFlow() {
                 taskId={task.id}
                 disabled={sending}
                 onPhoto={(p) => setView((cur) => (cur.name === 'play' && cur.task.id === task.id ? { ...cur, photoId: p, error: null } : cur))}
+                onClosed={() => setView((cur) => (cur.name === 'play' && cur.task.id === task.id ? { ...cur, closed: true } : cur))}
               />
             </div>
           )}
@@ -236,7 +237,7 @@ function TasksFlow() {
                   ? 'within about a second of passing the check'
                   : 'if it passes the check; it waits until your pay line is ready'}
             </p>
-            <Button ref={sendRef} onClick={send} disabled={value === null || (task.photo && photoId === null)} busy={sending}>
+            <Button ref={sendRef} onClick={send} disabled={value === null || (task.photo && photoId === null && !closed)} busy={sending}>
               Send answer
               {!sending && <ArrowRightIcon />}
             </Button>

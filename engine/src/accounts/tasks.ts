@@ -133,7 +133,7 @@ export function listTasks(w: WorkerRow): TasksRes {
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
       )
       .all(mine) as ListedTask[]
-  ).filter((t) => t.mine_working > 0 || hasFreeSlot(t.submitted, t.others_working, t.workers_needed));
+  ).filter((t) => t.standing === 1 || t.mine_working > 0 || hasFreeSlot(t.submitted, t.others_working, t.workers_needed));
 
   // Hidden checks I have not answered yet. Every worker gets each one once, so no place rule applies.
   // Our demo worker answers at random by design: checking it would only block it.
@@ -252,7 +252,8 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
     // Starting again while my place is still held changes nothing: the clock keeps running from the first start.
     if (stillMine) return { startedAt: mine.started_at };
 
-    if (task.kind !== 'golden') {
+    // Hidden checks and standing questions are for everyone: nobody holds a place on them.
+    if (task.kind !== 'golden' && task.standing !== 1) {
       const c = db
         .prepare(
           `SELECT
@@ -310,7 +311,8 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
       // One worker, no known answer: a valid answer is a passed answer.
       store('passed', null);
       pass(task, mine.id, w.id);
-      closeTask(task.id, 'answered', value);
+      // A standing question stays open for the next person; the unique answer per person stops repeats.
+      if (task.standing !== 1) closeTask(task.id, 'answered', value);
     } else {
       store('pending', null);
       logEvent('answer.pending', { workerId: w.id, taskId: task.id });

@@ -69,9 +69,11 @@ describe('seed data', () => {
     }
   });
 
-  it('some platform tasks are checked by agreement (3 workers) and some by one worker', () => {
-    expect(PLATFORM_SEED.filter((i) => i.workers === 3).length).toBeGreaterThanOrEqual(5);
-    expect(PLATFORM_SEED.filter((i) => (i.workers ?? 1) === 1).length).toBeGreaterThanOrEqual(15);
+  it('our own tasks are standing questions for one person each; the others are not', () => {
+    seedAll();
+    for (const t of rows<{ kind: string; standing: number; workers_needed: number }>('SELECT kind, standing, workers_needed FROM tasks')) {
+      expect([t.standing, t.workers_needed]).toEqual([t.kind === 'platform' ? 1 : 0, 1]);
+    }
   });
 
   // The known answers of counting questions, worked out again here by counting, not by trusting data.ts.
@@ -194,7 +196,7 @@ describe('seedAll', () => {
     for (const t of rows<{ kind: string; answer_type: 'yes_no' | 'choice' | 'number'; price: number; state: string; workers_needed: number }>('SELECT * FROM tasks')) {
       expect(t.state).toBe('open');
       expect(t.price).toBe(t.kind === 'test' ? 0 : COINS.ckb.prices[t.answer_type]);
-      if (t.kind !== 'platform') expect(t.workers_needed).toBe(1);
+      expect(t.workers_needed).toBe(1);
     }
     const item = HIDDEN_SEED.find((i) => i.type === 'choice')!;
     const stored = row<{ question: string; options: string; answer: string }>(
@@ -215,9 +217,17 @@ describe('seedAll', () => {
   it('running it again keeps what happened to a task since (state and result)', () => {
     seedAll();
     const id = seedTaskId(PLATFORM_SEED[0]!.key);
-    getDb().prepare("UPDATE tasks SET state = 'answered', result = 'true', question = 'old wording' WHERE id = ?").run(id);
+    getDb().prepare("UPDATE tasks SET state = 'cancelled', result = 'true', question = 'old wording' WHERE id = ?").run(id);
     seedAll();
-    expect(row<object>('SELECT state, result, question FROM tasks WHERE id = ?', id)).toEqual({ state: 'answered', result: 'true', question: PLATFORM_SEED[0]!.question });
+    expect(row<object>('SELECT state, result, question FROM tasks WHERE id = ?', id)).toEqual({ state: 'cancelled', result: 'true', question: PLATFORM_SEED[0]!.question });
+  });
+
+  it('opens one of our own questions again if an older version had closed it', () => {
+    seedAll();
+    const id = seedTaskId(PLATFORM_SEED[0]!.key);
+    getDb().prepare("UPDATE tasks SET state = 'answered', standing = 0 WHERE id = ?").run(id);
+    seedAll();
+    expect(row<object>('SELECT state, standing FROM tasks WHERE id = ?', id)).toEqual({ state: 'open', standing: 1 });
   });
 
   it('task ids look like any other task id and do not give the kind away', () => {
@@ -255,5 +265,25 @@ describe('the seeded questions through the real routes', () => {
     expect(tasks.filter((t) => testIds.has(t.id))).toEqual([]);
     expect(tasks.filter((t) => hiddenIds.has(t.id))).toHaveLength(Math.ceil(PLATFORM_SEED.length / 4));
     expect(tasks).toHaveLength(PLATFORM_SEED.length + Math.ceil(PLATFORM_SEED.length / 4));
+  });
+
+  it('one of our questions stays for the next person: each answers it once and is paid', async () => {
+    seedAll();
+    const app = buildApp();
+    const item = PLATFORM_SEED.find((i) => i.type === 'yes_no' && languageOf(i) === undefined)!;
+    const id = seedTaskId(item.key);
+    const people = [await readyWorker(app), await readyWorker(app), await readyWorker(app)];
+    for (const w of people) {
+      expect((await app.request(`/api/worker/tasks/${id}/start`, json({}, auth(w.token)))).status).toBe(200);
+    }
+    // All three hold it at the same time, and all three can answer: nobody takes it away from another.
+    for (const w of people) {
+      const res = await app.request(`/api/worker/tasks/${id}/answer`, json({ value: true }, auth(w.token)));
+      expect(await res.json()).toMatchObject({ check: 'passed' });
+    }
+    expect(row<{ state: string }>('SELECT state FROM tasks WHERE id = ?', id).state).toBe('open');
+    expect(row<{ n: number }>('SELECT COUNT(*) AS n FROM payments WHERE task_id = ?', id).n).toBe(3);
+    const again = await app.request(`/api/worker/tasks/${id}/start`, json({}, auth(people[0]!.token)));
+    expect(again.status).toBe(409);
   });
 });

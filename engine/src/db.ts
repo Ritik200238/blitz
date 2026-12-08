@@ -63,6 +63,9 @@ function upgrade(d: Database.Database): void {
   add('answers', 'photo_id', 'TEXT');
   // Distance from the place, rounded (NEAR_RULES.roundM). The person's position itself is never stored.
   add('answers', 'distance_m', 'INTEGER');
+  // A standing question: our own starter tasks stay open for good, and each person answers each one once,
+  // so the next visitor never finds an empty list. Everything else closes when it is answered.
+  add('tasks', 'standing', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Tests only: start from an empty in-memory database. */

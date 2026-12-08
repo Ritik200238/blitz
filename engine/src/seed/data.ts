@@ -2,8 +2,8 @@
 //   TEST_SEED     the test task (known answers). Plain English and counting only, so anyone who
 //                 opens the link (a judge in any country too) can pass by paying attention.
 //   HIDDEN_SEED   hidden checks (known answers), mixed into the normal list.
-//   PLATFORM_SEED our own paid tasks. No known answer: checked by agreement (workers: 3) or simply
-//                 accepted when valid (workers: 1).
+//   PLATFORM_SEED our own paid tasks. No known answer: a valid answer is accepted and paid at once (hidden
+//                 checks mixed in catch people who tap without reading). They stay open for good.
 //
 // Rules for every item:
 //   - answered with a tap: yes/no, one option, or a number. Never typed text.
@@ -30,8 +30,6 @@ export interface SeedItem {
   options?: string[];
   /** The right answer. Required for test and hidden items, absent for platform tasks. */
   answer?: AnswerValue;
-  /** Platform tasks only: 3 = paid when most of 3 workers agree. Default 1. */
-  workers?: 1 | 3;
   /** Only speakers of this language see it. Set by languageOf() below, not by hand. */
   language?: LanguageCode;
 }
@@ -110,13 +108,12 @@ export const HIDDEN_SEED: SeedItem[] = [
 ];
 
 export const PLATFORM_SEED: SeedItem[] = [
-  // ---- checked by agreement (3 workers): judgement calls where people are the measure ----
-  { key: 'platform-05', workers: 3, type: 'yes_no', question: Q.hindi, context: 'आपका ऑर्डर कल शाम तक पहुँच जाएगा।' },
-  { key: 'platform-08', workers: 3, type: 'yes_no', question: Q.english, context: 'Kindly do the needful and revert back at the earliest.' },
-  { key: 'platform-09', workers: 3, type: 'yes_no', question: Q.english, context: 'I will reach there in ten minutes, please wait for me.' },
+  // ---- judgement calls where people are the measure ----
+  { key: 'platform-05', type: 'yes_no', question: Q.hindi, context: 'आपका ऑर्डर कल शाम तक पहुँच जाएगा।' },
+  { key: 'platform-08', type: 'yes_no', question: Q.english, context: 'Kindly do the needful and revert back at the earliest.' },
+  { key: 'platform-09', type: 'yes_no', question: Q.english, context: 'I will reach there in ten minutes, please wait for me.' },
   {
     key: 'platform-12',
-    workers: 3,
     type: 'choice',
     question: 'Which Hindi line for "Please wait a moment" sounds the most natural when spoken?',
     options: ['कृपया एक क्षण प्रतीक्षा करें।', 'ज़रा एक मिनट रुकिए।', 'एक पल इंतज़ार कीजिए कृपया आप।'],
@@ -137,22 +134,20 @@ export const PLATFORM_SEED: SeedItem[] = [
   { key: 'platform-43', type: 'yes_no', question: 'Look outside: is it raining where you are right now?' },
   { key: 'platform-45', type: 'yes_no', question: 'In your area, are most small shops open on Sunday?' },
   // Native speaker: AI judges are least reliable in these languages.
-  { key: 'platform-46', workers: 3, type: 'yes_no', question: 'Does this Tamil sentence sound natural?', context: 'நான் நாளை காலை கடைக்கு போகிறேன்.' },
-  { key: 'platform-47', workers: 3, type: 'yes_no', question: 'Does this Marathi sentence sound natural?', context: 'मी उद्या सकाळी बाजारात जाणार आहे.' },
-  { key: 'platform-48', workers: 3, type: 'yes_no', question: 'Does this Bengali sentence sound natural?', context: 'আমি কাল সকালে বাজারে যাব।' },
+  { key: 'platform-46', type: 'yes_no', question: 'Does this Tamil sentence sound natural?', context: 'நான் நாளை காலை கடைக்கு போகிறேன்.' },
+  { key: 'platform-47', type: 'yes_no', question: 'Does this Marathi sentence sound natural?', context: 'मी उद्या सकाळी बाजारात जाणार आहे.' },
+  { key: 'platform-48', type: 'yes_no', question: 'Does this Bengali sentence sound natural?', context: 'আমি কাল সকালে বাজারে যাব।' },
   // Local culture.
-  { key: 'platform-50', workers: 3, type: 'yes_no', question: 'Is a box of sweets a good gift when you visit a family for the first time?' },
+  { key: 'platform-50', type: 'yes_no', question: 'Is a box of sweets a good gift when you visit a family for the first time?' },
   // A human sign-off before an AI acts.
   {
     key: 'platform-51',
-    workers: 3,
     type: 'yes_no',
     question: 'An AI support agent wants to send this reply to an upset customer. Is it OK to send as it is?',
     context: 'Sorry your order is late. Your refund is on its way to you today.',
   },
   {
     key: 'platform-52',
-    workers: 3,
     type: 'yes_no',
     question: 'An AI support agent wants to send this reply to an upset customer. Is it OK to send as it is?',
     context: 'As per policy, nothing can be done. Please read the terms.',
@@ -160,7 +155,6 @@ export const PLATFORM_SEED: SeedItem[] = [
   // Human taste: a fact about people, not something another AI can judge.
   {
     key: 'platform-54',
-    workers: 3,
     type: 'choice',
     question: 'Which message would you be more likely to open?',
     options: ['Your order is on its way 🚚', 'ORDER UPDATE: STATUS CHANGED'],
@@ -168,21 +162,20 @@ export const PLATFORM_SEED: SeedItem[] = [
 
   // ---- added 8 Dec 2026: the world, not one country ----
   // Native speakers, several languages.
-  { key: 'platform-55', workers: 3, type: 'yes_no', question: Q.spanish, context: 'Le informamos que su pedido ha sido enviado y llegará el lunes.' },
-  { key: 'platform-56', workers: 3, type: 'yes_no', question: Q.portuguese, context: 'Oi! Seu pedido já saiu para entrega, chega hoje à tarde.' },
+  { key: 'platform-55', type: 'yes_no', question: Q.spanish, context: 'Le informamos que su pedido ha sido enviado y llegará el lunes.' },
+  { key: 'platform-56', type: 'yes_no', question: Q.portuguese, context: 'Oi! Seu pedido já saiu para entrega, chega hoje à tarde.' },
   {
     key: 'platform-57',
-    workers: 3,
     type: 'choice',
     question: 'Which Portuguese reply sounds friendlier to a customer?',
     options: ['Olá! Claro, vou verificar isso para você agora.', 'Prezado cliente, sua solicitação foi recebida.'],
   },
-  { key: 'platform-58', workers: 3, type: 'yes_no', question: Q.indonesian, context: 'Mohon maaf, pesanan Anda terlambat karena hujan deras.' },
-  { key: 'platform-59', workers: 3, type: 'yes_no', question: 'Does this Swahili sentence sound natural?', context: 'Nitakupigia simu jioni baada ya kazi.' },
-  { key: 'platform-60', workers: 3, type: 'yes_no', question: 'Does this Arabic sentence sound natural?', context: 'سأتصل بك بعد الاجتماع.' },
-  { key: 'platform-61', workers: 3, type: 'yes_no', question: 'Does this Vietnamese sentence sound natural?', context: 'Tối nay mình sẽ gọi lại cho bạn nhé.' },
-  { key: 'platform-62', workers: 3, type: 'yes_no', question: 'Does this Filipino sentence sound natural?', context: 'Tatawagan kita mamaya pagkauwi ko.' },
-  { key: 'platform-63', workers: 3, type: 'yes_no', question: 'Does this Yoruba greeting sound natural?', context: 'Ẹ káàárọ̀, ṣé dáadáa ni?' },
+  { key: 'platform-58', type: 'yes_no', question: Q.indonesian, context: 'Mohon maaf, pesanan Anda terlambat karena hujan deras.' },
+  { key: 'platform-59', type: 'yes_no', question: 'Does this Swahili sentence sound natural?', context: 'Nitakupigia simu jioni baada ya kazi.' },
+  { key: 'platform-60', type: 'yes_no', question: 'Does this Arabic sentence sound natural?', context: 'سأتصل بك بعد الاجتماع.' },
+  { key: 'platform-61', type: 'yes_no', question: 'Does this Vietnamese sentence sound natural?', context: 'Tối nay mình sẽ gọi lại cho bạn nhé.' },
+  { key: 'platform-62', type: 'yes_no', question: 'Does this Filipino sentence sound natural?', context: 'Tatawagan kita mamaya pagkauwi ko.' },
+  { key: 'platform-63', type: 'yes_no', question: 'Does this Yoruba greeting sound natural?', context: 'Ẹ káàárọ̀, ṣé dáadáa ni?' },
   // Eyes on the real world, wherever the person is.
   { key: 'platform-64', type: 'number', question: 'In your area today, what does 1 litre of milk cost, in your local money?' },
   { key: 'platform-65', type: 'yes_no', question: 'Is the supermarket nearest to you open right now?' },
@@ -190,13 +183,12 @@ export const PLATFORM_SEED: SeedItem[] = [
   { key: 'platform-74', type: 'yes_no', question: 'Is there a pharmacy within a 10-minute walk of where you are now?' },
   { key: 'platform-67', type: 'yes_no', question: 'Where you live, can you pay for a bus ride with a bank card?' },
   // Local culture.
-  { key: 'platform-68', workers: 3, type: 'yes_no', question: 'Would this ad line put off people where you live?', context: 'Holiday sale: buy 1, get 1 free on everything!' },
-  { key: 'platform-69', workers: 3, type: 'yes_no', question: "Where you live, is it fine to arrive 15 minutes late to dinner at a friend's home?" },
-  { key: 'platform-70', workers: 3, type: 'yes_no', question: 'Where you live, do people usually leave a tip at a café?' },
+  { key: 'platform-68', type: 'yes_no', question: 'Would this ad line put off people where you live?', context: 'Holiday sale: buy 1, get 1 free on everything!' },
+  { key: 'platform-69', type: 'yes_no', question: "Where you live, is it fine to arrive 15 minutes late to dinner at a friend's home?" },
+  { key: 'platform-70', type: 'yes_no', question: 'Where you live, do people usually leave a tip at a café?' },
   // Human taste.
   {
     key: 'platform-71',
-    workers: 3,
     type: 'choice',
     question: 'Which name would make you trust a new home-food delivery service more?',
     options: ['Home Kitchen', 'FoodCorp Solutions', 'Meals X99'],
@@ -204,14 +196,12 @@ export const PLATFORM_SEED: SeedItem[] = [
   // A human sign-off before an AI acts.
   {
     key: 'platform-72',
-    workers: 3,
     type: 'yes_no',
     question: "An AI assistant wants to post this reply on a company's social media page. Is it OK to post as it is?",
     context: 'We hear you! Our team is fixing the app right now and will update everyone within the hour.',
   },
   {
     key: 'platform-73',
-    workers: 3,
     type: 'yes_no',
     question: 'A customer asked an AI travel agent for "a quiet hotel". The agent wants to book this one. OK to book?',
     context: 'Hotel above a nightclub that is open until 4 am. Rated 5 stars for location.',

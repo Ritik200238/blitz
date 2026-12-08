@@ -68,6 +68,8 @@ export interface TaskRow {
   near_lat: number | null;
   near_lng: number | null;
   near_radius_m: number | null;
+  /** 1: our own question, open for good; each person answers it once. */
+  standing: number;
 }
 
 /** A worker's languages as stored (JSON list); anything unknown is dropped. */

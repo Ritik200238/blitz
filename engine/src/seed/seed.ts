@@ -30,7 +30,6 @@ export function checkSeedItem(kind: SeedKind, item: SeedItem): void {
   if (kind === 'platform') {
     if (item.answer !== undefined) throw new Error(`${where}: platform tasks have no known answer`);
   } else {
-    if (item.workers !== undefined && item.workers !== 1) throw new Error(`${where}: only platform tasks ask several workers`);
     const v = validateAnswer(item.type, item.answer, item.options ?? null);
     if (!v.ok) throw new Error(`${where}: known answer is not valid (${v.reason})`);
   }
@@ -62,11 +61,12 @@ export function seedAll(): SeedSummary {
 
   const exists = db.prepare('SELECT 1 FROM tasks WHERE id = ?');
   const upsertTask = db.prepare(
-    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin, language)
-     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}', @language)
+    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin, language, standing)
+     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}', @language, @standing)
      ON CONFLICT(id) DO UPDATE SET question = excluded.question, context = excluded.context, answer_type = excluded.answer_type,
        options = excluded.options, price = excluded.price, workers_needed = excluded.workers_needed, coin = excluded.coin,
-       language = excluded.language`,
+       language = excluded.language, standing = excluded.standing,
+       state = CASE WHEN excluded.standing = 1 AND tasks.state IN ('answered', 'no_agreement') THEN 'open' ELSE tasks.state END`,
   );
   const upsertKnown = db.prepare(
     `INSERT INTO known_answers (task_id, answer, use) VALUES (?, ?, ?)
@@ -89,7 +89,9 @@ export function seedAll(): SeedSummary {
           options: item.options ? JSON.stringify(item.options) : null,
           // The test is not paid work: passing it is what unlocks paid work.
           price: kind === 'test' ? 0 : PAY.prices[item.type],
-          workers_needed: kind === 'platform' ? (item.workers ?? 1) : 1,
+          // One person each, paid at once: nobody's pay waits for strangers on our own questions.
+          workers_needed: 1,
+          standing: kind === 'platform' ? 1 : 0,
           created_at: at,
           // The test is for everyone, so it never needs a language.
           language: kind === 'test' ? null : (languageOf(item) ?? null),

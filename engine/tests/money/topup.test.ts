@@ -97,4 +97,32 @@ describe('top-up for a token pay line', () => {
     await ob.coinsStep();
     expect(row(a.id)).toMatchObject({ coins_state: 'confirmed', coins_coin: null });
   });
+
+  it('a worker whose pay line tries ran out gets a fresh set with the top-up', async () => {
+    const a = oldWorker({ channel_state: 'failed', channel_attempts: 20 });
+    chain.ckb.set(addressOf(a.id), 63);
+    await ob.coinsStep();
+    expect(db.getDb().prepare('SELECT channel_state, channel_attempts FROM workers WHERE id = ?').get(a.id)).toEqual({ channel_state: 'none', channel_attempts: 0 });
+  });
+
+  it('no token pay line is tried for a worker whose CKB was sized for the old coin', async () => {
+    const fiber = new h.FakeFiber();
+    const hub = await import('../../src/fiber/hub.ts');
+    hub.setHubForTests(fiber.hub());
+    try {
+      const { noteSync } = await import('../../src/accounts/presence.ts');
+      const a = oldWorker({ hub_connected: 1 });
+      fiber.peers.add(a.pubkey);
+      noteSync(a.id);
+      await ob.payLineStep();
+      expect(fiber.count('open_channel')).toBe(0);
+      // The same worker once its CKB is sized for the token: the pay line opens, in the token.
+      db.getDb().prepare("UPDATE workers SET coins_coin = 'cwbtc' WHERE id = ?").run(a.id);
+      await ob.payLineStep();
+      expect(fiber.count('open_channel')).toBe(1);
+      expect(fiber.callsTo('open_channel')[0]).toMatchObject({ funding_udt_type_script: { args: expect.stringMatching(/^0x9a1086/) } });
+    } finally {
+      hub.setHubForTests(null);
+    }
+  });
 });

@@ -378,7 +378,7 @@ async function topUpForCoin(): Promise<void> {
       return; // the chain cannot be asked: try again on the next pass
     }
     if (have >= TOKEN_START_MIN_CKB) {
-      db.prepare('UPDATE workers SET coins_coin = ? WHERE id = ?').run(PAY.id, w.id);
+      db.prepare("UPDATE workers SET coins_coin = ?, channel_attempts = 0, channel_state = CASE WHEN channel_state = 'failed' THEN 'none' ELSE channel_state END WHERE id = ?").run(PAY.id, w.id);
       continue;
     }
     batch.push({ worker: w, lock, ckb: Math.max(MIN_TOPUP_CKB, Math.ceil(config.START_COINS_CKB - have)) });
@@ -388,7 +388,11 @@ async function topUpForCoin(): Promise<void> {
   const ids = batch.map((b) => b.worker.id);
   const marks = ids.map(() => '?').join(',');
   // 'sending' holds back new sends and the pay line until this transaction is known, as for starting coins.
-  db.prepare(`UPDATE workers SET coins_state = 'sending', coins_tx = NULL, coins_sent_at = ?, coins_coin = ? WHERE id IN (${marks})`).run(now(), PAY.id, ...ids);
+  // The pay line's tries start over: earlier ones failed for want of this CKB.
+  db.prepare(
+    `UPDATE workers SET coins_state = 'sending', coins_tx = NULL, coins_sent_at = ?, coins_coin = ?, channel_attempts = 0,
+       channel_state = CASE WHEN channel_state = 'failed' THEN 'none' ELSE channel_state END WHERE id IN (${marks})`,
+  ).run(now(), PAY.id, ...ids);
   try {
     const sent = await getFunder().sendCoins(
       batch.map((b) => ({ lock: b.lock, shannons: ckbToShannons(b.ckb) })),
@@ -515,7 +519,11 @@ async function openNext(): Promise<void> {
   if (busy) return;
 
   const candidates = workersWhere(
-    "test_state = 'passed' AND coins_state = 'confirmed' AND blocked = 0 AND channel_state IN ('none','failed','closed') AND hub_connected = 1",
+    // For a token pay line, only once the worker's CKB was sized for it (starting coins or a top-up, see
+    // topUpForCoin): with too little the worker's wallet aborts the funding, try after try.
+    "test_state = 'passed' AND coins_state = 'confirmed' AND blocked = 0 AND channel_state IN ('none','failed','closed') AND hub_connected = 1 AND (? = 'ckb' OR coins_coin = ?)",
+    PAY.id,
+    PAY.id,
   ).filter((w) => syncedRecently(w.id, at) && dueForOpen(w, at));
   if (candidates.length === 0) return;
 

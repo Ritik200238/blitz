@@ -15,6 +15,7 @@
 // (flows/ask.ts, recordProofs), not when the page says so.
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import { PAY } from '../coin.ts';
 import { config } from '../config.ts';
 import type { AnswerType, AnswerValue } from '../contract.ts';
 import { askPhoto, expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
@@ -201,7 +202,9 @@ beTheAiRoutes.post('/ask', async (c) => {
     return fail(400, 'bad_json', 'The request body must be JSON.');
   }
   // The same checks as /api/ask, done here first so the judge gets a plain reason at once.
-  const input = parseAskReq(body);
+  // The page names no coin: it shows and sends its amounts in the pay coin. (An AI calling /api/ask must name
+  // its coin; without this line every question from this page was refused whenever we pay in a token.)
+  const input = parseAskReq(body !== null && typeof body === 'object' && !Array.isArray(body) ? { ...body, coin: PAY.id } : body);
   if (input.maxPrice < priceFor(input.answerType, input.photo)) refusePrice(input);
   const cost = priceFor(input.answerType, input.photo) * input.workers;
   const forward = {

@@ -21,9 +21,12 @@ export type AnswerType = 'yes_no' | 'choice' | 'number';
 
 /** Languages a question can ask for: only people who speak it may answer (engine contract.ts LANGUAGES). */
 export const LANGUAGE_NAMES = {
-  en: 'English', es: 'Spanish', pt: 'Portuguese', ar: 'Arabic', hi: 'Hindi', id: 'Indonesian', sw: 'Swahili',
-  vi: 'Vietnamese', tl: 'Filipino', yo: 'Yoruba', ha: 'Hausa', bn: 'Bengali', ur: 'Urdu', pa: 'Punjabi', ta: 'Tamil',
-  te: 'Telugu', mr: 'Marathi', kn: 'Kannada', ml: 'Malayalam', gu: 'Gujarati',
+  am: 'Amharic', ar: 'Arabic', bn: 'Bengali', zh: 'Chinese', nl: 'Dutch', en: 'English', tl: 'Filipino',
+  fr: 'French', de: 'German', el: 'Greek', gu: 'Gujarati', ha: 'Hausa', he: 'Hebrew', hi: 'Hindi',
+  id: 'Indonesian', it: 'Italian', ja: 'Japanese', kn: 'Kannada', ko: 'Korean', ms: 'Malay', ml: 'Malayalam',
+  mr: 'Marathi', fa: 'Persian', pl: 'Polish', pt: 'Portuguese', pa: 'Punjabi', ro: 'Romanian', ru: 'Russian',
+  es: 'Spanish', sw: 'Swahili', ta: 'Tamil', te: 'Telugu', th: 'Thai', tr: 'Turkish', uk: 'Ukrainian',
+  ur: 'Urdu', vi: 'Vietnamese', yo: 'Yoruba', zu: 'Zulu',
 } as const;
 export type LanguageCode = keyof typeof LANGUAGE_NAMES;
 export const isLanguageCode = (v: unknown): v is LanguageCode => typeof v === 'string' && Object.hasOwn(LANGUAGE_NAMES, v);

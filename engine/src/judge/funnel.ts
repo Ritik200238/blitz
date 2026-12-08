@@ -45,9 +45,11 @@ const pct = (part: number, whole: number): number | null => (whole === 0 ? null 
 
 function group(people: PersonRow[], times: Map<string, number>[], visits: number): FunnelGroup {
   const made = people.length;
+  // Wallet vs visits is rough (visits are per browser per day, and an invited person may sign up days after the
+  // visit that counted as an invite), so it is capped at 100%.
   const steps: FunnelStep[] = [
     { key: 'visit', label: 'Opened the site (visits, rough)', people: visits, percentOfStart: null, percentOfPrevious: null, medianMsFromPrevious: null },
-    { key: 'wallet', label: 'Made a wallet (signed up)', people: made, percentOfStart: null, percentOfPrevious: pct(made, visits), medianMsFromPrevious: null },
+    { key: 'wallet', label: 'Made a wallet (signed up)', people: made, percentOfStart: null, percentOfPrevious: visits === 0 ? null : Math.min(100, pct(made, visits) as number), medianMsFromPrevious: null },
   ];
   // Time of the step before, per person: starts at sign-up.
   let before = new Map(people.map((p) => [p.id, p.created_at]));

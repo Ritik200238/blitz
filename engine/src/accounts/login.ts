@@ -133,14 +133,16 @@ export async function register(c: Context, body: Record<string, unknown>): Promi
     }
     const id = newId('w');
     // Who shared the link this person came by, if anyone. Only counted: invites earn nothing (yet).
-    // A second wallet in the same browser, or from the same address, does not count as an invite.
+    // A second wallet in the same browser does not count as an invite. (Not the same address: people on one
+    // mobile network or one Wi-Fi often share it, and their real invites would be lost.)
     const by =
       typeof ref === 'string' && INVITE_CODE.test(ref)
         ? (db.prepare('SELECT id, device_id, ip_hash FROM workers WHERE invite_code = ?').get(ref) as
             | { id: string; device_id: string; ip_hash: string | null }
             | undefined)
         : undefined;
-    const inviter = by && by.device_id !== deviceId && (by.ip_hash === null || by.ip_hash !== ipHash) ? by.id : null;
+    const inviter = by && by.device_id !== deviceId ? by.id : null;
+    if (by && !inviter) logEvent('worker.self_invite', {}, { inviterId: by.id });
     // A fresh code nobody has (checked inside this transaction, so two sign-ups cannot take the same one).
     let inviteCode = newInviteCode();
     while (db.prepare('SELECT 1 FROM workers WHERE invite_code = ?').get(inviteCode)) inviteCode = newInviteCode();

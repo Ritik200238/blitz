@@ -134,6 +134,8 @@ export type PayLineState = 'none' | 'opening' | 'ready' | 'closing' | 'closed' |
 
 export interface WorkerView {
   id: string;
+  /** This worker's own invite code: share /?r=<code>. */
+  inviteCode: string;
   pubkey: string; // wallet id: 66 hex chars, no 0x
   address: string;
   isJudge: boolean;
@@ -233,6 +235,9 @@ export interface PaymentView {
 }
 
 // ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----
+/** POST /api/visit: one per browser per day, sent by the page. Counted per day and source, nothing else kept. */
+export interface VisitReq { ref?: string }
+
 export interface ConfigRes {
   network: 'testnet';
   hubPubkey: string; // 66 hex, no 0x
@@ -257,6 +262,8 @@ export interface RegisterReq {
   nonce: string;
   signature: string;
   judgeCode?: string;
+  /** The invite code of the link this person came by (another worker's), if any. */
+  ref?: string;
 }
 export interface RegisterRes { token: string; worker: WorkerView }
 

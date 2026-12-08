@@ -54,6 +54,34 @@ export interface SummaryWindow {
   p95PayMs: number | null;
 }
 
+/** One step of the sign-up funnel. */
+export interface FunnelStep {
+  key: 'wallet' | 'test' | 'coins' | 'payline' | 'paid';
+  label: string;
+  /** People who reached this step (once each). */
+  people: number;
+  /** Share of the people who made a wallet, 0-100 with one decimal. null for the first step or no people. */
+  percentOfStart: number | null;
+  /** Middle time from the step before to this one. null when nobody reached it. */
+  medianMsFromPrevious: number | null;
+}
+export interface FunnelGroup {
+  /** Site visits (one per browser per day) in the window; a rough top of the funnel. */
+  visits: number | null;
+  steps: FunnelStep[];
+}
+/** GET /api/inside/funnel?days=7: people who signed up in the last `days` days, demo worker left out. */
+export interface FunnelRes {
+  generatedAt: number;
+  days: number;
+  all: FunnelGroup;
+  /** Came by a worker's invite link. */
+  byInvite: FunnelGroup;
+  direct: FunnelGroup;
+  /** How many people the top inviters brought (no names). */
+  topInviterCounts: number[];
+}
+
 /** GET /api/inside/summary */
 export interface InsideSummaryRes {
   generatedAt: number;

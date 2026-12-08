@@ -57,13 +57,13 @@ export interface TestWorker {
 }
 
 /** The real login: challenge, sign, register. */
-export async function registerWorker(app: App, opts: { wallet?: TestWallet; cookie?: string; judgeCode?: string } = {}): Promise<TestWorker> {
+export async function registerWorker(app: App, opts: { wallet?: TestWallet; cookie?: string; judgeCode?: string; ref?: string } = {}): Promise<TestWorker> {
   const wallet = opts.wallet ?? makeWallet();
   const nonce = await challenge(app, wallet.pubkey);
   const res = await app.request(
     '/api/worker/register',
     json(
-      { pubkey: wallet.pubkey, address: wallet.address, lockScript: wallet.lockScript, nonce, signature: signLogin(wallet.priv, nonce), judgeCode: opts.judgeCode },
+      { pubkey: wallet.pubkey, address: wallet.address, lockScript: wallet.lockScript, nonce, signature: signLogin(wallet.priv, nonce), judgeCode: opts.judgeCode, ref: opts.ref },
       opts.cookie ? { cookie: opts.cookie } : {},
     ),
   );

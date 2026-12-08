@@ -121,6 +121,15 @@ CREATE TABLE IF NOT EXISTS ai_clients (
   created_at INTEGER NOT NULL
 );
 
+-- Site visits for the sign-up funnel (judge/funnel.ts): counts per day and source only. No address, no id,
+-- nothing about the visitor. The page sends one visit per browser per day.
+CREATE TABLE IF NOT EXISTS visits (
+  day TEXT NOT NULL,                         -- YYYY-MM-DD (UTC)
+  source TEXT NOT NULL,                      -- invite | direct
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, source)
+);
+
 -- Prepaid AI keys (flows/prepaid.ts): the balance is the sum of these moves, in their coin's smallest unit.
 CREATE TABLE IF NOT EXISTS prepaid_moves (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

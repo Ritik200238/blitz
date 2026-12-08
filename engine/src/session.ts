@@ -9,7 +9,7 @@ import { FailureLimiter, sha256Hex } from './util.ts';
 
 export interface WorkerRow {
   id: string; pubkey: string; address: string; lock_script: string; device_id: string; ip_hash: string | null;
-  session_hash: string; is_demo: number; judge_code: string | null;
+  session_hash: string; is_demo: number; judge_code: string | null; invite_code: string | null; invited_by: string | null;
   test_state: string; test_attempts: number;
   coins_state: string; coins_tx: string | null; coins_denied_reason: string | null; coins_sent_at: number | null;
   channel_state: string; channel_id: string | null; channel_outpoint: string | null; channel_attempts: number;

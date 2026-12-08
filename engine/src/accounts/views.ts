@@ -64,6 +64,7 @@ export function workerView(w: WorkerRow): WorkerView {
   const deniedReason = w.coins_denied_reason === 'device' || w.coins_denied_reason === 'daily_cap' ? w.coins_denied_reason : null;
   return {
     id: w.id,
+    inviteCode: w.invite_code ?? '',
     pubkey: w.pubkey,
     address: w.address,
     isJudge: w.judge_code != null,

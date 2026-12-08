@@ -7,6 +7,7 @@ import { PAY } from '../coin.ts';
 import { getDb } from '../db.ts';
 import { fail, isPaused } from '../session.ts';
 import { normPubkey } from '../util.ts';
+import { INVITE_CODE } from '../accounts/login.ts';
 
 export const publicRoutes = new Hono();
 
@@ -24,6 +25,25 @@ publicRoutes.get('/config', (c) =>
     paused: isPaused(),
   }),
 );
+
+/**
+ * One visit, counted per day and source (invite link or not). The page sends it once per browser per day.
+ * Nothing about the visitor is stored. Anyone can send it, so the count is a rough figure, not exact people.
+ */
+publicRoutes.post('/visit', async (c) => {
+  let ref: unknown;
+  try {
+    ref = ((await c.req.json()) as { ref?: unknown } | null)?.ref;
+  } catch {
+    ref = undefined;
+  }
+  const source = typeof ref === 'string' && INVITE_CODE.test(ref) ? 'invite' : 'direct';
+  const day = new Date(Date.now()).toISOString().slice(0, 10);
+  getDb()
+    .prepare('INSERT INTO visits (day, source, count) VALUES (?, ?, 1) ON CONFLICT(day, source) DO UPDATE SET count = count + 1')
+    .run(day, source);
+  return c.body(null, 204);
+});
 
 /** "<paidAt>.<id>" -> parts, or null for anything else (a bad cursor just starts from the top). */
 function readCursor(raw: string | undefined): { paidAt: number; id: string } | null {

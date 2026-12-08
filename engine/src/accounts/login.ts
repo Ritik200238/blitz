@@ -87,8 +87,12 @@ function ipHashFor(c: Context): string | null {
   return sha256Hex(`${salt}:${ip}`);
 }
 
+/** An invite code: 10 lower-case hex characters. */
+export const INVITE_CODE = /^[0-9a-f]{10}$/;
+const newInviteCode = () => randomBytes(5).toString('hex');
+
 export async function register(c: Context, body: Record<string, unknown>): Promise<RegisterRes> {
-  const { pubkey: pubkeyRaw, address, nonce, signature, judgeCode } = body;
+  const { pubkey: pubkeyRaw, address, nonce, signature, judgeCode, ref } = body;
   if (typeof pubkeyRaw !== 'string' || typeof address !== 'string' || typeof nonce !== 'string' || typeof signature !== 'string') {
     return fail(400, 'bad_request', 'Some details are missing. Please start again.');
   }
@@ -128,11 +132,16 @@ export async function register(c: Context, body: Record<string, unknown>): Promi
       return existing.id;
     }
     const id = newId('w');
+    // Who shared the link this person came by, if anyone. Only counted: invites earn nothing (yet).
+    const inviter =
+      typeof ref === 'string' && INVITE_CODE.test(ref)
+        ? ((db.prepare('SELECT id FROM workers WHERE invite_code = ?').get(ref) as { id: string } | undefined)?.id ?? null)
+        : null;
     db.prepare(
-      `INSERT INTO workers (id, pubkey, address, lock_script, device_id, ip_hash, session_hash, judge_code, created_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, pubkey, address, JSON.stringify(lock), deviceId, ipHash, sha256Hex(token), judge, at, at);
-    logEvent('worker.registered', { workerId: id }, { judge: judge != null });
+      `INSERT INTO workers (id, pubkey, address, lock_script, device_id, ip_hash, session_hash, judge_code, created_at, last_seen_at, invite_code, invited_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, pubkey, address, JSON.stringify(lock), deviceId, ipHash, sha256Hex(token), judge, at, at, newInviteCode(), inviter);
+    logEvent('worker.registered', { workerId: id }, { judge: judge != null, invited: inviter !== null });
     return id;
   })();
 

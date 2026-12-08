@@ -35,6 +35,11 @@ function upgrade(d: Database.Database): void {
   add('workers', 'coins_coin', 'TEXT');
   // Prepaid AI keys: the key pays from a balance and our hub pays the workers (flows/prepaid.ts).
   add('ai_clients', 'prepaid', 'INTEGER NOT NULL DEFAULT 0');
+  // Invite links (share a link, see how many came by it): each worker's own code, and who invited them.
+  add('workers', 'invite_code', 'TEXT');
+  add('workers', 'invited_by', 'TEXT');
+  d.exec("UPDATE workers SET invite_code = lower(hex(randomblob(5))) WHERE invite_code IS NULL");
+  d.exec('CREATE UNIQUE INDEX IF NOT EXISTS workers_invite_code ON workers(invite_code)');
   // How a question was asked: 1 = by a prepaid key, so its answers are paid by our hub and charged to the key.
   add('tasks', 'prepaid', 'INTEGER NOT NULL DEFAULT 0');
 }

@@ -43,7 +43,7 @@ describe('inside view: read-only by construction', () => {
     const allowed = new Set([
       'routes/inside.ts',
       'judge/access.ts', 'judge/feed.ts', 'judge/summary.ts', 'judge/paylines.ts', 'judge/watcher.ts', 'judge/nodes.ts',
-      'judge/hub-read.ts', 'judge/rpc-transport.ts', 'judge/ro-db.ts', 'judge/explorer.ts', 'judge/ckb-address.ts', 'judge/judge-api.ts',
+      'judge/hub-read.ts', 'judge/rpc-transport.ts', 'judge/ro-db.ts', 'judge/explorer.ts', 'judge/ckb-address.ts', 'judge/judge-api.ts', 'judge/funnel.ts',
       // coin.ts: the pay coin's constants and pure helpers (imports only config.ts and contract.ts).
       'db.ts', 'schema.ts', 'config.ts', 'session.ts', 'util.ts', 'contract.ts', 'coin.ts',
     ]);

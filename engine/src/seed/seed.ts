@@ -3,7 +3,7 @@
 // A re-run refreshes the wording, options, price and known answer of an item, and never touches
 // what happened to it since (state, result, answers, payments).
 import { createHash } from 'node:crypto';
-import { PRICE_BY_TYPE } from '../contract.ts';
+import { PAY } from '../coin.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { getDb, now } from '../db.ts';
 import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem } from './data.ts';
@@ -62,10 +62,10 @@ export function seedAll(): SeedSummary {
 
   const exists = db.prepare('SELECT 1 FROM tasks WHERE id = ?');
   const upsertTask = db.prepare(
-    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at)
-     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at)
+    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin)
+     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}')
      ON CONFLICT(id) DO UPDATE SET question = excluded.question, context = excluded.context, answer_type = excluded.answer_type,
-       options = excluded.options, price = excluded.price, workers_needed = excluded.workers_needed`,
+       options = excluded.options, price = excluded.price, workers_needed = excluded.workers_needed, coin = excluded.coin`,
   );
   const upsertKnown = db.prepare(
     `INSERT INTO known_answers (task_id, answer, use) VALUES (?, ?, ?)
@@ -87,7 +87,7 @@ export function seedAll(): SeedSummary {
           answer_type: item.type,
           options: item.options ? JSON.stringify(item.options) : null,
           // The test is not paid work: passing it is what unlocks paid work.
-          price: kind === 'test' ? 0 : PRICE_BY_TYPE[item.type],
+          price: kind === 'test' ? 0 : PAY.prices[item.type],
           workers_needed: kind === 'platform' ? (item.workers ?? 1) : 1,
           created_at: at,
         });

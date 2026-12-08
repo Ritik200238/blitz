@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { SCREEN_OUT_FEE, SCREEN_OUT_MAX_PER_DAY, type AnswerRes, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, SCREEN_OUT_MAX_PER_DAY, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
@@ -13,6 +13,7 @@ import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
 import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
 import { spareRoom } from '../flows/payline-room.ts';
+import { PAY } from '../coin.ts';
 import { invoiceRequestFor, SCREENED_OUT, taskView, type TaskRow } from './views.ts';
 
 /**
@@ -88,7 +89,7 @@ export function listTasks(w: WorkerRow): TasksRes {
   requireCanWork(w);
   const db = getDb();
   const at = now();
-  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS };
+  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, coin: PAY.id };
 
   // Normal tasks: open, not expired, not answered by me. Test questions are never listed.
   const real = (
@@ -99,7 +100,7 @@ export function listTasks(w: WorkerRow): TasksRes {
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > @cutoff) AS others_working,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > @cutoff) AS mine_working
          FROM tasks t
-         WHERE t.state = 'open' AND (${scopeFor(w)})
+         WHERE t.state = 'open' AND t.coin = @coin AND (${scopeFor(w)})
            AND (t.expires_at IS NULL OR t.expires_at > @now)
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
       )
@@ -111,10 +112,10 @@ export function listTasks(w: WorkerRow): TasksRes {
   const hidden = w.is_demo === 1 ? [] : db
     .prepare(
       `SELECT t.* FROM tasks t JOIN known_answers k ON k.task_id = t.id AND k.use = 'hidden'
-       WHERE t.kind = 'golden' AND t.state = 'open'
+       WHERE t.kind = 'golden' AND t.state = 'open' AND t.coin = @coin
          AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
     )
-    .all({ w: w.id }) as TaskRow[];
+    .all({ w: w.id, coin: PAY.id }) as TaskRow[];
 
   // Only work we can still pay for over this pay line (flows/payline-room.ts).
   const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
@@ -167,6 +168,8 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   requireCanWork(w);
   const db = getDb();
   const task = loadOpenTask(taskId);
+  // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
+  if (task.coin !== PAY.id) return fail(409, 'task_closed', 'This task has closed.');
   if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
   if (task.kind === 'ai' && !canBePaidByAi(w)) {
     return fail(409, 'cannot_pay_you_yet', 'This task is paid straight to your wallet, so it needs your pay line ready and this page open. Please pick another one.');
@@ -277,7 +280,7 @@ function answerAfterClose(w: WorkerRow, taskId: string, body: Record<string, unk
     db.prepare("UPDATE answers SET value = ?, check_state = 'failed', check_reason = ?, submitted_at = ?, duration_ms = ? WHERE id = ? AND check_state = 'started'")
       .run(JSON.stringify(v.value), SCREENED_OUT, at, Math.max(0, at - mine.started_at), mine.id);
     logEvent('answer.screened_out', { workerId: w.id, taskId: task.id }, { taskState: task.state });
-    return createPayment({ answerId: mine.id, workerId: w.id, taskId: task.id, taskKind: task.kind, price: SCREEN_OUT_FEE, payer: 'server' }).paymentId;
+    return createPayment({ answerId: mine.id, workerId: w.id, taskId: task.id, taskKind: task.kind, price: COINS[task.coin as CoinId].screenOutFee, payer: 'server' }).paymentId;
   })();
   const payment = db.prepare('SELECT state FROM payments WHERE id = ?').get(paymentId) as { state: string };
   return {

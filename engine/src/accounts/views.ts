@@ -6,6 +6,7 @@
 // own tasks alike), the AI's guess or a known answer. That is why right
 // answers live in their own table and why this file never reads it.
 import {
+  type CoinId,
   EST_SECONDS_BY_TYPE,
   TEST_MAX_ATTEMPTS,
   type AnswerType,
@@ -32,6 +33,7 @@ export const SCREENED_OUT = 'screened_out';
 /** One row of the `tasks` table. */
 export interface TaskRow {
   id: string;
+  coin: string;
   kind: string; // platform | ai | golden | test (never sent to a worker)
   question: string;
   context: string | null;
@@ -95,6 +97,7 @@ export function taskView(t: TaskRow): TaskView {
 
 interface PaymentJoinRow {
   id: string;
+  coin: string;
   task_id: string;
   answer_id: string;
   amount: number;
@@ -116,7 +119,7 @@ interface PaymentJoinRow {
 }
 
 const PAYMENT_JOIN = `
-  SELECT p.id, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
+  SELECT p.id, p.coin, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
          a.value, a.check_reason, t.kind AS task_kind,
          w.is_demo
@@ -133,6 +136,7 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
   const answerType = r.answer_type as AnswerType;
   return {
     id: r.id,
+    coin: r.coin as CoinId,
     taskId: r.task_id,
     question: r.question,
     amount: r.amount,
@@ -189,12 +193,12 @@ export function paymentViewsForWorker(workerId: string, limit = 200): PaymentVie
 export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
   const r = getDb()
     .prepare(
-      `SELECT p.id, p.amount, p.state, p.task_id, p.answer_id, t.answer_type, a.value
+      `SELECT p.id, p.amount, p.coin, p.state, p.task_id, p.answer_id, t.answer_type, a.value
        FROM payments p JOIN tasks t ON t.id = p.task_id JOIN answers a ON a.id = p.answer_id
        WHERE p.id = ?`,
     )
     .get(paymentId) as
-    | { id: string; amount: number; state: string; task_id: string; answer_id: string; answer_type: string; value: string | null }
+    | { id: string; amount: number; coin: string; state: string; task_id: string; answer_id: string; answer_type: string; value: string | null }
     | undefined;
   if (!r || r.state !== 'awaiting_invoice') return null;
   const value = parseJson<AnswerValue>(r.value);
@@ -202,6 +206,7 @@ export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
   return {
     paymentId: r.id,
     amount: r.amount,
+    coin: r.coin as CoinId,
     payload: { taskId: r.task_id, answerId: r.answer_id, type: r.answer_type as AnswerType, value },
   };
 }

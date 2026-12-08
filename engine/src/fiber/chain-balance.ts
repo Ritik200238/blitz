@@ -4,6 +4,8 @@
 import type { OnChainRes } from '../contract.ts';
 import { config } from '../config.ts';
 import { makeRpc, type RpcCall } from './rpc.ts';
+import { PAY } from '../coin.ts';
+import { udtAmount } from '../judge/chain-read.ts';
 
 interface Lock { code_hash: string; hash_type: string; args: string }
 
@@ -18,8 +20,27 @@ export async function onChainBalance(address: string, lock: Lock, at: number): P
   rpc ??= makeRpc(config.CKB_RPC_URL, { timeoutMs: 15_000 });
   // Indexer call: the total capacity of every live cell this lock owns.
   const r = await rpc<{ capacity: string; block_number: string }>('get_cells_capacity', [{ script: lock, script_type: 'lock' }]);
-  const res: OnChainRes = { address, shannons: Number(BigInt(r.capacity)), blockNumber: Number(BigInt(r.block_number)) };
+  const coinUnits = PAY.udt ? await tokenBalance(rpc, lock, PAY.udt) : null;
+  const res: OnChainRes = { address, shannons: Number(BigInt(r.capacity)), blockNumber: Number(BigInt(r.block_number)), coin: PAY.id, coinUnits };
   if (cache.size > 5_000) cache.clear();
   cache.set(address, { at, res });
   return res;
+}
+
+/** The pay token held under a lock: indexer get_cells filtered by the token's type script, amounts summed. */
+async function tokenBalance(call: RpcCall, lock: Lock, udt: Lock): Promise<number> {
+  let total = 0n;
+  let after: string | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const r: { objects: { output_data: string }[]; last_cursor: string } = await call('get_cells', [
+      { script: lock, script_type: 'lock', filter: { script: udt }, with_data: true },
+      'asc',
+      '0x64',
+      after,
+    ]);
+    for (const cell of r.objects ?? []) total += udtAmount(cell.output_data);
+    if (!r.objects || r.objects.length < 100) break;
+    after = r.last_cursor;
+  }
+  return Number(total);
 }

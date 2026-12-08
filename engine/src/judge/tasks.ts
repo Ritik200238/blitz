@@ -1,5 +1,6 @@
 // Admin: list, add and cancel tasks. This is the only place outside the checks that reads `known_answers`,
 // and its results only ever go out through /api/admin.
+import { PAY } from '../coin.ts';
 import type { AnswerType, AnswerValue } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -88,8 +89,8 @@ export function addTask(input: unknown): AdminTask {
   // One transaction: a hidden check must never exist without its right answer (it would look like a normal task).
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, '${PAY.id}')`,
     ).run(id, t.kind, t.question, t.context, t.answerType, t.options ? JSON.stringify(t.options) : null, t.price, t.workersNeeded, now());
     if (t.kind !== 'platform') {
       db.prepare('INSERT INTO known_answers (task_id, answer, use) VALUES (?, ?, ?)').run(id, JSON.stringify(t.knownAnswer), t.kind === 'test' ? 'test' : 'hidden');

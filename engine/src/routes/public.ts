@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { RECEIPTS_PAGE_SIZE, type ConfigRes, type ReceiptRes, type ReceiptsRes, type SwapProof } from '../contract.ts';
 import { paidPaymentViews, paymentView } from '../accounts/views.ts';
 import { config } from '../config.ts';
+import { PAY } from '../coin.ts';
 import { getDb } from '../db.ts';
 import { fail, isPaused } from '../session.ts';
 import { normPubkey } from '../util.ts';
@@ -17,8 +18,9 @@ publicRoutes.get('/config', (c) =>
     hubWsAddr: config.HUB_WS_ADDR,
     watchDoorUrl: config.WATCH_DOOR_URL || null,
     startCoinsCkb: config.START_COINS_CKB,
-    payLineCkb: config.WORKER_CHANNEL_CKB,
-    demoUsdPerCkb: config.DEMO_USD_PER_CKB,
+    payLineCoins: PAY.udt ? config.WORKER_CHANNEL_COINS : config.WORKER_CHANNEL_CKB,
+    coin: PAY.id,
+    usdPerCkb: config.USD_PER_CKB,
     paused: isPaused(),
   }),
 );

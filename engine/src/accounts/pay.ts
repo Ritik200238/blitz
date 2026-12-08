@@ -35,7 +35,8 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
   const paymentId = newId('p');
   const payer = a.payer ?? payerFor(a.taskKind);
   const state = firstPaymentState(w.channel_state);
-  db.prepare('INSERT INTO payments (id, answer_id, worker_id, task_id, payer, amount, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+  // The coin is the task's: a task priced in one coin is paid in that coin.
+  db.prepare('INSERT INTO payments (id, answer_id, worker_id, task_id, payer, amount, state, created_at, coin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT coin FROM tasks WHERE id = ?))').run(
     paymentId,
     a.answerId,
     a.workerId,
@@ -44,6 +45,7 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
     a.price,
     state,
     now(),
+    a.taskId,
   );
   logEvent('payment.created', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, payer, state });
   return { paymentId, state };

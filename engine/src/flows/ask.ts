@@ -5,11 +5,11 @@
 // `answers` and `payments` rows the accounts and money parts write for them (docs/ARCHITECTURE.md,
 // "The database is the meeting point"). The only payments it changes are payer = 'ai' rows: to record a
 // proof the AI sent, and to hand our server the pay of an answer the AI no longer waits for.
+import { PAY } from '../coin.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
-  PRICE_BY_TYPE,
   type AnswerType,
   type AnswerValue,
   type AskRes,
@@ -48,7 +48,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -167,7 +167,14 @@ export function parseAskReq(body: unknown): AskInput {
   }
 
   if (typeof b.maxPrice !== 'number' || !Number.isSafeInteger(b.maxPrice) || b.maxPrice <= 0) {
-    fail(400, 'bad_max_price', 'maxPrice must be a whole number of shannons above 0.');
+    fail(400, 'bad_max_price', 'maxPrice must be a whole number of units above 0 (1 coin = 100,000,000).');
+  }
+  // Prices are in the pay coin. An AI that pays in another one would offer a number that means something else.
+  const coin = b.coin === undefined ? 'ckb' : b.coin;
+  if (coin !== PAY.id) {
+    throw new HTTPException(422, {
+      res: Response.json({ error: 'wrong_coin', message: `Blitz pays workers in ${PAY.symbol} right now; this AI pays in ${String(coin)}.`, coin: PAY.id }, { status: 422 }),
+    });
   }
   const maxPrice = b.maxPrice as number;
 
@@ -186,7 +193,7 @@ export function parseAskReq(body: unknown): AskInput {
 }
 
 /** Our price per person for this kind of answer. */
-export const priceFor = (answerType: AnswerType) => PRICE_BY_TYPE[answerType];
+export const priceFor = (answerType: AnswerType) => PAY.prices[answerType];
 
 /** 422 with the price we need, so the AI can decide again without guessing. */
 export function refusePrice(input: AskInput): never {
@@ -195,7 +202,7 @@ export function refusePrice(input: AskInput): never {
     res: Response.json(
       {
         error: 'price_too_low',
-        message: `This kind of question costs ${price} shannons per person. Your maxPrice is ${input.maxPrice}.`,
+        message: `This kind of question costs ${price} units of ${PAY.symbol} per person. Your maxPrice is ${input.maxPrice}.`,
         price,
         workers: input.workers,
       },
@@ -226,8 +233,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const at = now();
   getDb()
     .prepare(
-      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}')`,
     )
     .run(
       id,
@@ -244,7 +251,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       at + ASK_LIMITS.ttlMs,
     );
   logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null });
-  return { taskId: id, price, workers: input.workers };
+  return { taskId: id, price, workers: input.workers, coin: PAY.id };
 }
 
 /** The task, only if it is an AI question that belongs to this client. Anything else looks like "no such task". */

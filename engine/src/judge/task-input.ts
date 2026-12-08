@@ -1,7 +1,8 @@
 // Strict checking of what an admin types when adding a task. Pure: no database, no clock.
 // A bad task would be shown to every worker (or would make a hidden check that nobody can pass),
 // so anything unclear is refused with a plain message instead of being "fixed" silently.
-import { MAJORITY_WORKERS, PRICE_BY_TYPE, SHANNONS_PER_CKB, type AnswerType, type AnswerValue } from '../contract.ts';
+import { MAJORITY_WORKERS, UNITS_PER_COIN, type AnswerType, type AnswerValue } from '../contract.ts';
+import { PAY } from '../coin.ts';
 import type { AdminTaskKind } from './judge-api.ts';
 
 export const QUESTION_MIN = 5;
@@ -11,8 +12,9 @@ export const OPTION_MAX = 80;
 export const OPTIONS_MIN = 2;
 export const OPTIONS_MAX = 6;
 /** Prices are in shannons. The floor catches "3" typed where "3 CKB" was meant; the ceiling catches a slipped zero. */
-export const PRICE_MIN = SHANNONS_PER_CKB / 100; // 0.01 CKB
-export const PRICE_MAX = 50 * SHANNONS_PER_CKB;
+// Bounds around the coin's own prices: a tenth of the cheapest up to 100 times the dearest.
+export const PRICE_MIN = Math.max(1, Math.floor(PAY.prices.yes_no / 10));
+export const PRICE_MAX = PAY.prices.number * 100;
 
 export interface CleanTask {
   kind: AdminTaskKind;
@@ -83,10 +85,10 @@ export function checkTaskInput(input: unknown): TaskCheck {
     return bad('options', 'Only a choice task has options.');
   }
 
-  let price = PRICE_BY_TYPE[answerType];
+  let price = PAY.prices[answerType];
   if (!absent(body.price)) {
-    if (typeof body.price !== 'number' || !Number.isInteger(body.price)) return bad('price', 'The price must be a whole number of shannons.');
-    if (body.price < PRICE_MIN || body.price > PRICE_MAX) return bad('price', `The price must be between ${PRICE_MIN / SHANNONS_PER_CKB} and ${PRICE_MAX / SHANNONS_PER_CKB} CKB.`);
+    if (typeof body.price !== 'number' || !Number.isInteger(body.price)) return bad('price', 'The price must be a whole number of units (1 coin = 100,000,000).');
+    if (body.price < PRICE_MIN || body.price > PRICE_MAX) return bad('price', `The price must be between ${PRICE_MIN / UNITS_PER_COIN} and ${PRICE_MAX / UNITS_PER_COIN} ${PAY.symbol}.`);
     price = body.price;
   }
 

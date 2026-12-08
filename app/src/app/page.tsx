@@ -3,6 +3,7 @@
 
 import Link from 'next/link';
 import { StartButton } from '@/components/landing-live';
+import { SpeedEstimate } from '@/components/speed-estimate';
 import { BoltMark } from '@/components/ui/icons';
 import { TEST_QUESTIONS } from '@/lib/contract';
 
@@ -90,6 +91,7 @@ export default function Home() {
                 No minimum before you are paid.
               </p>
             </div>
+            <SpeedEstimate className="mt-6" />
           </section>
 
           {/* How it works, as the thing you actually get: a pay slip. */}

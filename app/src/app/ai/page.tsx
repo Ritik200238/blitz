@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SHANNONS_PER_CKB, type AnswerType, type AnswerValue } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
+import { SpeedEstimate } from '@/components/speed-estimate';
 
 /** Our prices, in the coin this site pays in (the demo AI pays in the same coin). */
 const PRICE_BY_TYPE = SCREEN_COIN.prices;
@@ -288,6 +289,8 @@ export default function BeTheAiPage() {
               <p className="mt-1 text-sm text-ink-3">{workers === 3 ? `Most common answer wins. Up to ${money(price * 3)} in total.` : 'Paid right after the check.'}</p>
             </fieldset>
           </div>
+
+          <SpeedEstimate type={answerType} />
 
           <fieldset>
             <legend className={LABEL}>The AI&apos;s own guess (optional)</legend>

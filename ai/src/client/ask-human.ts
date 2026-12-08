@@ -150,7 +150,13 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     taskId = reply.taskId;
     price = reply.price;
     prepaid = reply.prepaid;
-    emit('asked', { taskId, price, workers: reply.workers });
+    const est = reply.estimate;
+    emit('asked', {
+      taskId,
+      price,
+      workers: reply.workers,
+      ...(est ? { online: est.online, demoOnline: est.demoOnline, ...(est.usualMs === null ? {} : { usualMs: est.usualMs }) } : {}),
+    });
     // The price is a number of units: in another coin it would be a different amount of money.
     if (reply.workers !== workers || reply.coin !== coin) {
       await takeBack();

@@ -26,7 +26,7 @@ export type AskRefusal = 'price_too_low' | 'wrong_coin' | 'balance_low' | 'bad_r
 
 export type AskReply =
   /** prepaid: our hub pays the workers from this key's balance; the answers come back in 'settled'. */
-  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId; prepaid: boolean }
+  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId; prepaid: boolean; estimate: Estimate | null }
   /** requiredPrice: what the server charges per worker, when it said so. */
   | { kind: 'refused'; reason: AskRefusal; requiredPrice: number | null };
 
@@ -41,6 +41,24 @@ export type StatusReply =
   | { kind: 'not_found' }
   | { kind: 'unauthorized' }
   | { kind: 'server_error' };
+
+/** How fast a person is likely to answer. Numbers only. */
+export interface Estimate {
+  /** People online now who can take the question. */
+  online: number;
+  /** Our demo worker is online and answers questions nobody took for a while. */
+  demoOnline: boolean;
+  /** Usual time from asking to a passed answer, ms; null when there are too few answers to say. */
+  usualMs: number | null;
+}
+
+function toEstimate(raw: unknown): Estimate | null {
+  if (raw === null || typeof raw !== 'object') return null;
+  const e = raw as Record<string, unknown>;
+  const online = count(e.peopleOnline);
+  if (online === null) return null;
+  return { online, demoOnline: e.demoOnline === true, usualMs: e.usualMs === null ? null : count(e.usualMs) };
+}
 
 export interface PrepaidView {
   /** false: the key pays with its own node; the balance is not used. */
@@ -114,7 +132,7 @@ export class BlitzApi {
       // A server from before coins existed sends no coin: it priced in CKB.
       const coin = json.coin === undefined ? 'ckb' : json.coin;
       if (!isCoinId(coin)) return { kind: 'refused', reason: 'server_error', requiredPrice: null };
-      return { kind: 'asked', taskId: json.taskId, price, workers, coin, prepaid: json.prepaid === true };
+      return { kind: 'asked', taskId: json.taskId, price, workers, coin, prepaid: json.prepaid === true, estimate: toEstimate(json.estimate) };
     }
     const refused = (reason: AskRefusal): AskReply => ({ kind: 'refused', reason, requiredPrice: reason === 'price_too_low' ? count(json.price) : null });
     if (status === 422 && json.error === 'price_too_low') return refused('price_too_low');

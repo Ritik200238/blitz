@@ -88,6 +88,10 @@ export interface Step {
   left?: number;
   reason?: Reason;
   ok?: boolean;
+  /** On 'asked': people online now, and the usual ms to a passed answer (absent when not known). */
+  online?: number;
+  usualMs?: number;
+  demoOnline?: boolean;
 }
 
 export interface Receipt {

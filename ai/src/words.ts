@@ -24,11 +24,24 @@ export const moneyNote = (): string => NOTE[unit];
 export const ckbText = (units: number | undefined): string => `${(units ?? 0) / SHANNONS_PER_CKB} ${SYMBOL[unit]}`;
 export const moneyText = ckbText;
 
+/** " 3 people online now, usually answered in about 12 s." Empty when the server sent no estimate. */
+function speedText(s: Step): string {
+  if (s.online === undefined) return '';
+  const who =
+    s.online > 0
+      ? ` ${s.online} ${s.online === 1 ? 'person' : 'people'} online now`
+      : s.demoOnline
+        ? ' Nobody online now; our demo worker answers if nobody does'
+        : ' Nobody online now';
+  const usual = s.usualMs === undefined ? ', not enough answers yet to say how fast' : `, usually answered in about ${Math.max(1, Math.round(s.usualMs / 1000))} s`;
+  return `${who}${usual}.`;
+}
+
 export function describeStep(s: Step): string {
   const nth = s.index === undefined ? '' : ` #${s.index + 1}`;
   switch (s.step) {
     case 'asked':
-      return `Asked. Price: ${ckbText(s.price)} per person, ${s.workers ?? 1} ${s.workers === 1 ? 'person' : 'people'} needed.`;
+      return `Asked. Price: ${ckbText(s.price)} per person, ${s.workers ?? 1} ${s.workers === 1 ? 'person' : 'people'} needed.${speedText(s)}`;
     case 'waiting':
       return `Waiting for a person... (${s.answers ?? 0} of ${s.needed ?? 1} answered)`;
     case 'offer':

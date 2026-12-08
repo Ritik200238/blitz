@@ -17,6 +17,7 @@ import { PAY } from '../coin.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getHub } from '../fiber/hub.ts';
+import { RpcError } from '../fiber/rpc.ts';
 import { maxWorkersFor } from '../checks/agreement.ts';
 import { fail } from '../session.ts';
 import { newId } from '../util.ts';
@@ -213,11 +214,16 @@ export function recentTopups(aiClientId: string, limit = 10): TopupView[] {
 export async function topupStep(): Promise<void> {
   const db = getDb();
   const open = db.prepare("SELECT * FROM prepaid_topups WHERE state = 'open' ORDER BY created_at LIMIT 200").all() as TopupRow[];
+  let hubAnswered = true;
   for (const t of open) {
     let status: string;
     try {
+      // Once the hub has not answered in this round, do not wait on it again for every row: only close old ones.
+      if (!hubAnswered) throw new Error('hub did not answer this round');
       status = (await getHub().getInvoice(t.payment_hash)).status;
-    } catch {
+    } catch (error) {
+      // Only "no answer at all" stops the round; an error the hub sends back (for example an unknown invoice) does not.
+      if (error instanceof RpcError && (error.kind === 'timeout' || error.kind === 'network')) hubAnswered = false;
       // The hub does not answer: ask again next time. If it still cannot tell us a day after the invoice ran out
       // (for example the hub was reset), close it so it cannot block the others, and flag it for our team: if it
       // was in fact paid, an admin grant makes it right.

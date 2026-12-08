@@ -115,6 +115,7 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
       <SiteHeader />
 
       <main className="mx-auto max-w-xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
+        {!receipt && <h1 className="sr-only">Receipt</h1>}
         {missing ? (
           <Notice
             tone="info"

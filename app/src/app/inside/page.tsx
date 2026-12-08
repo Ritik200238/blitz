@@ -392,7 +392,7 @@ export default function InsidePage() {
 
             <section className={CARD} aria-labelledby="h-watcher">
               <h2 id="h-watcher" className="text-xl font-black text-ink">Safety watcher</h2>
-              <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in.</p>
+              <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in. What it collects from a pay line closed by force stays in its own wallet today: sending it on to the worker is not built yet.</p>
               {watcher ? (
                 <div className="flex flex-col gap-2">
                   <p className="flex flex-wrap items-center gap-2">

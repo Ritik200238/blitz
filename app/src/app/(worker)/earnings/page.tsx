@@ -170,7 +170,8 @@ function Earnings() {
             <span>
               In your wallet, on your pay line, in this browser. A safety watcher guards it while this page is
               closed. To be plain about it: we run the watcher ourselves, as a separate program from the server
-              that pays you.
+              that pays you. If a pay line is ever closed by force, the money on it goes to that watcher, and sending
+              it on to you is not built yet. Cashing out sends it to your own address.
             </span>
           </p>
           <div className="mt-3">

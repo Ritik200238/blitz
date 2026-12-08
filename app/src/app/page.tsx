@@ -1,11 +1,56 @@
-// The first page: what Blitz is, in one screen, with one button.
-// Honest from the first line: this is practice money for now.
+// The first page: Blitz is the human layer for AI agents. The live "human call" shows it in 10 seconds.
+// Honest from the first line: test money for now, and the receipt is a labelled replay.
 
 import Link from 'next/link';
 import { StartButton } from '@/components/landing-live';
 import { SpeedEstimate } from '@/components/speed-estimate';
-import { BoltMark } from '@/components/ui/icons';
+import { HumanCall, SceneArt, type Scene } from '@/components/human-call';
+import { LogoMark } from '@/components/ui/icons';
 import { TEST_QUESTIONS } from '@/lib/contract';
+
+const NEEDS = [
+  {
+    tag: '01 · Eyes on the real world',
+    title: 'Ground truth, right now',
+    asks: [
+      'Is the pharmacy on MG Road open right now? Photo of the door.',
+      'Shelf price of 1 kg rice at this store today?',
+      'Is this street flooded? Photo.',
+      'Is there really a shop at this address? Photo of the sign.',
+    ],
+    why: 'An AI has no live view of the world. It guesses, and states guesses as facts. A person nearby knows in a minute.',
+  },
+  {
+    tag: '02 · Native speaker',
+    title: 'Does it sound right to us?',
+    asks: [
+      'Does this Tamil ad sound natural, or machine-made?',
+      'Is this Swahili reply polite enough for a customer?',
+      'Would this slogan offend people in Indonesia?',
+    ],
+    why: 'Studies show AI judges are biased and inconsistent in low-resource languages, and must be checked against native speakers.',
+  },
+  {
+    tag: '03 · And more',
+    title: 'Sign-offs and human taste',
+    asks: ['The agent is about to email an angry customer. Send as is?', 'Which of these 2 thumbnails would you click?'],
+    why: 'Actions that cannot be undone need a human yes. Taste is a fact about people, not something another AI can judge.',
+  },
+];
+
+const FIELD: { scene: Scene; cap: string; who: string }[] = [
+  { scene: 'door', cap: 'Is the pharmacy on MG Road open right now? Photo of the door.', who: 'eyes on the world · yes/no + photo' },
+  { scene: 'shelf', cap: 'Shelf price of 1 kg rice at this store today?', who: 'eyes on the world · number + photo' },
+  { scene: 'flood', cap: 'Is this street flooded? Photo.', who: 'eyes on the world · yes/no + photo' },
+  { scene: 'voice', cap: 'Does this Tamil ad sound natural, or machine-made?', who: 'native speaker · pick one' },
+];
+
+const SWAP = [
+  { n: '1', text: 'The answer is locked with the payment’s secret.' },
+  { n: '2', text: 'The AI pays the person over Fiber Network.' },
+  { n: '3', text: 'Paying reveals the secret, so the answer opens.' },
+  { n: '0', text: 'Ways to be stiffed. Both happen, or neither.' },
+];
 
 const STEPS = [
   {
@@ -24,7 +69,7 @@ const STEPS = [
 
 const GOOD_TO_KNOW = [
   {
-    title: 'Practice money for now',
+    title: 'Test money for now',
     text: 'The coins you earn here have no real value yet. Everything else is real: the tasks, the checks and the one-second payments.',
   },
   {
@@ -52,8 +97,8 @@ export default function Home() {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-5 sm:px-8">
-        <span className="flex items-center gap-1.5 font-display text-xl font-bold tracking-tight">
-          <BoltMark className="size-6 text-money" />
+        <span className="flex items-center gap-2.5 font-display text-2xl font-extrabold tracking-tight">
+          <LogoMark className="size-12" spin />
           Blitz
         </span>
         <nav aria-label="Other pages" className="flex items-center gap-1 text-sm font-medium text-ink-2">
@@ -66,73 +111,104 @@ export default function Home() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-5 sm:px-8">
-        <div className="grid items-start gap-12 pb-16 pt-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-16 lg:pt-16">
+        <div className="grid items-center gap-12 pb-16 pt-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pt-12">
           <section aria-labelledby="hero-title">
-            <p className="inline-flex items-center gap-2 rounded-full border border-wait/40 bg-wait-soft px-3 py-1 text-sm font-semibold text-wait">
-              Practice money for now
-            </p>
-            <h1
-              id="hero-title"
-              className="mt-5 font-display text-5xl font-bold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl"
-            >
-              Help AI,
-              <br />
-              get paid in <span className="text-money">1&nbsp;second.</span>
+            <p className="inline-block rotate-1 border-[1.5px] border-dashed border-ink px-2.5 py-1 font-mono text-xs">TEST MONEY · CKB TESTNET</p>
+            <h1 id="hero-title" className="mt-5 font-display text-5xl font-extrabold leading-[0.95] tracking-[-0.02em] sm:text-6xl lg:text-7xl">
+              Some things only <span className="tape-mark">a person</span> can see.
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-8 text-ink-2 sm:text-xl sm:leading-9">
-              AI helpers get stuck on things only people know. Does this Hindi sentence sound natural? Is this shop
-              real? You answer with a tap, and you are paid a few coins the moment your answer passes its check.
+            <p className="mt-6 max-w-xl leading-7 text-ink-2">
+              Blitz is the human layer for AI agents. When an AI needs eyes on a street, a shop or a shelf, or a native ear for a
+              language, <b className="text-ink">a real person does it in seconds</b> and is <b className="text-ink">paid within a second</b> of
+              the check. The answer unlocks for the AI only when the money lands.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="mt-7 flex flex-wrap items-center gap-4">
               <StartButton />
-              <p className="text-sm leading-6 text-ink-2">
-                No sign-up. Nothing to install.
-                <br />
-                No minimum before you are paid.
-              </p>
+              <Link href="/ai" className="hard-shadow inline-flex h-13 items-center border-2 border-ink bg-card px-5 font-semibold hover:bg-sunk">
+                Give your AI a human
+              </Link>
             </div>
             <SpeedEstimate className="mt-6" />
           </section>
-
-          {/* How it works, as the thing you actually get: a pay slip. */}
-          <section aria-labelledby="how-title" className="slip-wrap lg:mt-4 lg:rotate-1">
-            <div className="slip px-6 pb-9 pt-6 sm:px-7">
-              <h2 id="how-title" className="text-xs font-bold uppercase tracking-widest text-ink-2">
-                How it works
-              </h2>
-
-              <div className="mt-4 rounded-control border border-line p-4">
-                <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-3">An example task</p>
-                <p className="mt-1 font-semibold leading-6">Does this Hindi sentence sound natural?</p>
-                <p className="mt-1 text-lg leading-8" lang="hi">
-                  मुझे चाय बहुत पसंद है।
-                </p>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-center text-sm font-semibold" aria-hidden="true">
-                  <span className="rounded-control bg-ink py-2.5 text-paper">Yes</span>
-                  <span className="rounded-control border border-line-strong py-2.5">No</span>
-                </div>
-                <p className="mt-3 text-sm text-ink-2">Every task shows its price before you start.</p>
-              </div>
-
-              <ol className="mt-5 space-y-4">
-                {STEPS.map((step, i) => (
-                  <li key={step.title} className="flex gap-3">
-                    <span
-                      className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border border-ink font-mono text-xs font-semibold"
-                      aria-hidden="true"
-                    >
-                      {i + 1}
-                    </span>
-                    <span>
-                      <span className="block font-semibold leading-6">{step.title}</span>
-                      <span className="block text-sm leading-6 text-ink-2">{step.text}</span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </div>
+          <section aria-label="A request from an AI, step by step">
+            <HumanCall />
           </section>
         </div>
+
+        <section aria-labelledby="needs-title" className="py-14">
+          <h2 id="needs-title" className="font-display text-4xl font-extrabold leading-none sm:text-5xl">
+            Field reports an AI can’t write.
+          </h2>
+          <p className="mt-3 max-w-2xl leading-7 text-ink-2">
+            Every task here needs a body in a place or a voice from a culture. If another AI could answer it, it does not belong on Blitz.
+          </p>
+          <div className="mt-10 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
+            {FIELD.map((f, i) => (
+              <figure key={f.scene} className={`polaroid bg-white p-3 pb-4 shadow-[0_10px_26px_rgb(0_0_0/0.14)] ${i % 2 ? 'rotate-[1.6deg]' : '-rotate-2'}`}>
+                <div className="h-40 overflow-hidden sepia-[.25]">
+                  <SceneArt scene={f.scene} />
+                </div>
+                <figcaption>
+                  <span className="mt-2.5 block font-display text-[1.05rem] leading-snug">“{f.cap}”</span>
+                  <span className="mt-1.5 block font-mono text-[0.6875rem] text-ink-3">{f.who}</span>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <div className="mt-12 grid gap-5 lg:grid-cols-3">
+            {NEEDS.map((need) => (
+              <article key={need.tag} className="hard-shadow border-2 border-ink bg-card p-5">
+                <p className="font-mono text-[0.6875rem] uppercase tracking-[0.14em] text-ink-3">{need.tag}</p>
+                <h3 className="mt-2 font-display text-2xl font-extrabold">{need.title}</h3>
+                <ul className="mt-3 space-y-1.5 text-sm">
+                  {need.asks.map((ask) => (
+                    <li key={ask} className="leading-6">
+                      <span className="text-stamp" aria-hidden="true">— </span>
+                      {ask}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 text-sm leading-6 text-ink-3">{need.why}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="swap-title" className="border-t border-line py-14">
+          <h2 id="swap-title" className="font-display text-4xl font-extrabold leading-none sm:text-5xl">
+            Fair by construction.
+          </h2>
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {SWAP.map((s) => (
+              <div key={s.n + s.text} className="border-2 border-ink bg-card p-5">
+                <p className={`font-display text-5xl font-extrabold ${s.n === '0' ? 'text-money' : 'text-stamp'}`}>{s.n}</p>
+                <p className="mt-2 leading-6 text-ink-2">{s.text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="how-title" className="border-t border-line py-14">
+          <h2 id="how-title" className="font-display text-4xl font-extrabold leading-none sm:text-5xl">
+            Start earning in 3 steps
+          </h2>
+          <ol className="mt-8 grid gap-6 sm:grid-cols-3">
+            {STEPS.map((step, i) => (
+              <li key={step.title} className="flex gap-3">
+                <span
+                  className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border-2 border-stamp font-mono text-xs font-semibold text-stamp"
+                  aria-hidden="true"
+                >
+                  {i + 1}
+                </span>
+                <span>
+                  <span className="block font-semibold leading-6">{step.title}</span>
+                  <span className="block text-sm leading-6 text-ink-2">{step.text}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
 
         <section aria-labelledby="know-title" className="border-t border-line py-12">
           <h2 id="know-title" className="font-display text-2xl font-bold tracking-tight">

@@ -9,8 +9,9 @@
 
 import { useState } from 'react';
 import type { AnswerType, AnswerValue, PaymentView, SwapProof } from '@/lib/contract';
-import { readFiberInvoice } from '@/lib/fiber-invoice';
-import { answerText, coins, shortId } from '@/lib/format';
+import { readFiberInvoice, scriptMoleculeHex } from '@/lib/fiber-invoice';
+import { COINS } from '@/lib/contract';
+import { answerText, coinInfo, coinsLabel, shortId } from '@/lib/format';
 import { fromHex, strip0x, toHex } from '@/wallet/hex';
 import { Button } from './ui/button';
 import { AlertIcon, CheckIcon, ShieldIcon } from './ui/icons';
@@ -39,13 +40,14 @@ function invoiceStep(proof: SwapProof, p: PaymentView, workerPubkey: string): St
       // With Fiber's default ckb_hash the proof code is not sha256 of the key, so the key could never unlock it.
       inv.hashAlgorithm !== 'sha256' ? 'its proof code is not the sha256 kind the lock needs' : null,
       inv.amount !== BigInt(p.amount) ? 'it asks for a different amount' : null,
+      inv.udtScriptHex !== (COINS[p.coin]?.udt ? scriptMoleculeHex(COINS[p.coin].udt!) : null) ? 'it asks for a different coin' : null,
       !sameHex(inv.paymentHash, proof.paymentHash) ? 'it carries a different proof code' : null,
     ].filter(Boolean);
     if (problems.length) return { title, ok: false, detail: `The invoice does not match: ${problems.join(', ')}.` };
     return {
       title,
       ok: true,
-      detail: `Its invoice is signed by wallet ${shortId(workerPubkey, 8, 6)}, asks for ${coins(p.amount)} practice coins, and names this proof code.`,
+      detail: `Its invoice is signed by wallet ${shortId(workerPubkey, 8, 6)}, asks for ${coinsLabel(p.amount, coinInfo(p.coin))}, and names this proof code.`,
     };
   } catch (e) {
     return { title, ok: false, detail: `The invoice could not be read: ${(e as Error).message}.` };

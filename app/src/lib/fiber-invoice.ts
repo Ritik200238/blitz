@@ -14,8 +14,10 @@ import { toHex } from '../wallet/hex';
 
 export interface ReadInvoice {
   currency: 'Fibb' | 'Fibt' | 'Fibd';
-  /** Shannons. null when the invoice names no amount. */
+  /** In the invoice's coin units (shannons for CKB). null when the invoice names no amount. */
   amount: bigint | null;
+  /** The token the invoice asks for, as molecule Script bytes in hex (0x), like parse_invoice's udt_script. null = CKB. */
+  udtScriptHex: string | null;
   paymentHash: string; // 0x-prefixed
   /** Milliseconds since 1970. */
   createdAt: number;
@@ -198,6 +200,7 @@ interface Attrs {
   hashAlgorithm: 'ckb_hash' | 'sha256';
   description: string | null;
   payee: Uint8Array | null;
+  udtScript: Uint8Array | null;
 }
 
 /** The single field of a one-field molecule table such as Description or PayeePublicKey. */
@@ -210,7 +213,7 @@ function onlyField(body: Uint8Array): Uint8Array {
 const LAST_ATTR_ID = 10; // TrampolineRouteHint, the last InvoiceAttr in schema/invoice.mol
 
 function readAttrs(vec: Uint8Array): Attrs {
-  const attrs: Attrs = { expirySeconds: null, hashAlgorithm: 'ckb_hash', description: null, payee: null };
+  const attrs: Attrs = { expirySeconds: null, hashAlgorithm: 'ckb_hash', description: null, payee: null, udtScript: null };
   for (const item of tableFields(vec)) {
     const id = u32(item, 0);
     const body = item.subarray(4);
@@ -222,6 +225,11 @@ function readAttrs(vec: Uint8Array): Attrs {
       attrs.expirySeconds = Number(uintLE(body));
     } else if (id === 1 && attrs.description === null) {
       attrs.description = new TextDecoder().decode(onlyField(body));
+    } else if (id === 6 && attrs.udtScript === null) {
+      // UdtScript: table { value: Script }. The Script table's own bytes, as parse_invoice shows them.
+      const fields = tableFields(body);
+      if (fields.length !== 1) throw new InvoiceReadError('token attribute is damaged');
+      attrs.udtScript = fields[0];
     } else if (id === 7 && attrs.payee === null) {
       attrs.payee = onlyField(body);
     } else if (id === 8) {
@@ -286,6 +294,7 @@ export function readFiberInvoice(text: string): ReadInvoice {
   return {
     currency: CURRENCIES[m[1] as keyof typeof CURRENCIES],
     amount: m[2] ? BigInt(m[2]) : null,
+    udtScriptHex: attrs.udtScript ? `0x${toHex(attrs.udtScript)}` : null,
     paymentHash: `0x${toHex(paymentHash)}`,
     createdAt: Number(uintLE(timestamp)),
     expirySeconds: attrs.expirySeconds,
@@ -293,4 +302,20 @@ export function readFiberInvoice(text: string): ReadInvoice {
     description: attrs.description,
     signer,
   };
+}
+
+const HASH_TYPE_BYTE = { data: 0, type: 1, data1: 2, data2: 4 } as const;
+
+/**
+ * A script as molecule bytes in hex (0x), to compare with udtScriptHex. Table: total size, 3 offsets,
+ * code_hash (32), hash_type (1), args (4-byte length + bytes), all little-endian. Same as engine/src/coin.ts.
+ */
+export function scriptMoleculeHex(s: { code_hash: string; hash_type: keyof typeof HASH_TYPE_BYTE; args: string }): string {
+  const hex = (b: string) => b.replace(/^0x/i, '').toLowerCase();
+  const u32 = (n: number) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const code = hex(s.code_hash);
+  const args = hex(s.args);
+  const argsLen = args.length / 2;
+  const total = 16 + 32 + 1 + 4 + argsLen;
+  return `0x${u32(total)}${u32(16)}${u32(48)}${u32(49)}${code}${HASH_TYPE_BYTE[s.hash_type].toString(16).padStart(2, '0')}${u32(argsLen)}${args}`;
 }

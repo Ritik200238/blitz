@@ -15,6 +15,7 @@ import { readEnv } from './lib/env.mjs';
 import { fiber, sleep, answers, connectAndVerify, channelsWith, isReady, strip0x, peerIdFromPubkey } from './lib/rpc.mjs';
 import { ownedPid, startDetached, portInUse } from './lib/proc.mjs';
 import { writeEnvAndState } from './write-env.mjs';
+import { payCoin, channelInCoin } from './lib/coins.mjs';
 
 const names = pickNodes(process.argv.slice(2));
 const withDoor = !process.argv.includes('--no-door');
@@ -109,18 +110,21 @@ if (!(await answers(rpcUrl('hub'))) || !(await answers(rpcUrl('ai')))) {
   } else {
     console.log(`  connected: each side lists the other (${(link.ms / 1000).toFixed(1)} s, ${link.attempts} connect call(s))`);
     // If the pay line exists it must be usable again on both sides before anyone pays.
-    const aiSide = await channelsWith(rpcUrl('ai'), hub.pubkey);
+    // Only a line in the pay coin (PAY_COIN) counts: the AI pays in that coin.
+    const coin = payCoin();
+    const inCoin = (list) => list.filter((c) => channelInCoin(c, coin));
+    const aiSide = inCoin(await channelsWith(rpcUrl('ai'), hub.pubkey));
     if (!aiSide.length) {
-      console.log('  no AI -> hub pay line yet. Run: node fund.mjs, then node open-ai-channel.mjs');
+      console.log(`  no AI -> hub pay line in ${coin.symbol} yet. Run: node fund.mjs, then node open-ai-channel.mjs`);
     } else {
       const t0 = Date.now();
       let ok = false;
       while (Date.now() - t0 < 60_000 && !ok) {
-        ok = (await channelsWith(rpcUrl('ai'), hub.pubkey)).some(isReady) && (await channelsWith(rpcUrl('hub'), ai.pubkey)).some(isReady);
+        ok = inCoin(await channelsWith(rpcUrl('ai'), hub.pubkey)).some(isReady) && inCoin(await channelsWith(rpcUrl('hub'), ai.pubkey)).some(isReady);
         if (!ok) await sleep(1000);
       }
-      if (ok) console.log('  AI -> hub pay line is ready on both sides');
-      else problem('the AI -> hub pay line is not ready on both sides yet. Check: node status.mjs');
+      if (ok) console.log(`  AI -> hub pay line in ${coin.symbol} is ready on both sides`);
+      else problem(`the AI -> hub pay line in ${coin.symbol} is not ready on both sides yet. Check: node status.mjs`);
     }
   }
 }

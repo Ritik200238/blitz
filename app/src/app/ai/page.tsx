@@ -4,7 +4,7 @@
 // (/api/be-the-ai). When our demo robot answered instead of a person, the page says so in plain words.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LANGUAGE_CODES, LANGUAGES, NEAR_RULES, SHANNONS_PER_CKB, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
+import { LANGUAGE_CODES, LANGUAGES, NEAR_RULES, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { SpeedEstimate } from '@/components/speed-estimate';
 import { ProofPhotos } from '@/components/proof-photos';
@@ -68,7 +68,7 @@ export default function BeTheAiPage() {
   const [question, setQuestion] = useState('');
   const [answerType, setAnswerType] = useState<AnswerType>('yes_no');
   const [options, setOptions] = useState<string[]>(['', '']);
-  const [maxPrice, setMaxPrice] = useState(String(PRICE_BY_TYPE.yes_no / SHANNONS_PER_CKB));
+  const [maxPrice, setMaxPrice] = useState(String(PRICE_BY_TYPE.yes_no / SCREEN_COIN.screen.per));
   const [workers, setWorkers] = useState<1 | 3>(1);
   const [language, setLanguage] = useState<LanguageCode | ''>('');
   const [signoff, setSignoff] = useState(false);
@@ -134,13 +134,13 @@ export default function BeTheAiPage() {
   const pickType = (t: AnswerType) => {
     setAnswerType(t);
     // The price follows the kind of question, unless the judge chose a higher max themselves.
-    setMaxPrice((old) => (Number(old) * SHANNONS_PER_CKB >= PRICE_BY_TYPE[t] && Number(old) !== PRICE_BY_TYPE[answerType] / SHANNONS_PER_CKB ? old : String(PRICE_BY_TYPE[t] / SHANNONS_PER_CKB)));
+    setMaxPrice((old) => (Number(old) * SCREEN_COIN.screen.per >= PRICE_BY_TYPE[t] && Number(old) !== PRICE_BY_TYPE[answerType] / SCREEN_COIN.screen.per ? old : String(PRICE_BY_TYPE[t] / SCREEN_COIN.screen.per)));
   };
 
   // Switching the photo on or off changes the price; the max follows it.
   const pickPhoto = (on: boolean) => {
     setPhoto(on);
-    setMaxPrice(String((PRICE_BY_TYPE[answerType] + (on ? SCREEN_COIN.photoFee : 0)) / SHANNONS_PER_CKB));
+    setMaxPrice(String((PRICE_BY_TYPE[answerType] + (on ? SCREEN_COIN.photoFee : 0)) / SCREEN_COIN.screen.per));
   };
 
   const useMyLocation = () => {
@@ -186,7 +186,7 @@ export default function BeTheAiPage() {
   }, [refreshStatus]);
 
   const cleanOptions = options.map((o) => o.trim()).filter((o) => o !== '');
-  const maxShannons = Math.round(Number(maxPrice) * SHANNONS_PER_CKB);
+  const maxShannons = Math.round(Number(maxPrice) * SCREEN_COIN.screen.per);
   const formProblem =
     question.trim().length < 3 ? 'Type a question first.'
     : answerType === 'choice' && cleanOptions.length < 2 ? 'Give at least two options.'
@@ -484,7 +484,7 @@ export default function BeTheAiPage() {
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <div>
-                <label htmlFor="max" className={LABEL}>Most the AI may pay per person ({SCREEN_COIN.symbol})</label>
+                <label htmlFor="max" className={LABEL}>Most the AI may pay per person ({SCREEN_COIN.screen.short})</label>
                 <input id="max" className={`${INPUT} tabular-nums`} inputMode="decimal" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
                 <p className="mt-1 text-sm text-ink-3">
                   This kind of question costs {money(price)} per person.

@@ -2,13 +2,12 @@
 // Admin, Tasks tab: add a task (normal, hidden check or test question) and cancel open ones.
 import { useCallback, useEffect, useState } from 'react';
 import type { AdminAddTaskReq, AdminAddTaskRes, AdminTask, AdminTaskKind, AdminTasksRes, JAnswerType, JAnswerValue } from '../inside/judge-api';
-import { SHANNONS_PER_CKB } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { ANSWER_TYPE_WORDS, ApiFailure, BTN_DANGER, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, dayAndClock, pay } from '../inside/client';
 
 const KIND_WORDS: Record<AdminTask['kind'], string> = { platform: 'Normal task', golden: 'Hidden check', test: 'Test question', ai: 'Asked by an AI' };
 // Our normal price comes from the shared contract, so this hint can never drift from what the server uses.
-const defaultPriceCkb = (type: JAnswerType) => SCREEN_COIN.prices[type] / SHANNONS_PER_CKB;
+const defaultPriceCkb = (type: JAnswerType) => SCREEN_COIN.prices[type] / SCREEN_COIN.screen.per;
 
 function answerWords(t: AdminTask): string {
   if (t.knownAnswer === null) return '';
@@ -44,8 +43,8 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
     if (answerType === 'choice') body.options = options;
     if (priceCkb.trim()) {
       const n = Number(priceCkb);
-      if (!Number.isFinite(n)) { setFormProblem(`The price must be a number of ${SCREEN_COIN.symbol}.`); return; }
-      body.price = Math.round(n * 100_000_000);
+      if (!Number.isFinite(n)) { setFormProblem(`The price must be a number of ${SCREEN_COIN.screen.short}.`); return; }
+      body.price = Math.round(n * SCREEN_COIN.screen.per);
     }
     if (kind === 'platform') body.workersNeeded = majority ? 3 : 1;
     else {
@@ -139,7 +138,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={LABEL} htmlFor="t-price">Pay per worker, in {SCREEN_COIN.symbol} (optional)</label>
+            <label className={LABEL} htmlFor="t-price">Pay per worker, in {SCREEN_COIN.screen.short} (optional)</label>
             <input id="t-price" className={INPUT} inputMode="decimal" value={priceCkb} onChange={(e) => setPriceCkb(e.target.value)} placeholder={`${defaultPriceCkb(answerType)} (our normal price)`} />
           </div>
           {kind === 'platform' && (

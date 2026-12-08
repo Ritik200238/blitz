@@ -211,7 +211,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
       <Card>
         <h2 className="font-semibold">Hourly pay</h2>
         <p className="mt-2 text-sm leading-6 text-ink-2">
-          This test token has no dollar price, so we can’t work out what you earn in an hour.
+          Test points have no dollar value, so we can’t work out what you earn in an hour.
         </p>
       </Card>
     );

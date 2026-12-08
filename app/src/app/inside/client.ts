@@ -68,9 +68,9 @@ export function pay(units: number | null | undefined, coinId?: string | null): s
   const coin: CoinInfo = coinId && coinId in COINS ? COINS[coinId as keyof typeof COINS] : SCREEN_COIN;
   if (units == null) return 'not known';
   if (coin.id === 'ckb') return ckb(units);
-  const n = units / SHANNONS;
+  const n = units / coin.screen.per;
   if (coin.usdPerCoin === 1) return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n !== 0 && Math.abs(n) < 0.01 ? 4 : 2 })} ${coin.symbol}`;
-  return `${n.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${coin.symbol}`;
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${coin.screen.short}`;
 }
 
 /** "3 CKB", "163 CKB", "0.045 CKB". Up to 3 decimals, no trailing zeros. */

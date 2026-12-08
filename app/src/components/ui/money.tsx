@@ -1,7 +1,7 @@
 // Every amount on screen goes through here, so it always says which money it is: test dollars are shown as
 // dollars; practice coins (CKB) show their dollar value at the market price the server states, marked "≈".
 
-import { coinInfo, coins, SCREEN_COIN, usd, usdOf } from '@/lib/format';
+import { coinInfo, coins, SCREEN_COIN, unitWord, usd, usdOf } from '@/lib/format';
 import { UNITS_PER_COIN, type CoinId } from '@/lib/contract';
 
 interface MoneyProps {
@@ -32,14 +32,13 @@ export function Money({ units, rate, coin, unit = 'long', plus = false, classNam
       </span>
     );
   }
-  const one = units === UNITS_PER_COIN;
-  const words = one ? c.words.replace(/s$/, '') : c.words;
-  const word = unit === 'none' ? '' : unit === 'long' ? ` ${words}` : ` ${c.symbol}`;
+  const words = unitWord(units, c, c.words);
+  const word = unit === 'none' ? '' : unit === 'long' ? ` ${words}` : ` ${unitWord(units, c, c.screen.short)}`;
   return (
     <span className={`whitespace-nowrap ${className}`}>
       <span className="tabular-nums">
         {plus && '+'}
-        {coins(units)}
+        {coins(units, c)}
       </span>
       {word}
       {rate != null && c.id === SCREEN_COIN.id && (

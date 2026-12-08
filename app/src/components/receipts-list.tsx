@@ -72,7 +72,7 @@ export function ReceiptsList() {
         {totals && (
           <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Stat term="Tasks paid" value={totals.paid.toLocaleString('en-US')} />
-            <Stat term={`${SCREEN_COIN.symbol} paid`} value={coins(totals.amount)} />
+            <Stat term={`${SCREEN_COIN.screen.short} paid`} value={coins(totals.amount)} />
             <Stat term="Middle payment time" value={totals.medianPayMs === null ? '—' : seconds(totals.medianPayMs)} />
           </dl>
         )}

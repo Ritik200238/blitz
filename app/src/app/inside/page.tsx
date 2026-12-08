@@ -358,7 +358,7 @@ export default function InsidePage() {
 
             <section className={CARD} aria-labelledby="h-funnel">
               <h2 id="h-funnel" className="text-xl font-black text-ink">Sign-up funnel (last 7 days, today included)</h2>
-              <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo worker is left out. Visits are a rough count, one per browser per day: nothing about a visitor is kept.</p>
+              <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo robot is left out. Visits are a rough count, one per browser per day: nothing about a visitor is kept.</p>
               {funnel ? (
                 <div className="flex flex-col gap-5">
                   <FunnelTable title="Everyone" g={funnel.all} />

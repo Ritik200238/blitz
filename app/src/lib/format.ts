@@ -21,18 +21,27 @@ export const coinInfo = (id: CoinId | undefined): CoinInfo => (id ? COINS[id] : 
 const coinFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const coinFmtFine = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 
-/** Units -> "3" / "0.5" / "1,250" whole coins. Tiny amounts keep more decimals so they never show as 0. */
-export function coins(units: number): string {
-  const whole = units / UNITS_PER_COIN;
+/** Units -> "3" / "0.5" / "1,250" as this coin is counted on screen. Tiny amounts keep more decimals so they never show as 0. */
+export function coins(units: number, coin: CoinInfo = SCREEN_COIN): string {
+  const whole = units / coin.screen.per;
   if (whole !== 0 && Math.abs(whole) < 0.0001) return whole.toFixed(8).replace(/0+$/, '');
   if (whole !== 0 && Math.abs(whole) < 0.01) return coinFmtFine.format(whole);
   return coinFmt.format(whole);
 }
 
-/** "$0.03 in test dollars" / "3 practice coins" / "0.000003 test tokens (cWBTC)". */
+/** The money's name after a number: "points", or "point" for exactly one. */
+export const unitWord = (units: number, coin: CoinInfo, word: string): string => (units === coin.screen.per ? word.replace(/s$/, '') : word);
+
+/** A price in a few characters: "$0.03" / "0.3 CKB" / "300 points". */
+export function priceWords(units: number, coin: CoinInfo = SCREEN_COIN): string {
+  if (coin.usdPerCoin === 1) return usd(units / UNITS_PER_COIN);
+  return `${coins(units, coin)} ${unitWord(units, coin, coin.screen.short)}`;
+}
+
+/** "$0.03 in test dollars" / "3 practice coins" / "300 test points". */
 export function coinsLabel(units: number, coin: CoinInfo = SCREEN_COIN): string {
   if (coin.usdPerCoin === 1) return `${usd(units / UNITS_PER_COIN)} in ${coin.words}`;
-  return `${coins(units)} ${coin.words}${coin.id === 'cwbtc' ? ' (cWBTC)' : ''}`;
+  return `${coins(units, coin)} ${unitWord(units, coin, coin.words)}`;
 }
 
 /**
@@ -43,7 +52,7 @@ export function amountParts(units: number, coin: CoinInfo, rate: number | null):
   if (coin.usdPerCoin === 1) return { num: usd(units / UNITS_PER_COIN), word: coin.words, usdText: null };
   // The rate on screen is for this site's coin; an old payment in another coin shows no dollar value.
   const r = coin.id === SCREEN_COIN.id ? rate : null;
-  return { num: coins(units), word: coin.words, usdText: r === null ? null : usdOf(units, r) };
+  return { num: coins(units, coin), word: unitWord(units, coin, coin.words), usdText: r === null ? null : usdOf(units, r) };
 }
 
 /** One plain sentence on what this money is, for under amounts. */
@@ -54,7 +63,7 @@ export function moneyNote(coin: CoinInfo = SCREEN_COIN): string {
   if (coin.id === 'ckb') {
     return 'Practice coins: CKB on the test network. They are not real money; the dollar figure is what the same amount of real CKB is worth at the market price we show.';
   }
-  return `Test tokens (${coin.symbol}) on the CKB test network, used only to try token payments. They are not real money.`;
+  return `Test points: tiny amounts of a test token (${coin.symbol}) on the CKB test network; ${(UNITS_PER_COIN / coin.screen.per).toLocaleString('en-US')} points make one token. They are not real money; the payment itself really happened.`;
 }
 
 /** Dollars for an amount at a stated rate (dollars per whole coin). */

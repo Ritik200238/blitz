@@ -19,6 +19,8 @@ export interface CoinInfo {
   symbol: string;
   /** Plain words for the coin on screen. */
   words: string;
+  /** How screens count it: how many units make one of what they show, and its short name. */
+  screen: { per: number; short: string };
   /** Real US dollars per coin for a dollar coin; null when the coin has no fixed dollar value. */
   usdPerCoin: number | null;
   /** The token's type script (Fiber "UDT"); null for CKB itself. */
@@ -36,7 +38,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
   // Small on purpose: a 250 CKB pay line lets our server pay out only 150 CKB (100 CKB per side is a reserve
   // that cannot move; measured 7 Dec 2026), so 0.3-0.5 CKB gives 300-500 tasks per pay line.
   ckb: {
-    id: 'ckb', symbol: 'CKB', words: 'practice coins', usdPerCoin: null, udt: null, udtCellDep: null,
+    id: 'ckb', symbol: 'CKB', words: 'practice coins', screen: { per: UNITS_PER_COIN, short: 'CKB' }, usdPerCoin: null, udt: null, udtCellDep: null,
     prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN },
     screenOutFee: 0.1 * UNITS_PER_COIN,
     photoFee: 2 * UNITS_PER_COIN,
@@ -45,7 +47,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
   // testnet/config.yml, udt_whitelist). 8 decimals: the same config auto-accepts 1000000000 = 10 RUSD.
   // $0.03-0.05 a task at 8-15 s a task is about $8-12 an hour (PRD target: $8, Prolific's minimum).
   rusd: {
-    id: 'rusd', symbol: 'RUSD', words: 'test dollars', usdPerCoin: 1,
+    id: 'rusd', symbol: 'RUSD', words: 'test dollars', screen: { per: UNITS_PER_COIN, short: 'RUSD' }, usdPerCoin: 1,
     udt: { code_hash: '0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a', hash_type: 'type', args: '0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b' },
     udtCellDep: { type_id: { code_hash: '0x00000000000000000000000000000000000000000000000000545950455f4944', hash_type: 'type', args: '0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f' } },
     prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN },
@@ -54,9 +56,10 @@ export const COINS: Record<CoinId, CoinInfo> = {
     photoFee: 0.25 * UNITS_PER_COIN,
   },
   // cWBTC, the test token in the Fiber docs (quick-start/transfer-stablecoin.mdx; faucet-cwbtc.ckb.dev/api/info).
-  // Not a dollar: used only to try token pay lines while RUSD is not in hand.
+  // Not a dollar: used only to try token pay lines while RUSD is not in hand. A task pays 0.000003 of it, which
+  // reads as nothing, so screens count its smallest unit and call that a test point.
   cwbtc: {
-    id: 'cwbtc', symbol: 'cWBTC', words: 'test tokens', usdPerCoin: null,
+    id: 'cwbtc', symbol: 'cWBTC', words: 'test points', screen: { per: 1, short: 'points' }, usdPerCoin: null,
     udt: { code_hash: '0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb', hash_type: 'type', args: '0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000' },
     udtCellDep: { cell_dep: { out_point: { tx_hash: '0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f', index: '0x0' }, dep_type: 'code' } },
     prices: { yes_no: 300, choice: 400, number: 500 },

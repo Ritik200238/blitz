@@ -6,6 +6,7 @@ import type {
 } from '../inside/judge-api';
 import { ApiFailure, BTN_DANGER, BTN_PRIMARY, BTN_SECOND, CARD, INPUT, LABEL, PILL, api, ckb, clock, dayAndClock, pay } from '../inside/client';
 import { SCREEN_COIN } from '@/lib/format';
+import { UNITS_PER_COIN } from '@/lib/contract';
 
 interface TabProps { password: string; onProblem: (e: unknown) => void }
 
@@ -18,11 +19,14 @@ async function copy(text: string): Promise<boolean> {
 }
 
 // ------------------------------------------------------------------ judge codes
+/** What an admin types, counted as the screen counts, as the whole coins the server takes. */
+const toCoins = (typed: string) => (Number(typed) * SCREEN_COIN.screen.per) / UNITS_PER_COIN;
+
 export function CodesTab({ password, onProblem }: TabProps) {
   const access = { adminPassword: password };
   const [codes, setCodes] = useState<AdminJudgeCode[] | null>(null);
   const [label, setLabel] = useState('');
-  const [budget, setBudget] = useState('200');
+  const [budget, setBudget] = useState(SCREEN_COIN.id === 'ckb' ? '200' : SCREEN_COIN.id === 'rusd' ? '2' : '100000');
   const [busy, setBusy] = useState(false);
   const [formProblem, setFormProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -38,7 +42,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
     setFormProblem(null);
     setBusy(true);
     try {
-      await api<AdminCreateCodeRes>('/admin/judge-codes', access, { method: 'POST', body: { label, budgetCoins: Number(budget) } });
+      await api<AdminCreateCodeRes>('/admin/judge-codes', access, { method: 'POST', body: { label, budgetCoins: toCoins(budget) } });
       setLabel('');
       await load();
     } catch (e) {
@@ -48,9 +52,9 @@ export function CodesTab({ password, onProblem }: TabProps) {
     }
   };
   const changeBudget = async (c: AdminJudgeCode) => {
-    const typed = window.prompt(`New total budget for “${c.label ?? c.code}”, in ${SCREEN_COIN.symbol} (used so far: ${pay(c.used)}):`, String(c.budget / 100_000_000));
+    const typed = window.prompt(`New total budget for “${c.label ?? c.code}”, in ${SCREEN_COIN.screen.short} (used so far: ${pay(c.used)}):`, String(c.budget / SCREEN_COIN.screen.per));
     if (typed === null) return;
-    try { await api(`/admin/judge-codes/${encodeURIComponent(c.code)}/budget`, access, { method: 'POST', body: { budgetCoins: Number(typed) } }); await load(); }
+    try { await api(`/admin/judge-codes/${encodeURIComponent(c.code)}/budget`, access, { method: 'POST', body: { budgetCoins: toCoins(typed) } }); await load(); }
     catch (e) { if (e instanceof ApiFailure && e.status !== 401) window.alert(e.message); else onProblem(e); }
   };
   const remove = async (c: AdminJudgeCode) => {
@@ -65,7 +69,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
         <p className="text-sm text-ink-2">A code gives one judge a reserved budget of practice money and the read-only Inside view. It does not make them an admin.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className={LABEL} htmlFor="c-label">Who is it for?</label><input id="c-label" className={INPUT} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="Judge 1" /></div>
-          <div><label className={LABEL} htmlFor="c-budget">Budget, in {SCREEN_COIN.symbol}</label><input id="c-budget" className={INPUT} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="c-budget">Budget, in {SCREEN_COIN.screen.short}</label><input id="c-budget" className={INPUT} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} /></div>
         </div>
         {formProblem && <p className="rounded-control bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{formProblem}</p>}
         <button type="submit" className={`${BTN_PRIMARY} self-start`} disabled={busy || !label.trim()}>{busy ? 'Making…' : 'Make code'}</button>

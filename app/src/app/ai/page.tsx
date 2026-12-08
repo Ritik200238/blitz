@@ -1,7 +1,7 @@
 'use client';
-// "Be the AI": a judge types a question, sets the most the AI may pay, and watches the demo AI ask a
-// real person, pay, and unlock the answer. The page itself never holds money or keys: it asks our
-// server (/api/be-the-ai), which only listens to a judge code or the admin password.
+// "Be the AI": watch the demo AI ask a person, pay, and unlock the answer. Anyone can press a ready-made
+// question; a judge code also lets you type your own. The page never holds money or keys: it asks our server
+// (/api/be-the-ai). When our demo robot answered instead of a person, the page says so in plain words.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LANGUAGE_CODES, LANGUAGES, NEAR_RULES, SHANNONS_PER_CKB, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
@@ -11,7 +11,7 @@ import { ProofPhotos } from '@/components/proof-photos';
 
 /** Our prices, in the coin this site pays in (the demo AI pays in the same coin). */
 const PRICE_BY_TYPE = SCREEN_COIN.prices;
-import { ApiProblem, forgetJudgeCode, getAsk, getStatus, readAccess, saveJudgeCode, startAsk, type Access, type AskBody, type AskView, type StatusView } from './api';
+import { ApiProblem, forgetJudgeCode, getAsk, getExamples, getStatus, readAccess, saveJudgeCode, startAsk, startExample, type Access, type AskBody, type AskView, type Example, type StatusView } from './api';
 import { answerWords, money, reasonWords, seconds, stepLine, type Tone } from './words';
 import { SiteHeader } from '@/components/site-header';
 
@@ -87,6 +87,9 @@ export default function BeTheAiPage() {
   const [view, setView] = useState<AskView | null>(null);
   const [asked, setAsked] = useState<{ type: AnswerType; options: string[] | null; guess: AnswerValue | null; startedAt: number } | null>(null);
   const [nowMs, setNowMs] = useState(0);
+  const [examples, setExamples] = useState<Example[]>([]);
+  /** Where the running question was started, so its story appears next to what was pressed. */
+  const [from, setFrom] = useState<'example' | 'form'>('example');
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const hasAccess = Boolean(access && (access.judgeCode || access.adminPassword));
@@ -115,6 +118,10 @@ export default function BeTheAiPage() {
     if (found.judgeCode || found.adminPassword) void refreshStatus(found);
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, [refreshStatus]);
+
+  useEffect(() => {
+    getExamples().then(setExamples, () => setExamples([]));
+  }, []);
 
   // A ticking clock only while a question is out, for the "waiting 12 s" line.
   const running = view?.state === 'running';
@@ -163,7 +170,7 @@ export default function BeTheAiPage() {
         setView(next);
         if (next.state === 'done') {
           setBusy(false);
-          void refreshStatus(who);
+          if (who.judgeCode || who.adminPassword) void refreshStatus(who);
           return;
         }
       } catch (e) {
@@ -211,6 +218,7 @@ export default function BeTheAiPage() {
     setBusy(true);
     setProblem(null);
     setView(null);
+    setFrom('form');
     setAsked({ type: answerType, options: answerType === 'choice' ? cleanOptions : null, guess, startedAt: Date.now() });
     setNowMs(Date.now());
     try {
@@ -232,12 +240,133 @@ export default function BeTheAiPage() {
     }
   };
 
+  const askExample = async (ex: Example) => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    setView(null);
+    setFrom('example');
+    setAsked({ type: ex.answerType, options: ex.options, guess: ex.guess, startedAt: Date.now() });
+    setNowMs(Date.now());
+    try {
+      const first = await startExample(ex.id);
+      setView(first);
+      if (first.state === 'done' || !first.taskId) setBusy(false);
+      else poll({ judgeCode: null, adminPassword: null }, first.taskId);
+    } catch (e) {
+      setBusy(false);
+      setProblem(e instanceof ApiProblem ? e.message : 'Something went wrong. Please try again.');
+    }
+  };
+
+  /** The photo question needs a person with a camera, so it fills in the form for a judge instead of one press. */
+  const setUpPhotoQuestion = () => {
+    setAnswerType('yes_no');
+    setSignoff(false);
+    setQuestion(PHOTO_EXAMPLE);
+    pickPhoto(true);
+    setGuessYesNo(true);
+    document.getElementById('own')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
   const result = view?.result ?? null;
-  const lines = (view?.timeline ?? []).map((s) => ({ s, line: stepLine(s) })).filter((x) => x.line !== null);
+  const robot = result?.robot ?? null;
+  const answers = result?.workers ?? 1;
+  const allRobot = robot !== null && robot.answers >= answers;
+  const lines = (view?.timeline ?? []).map((s) => ({ s, line: stepLine(s, allRobot) })).filter((x) => x.line !== null);
   // Only the newest "waiting" line is kept, so the list reads as a story and not as a log.
   const lastWaiting = lines.map((x) => x.s.step).lastIndexOf('waiting');
   const shown = lines.filter((x, i) => x.s.step !== 'waiting' || i === lastWaiting);
   const firstAt = view?.timeline[0]?.at ?? asked?.startedAt ?? 0;
+
+  const outcome = (
+    <>
+        {(view || busy) && (
+          <section className={CARD} aria-live="polite">
+            <h2 className="text-lg font-black text-ink">What the AI is doing</h2>
+            <ol className="mt-4 flex flex-col gap-4">
+              {shown.length === 0 && <li className="text-ink-2">Sending your question…</li>}
+              {shown.map(({ s, line }, i) => (
+                <li key={`${s.step}-${s.at}-${i}`} className="flex gap-3">
+                  <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[line!.tone]} ${s.step === 'waiting' && running ? 'animate-pulse' : ''}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-ink">
+                      {line!.title}
+                      {s.step === 'waiting' && running && nowMs > s.at ? `, ${Math.floor((nowMs - s.at) / 1000)} s` : ''}
+                    </p>
+                    {line!.detail && <p className="text-sm text-ink-2">{line!.detail}</p>}
+                  </div>
+                  <span className="shrink-0 tabular-nums text-xs text-ink-3">+{((s.at - firstAt) / 1000).toFixed(2)} s</span>
+                </li>
+              ))}
+            </ol>
+            {running && (
+              <p className="mt-4 text-sm text-ink-3">
+                People get the first chance to answer. If nobody takes it, our demo robot steps in so you can still see the payment.
+              </p>
+            )}
+          </section>
+        )}
+
+        {result && asked && (
+          result.ok && result.answer !== undefined ? (
+            <section className="overflow-hidden rounded-card border-2 border-sun" aria-label="The answer">
+              <div className="bg-sun px-6 pb-6 pt-6">
+                <p className="text-sm font-bold text-ink">Unlocked by the payment</p>
+                {robot && (
+                  <p className="mt-3 rounded-control bg-card p-3 text-sm font-semibold text-ink">
+                    {allRobot ? 'Demo robot, not a person. ' : `${robot.answers} of ${answers} answers came from our demo robot, not a person. `}
+                    {robot.scripted ? 'No person was online, so it gave the answer we wrote for this example.' : 'No person was online, so it guessed at random. The payment is real; the answer means nothing.'}
+                  </p>
+                )}
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-sm text-ink-2">{allRobot ? 'The robot said' : 'The human said'}</p>
+                    <p className="mt-1 break-words text-3xl font-black text-ink">{answerWords(asked.type, result.answer, asked.options)}</p>
+                    {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-2">{result.votes} of {result.workers} people agreed</p>}
+                  </div>
+                  <div>
+                    <p className="text-sm text-ink-2">The AI guessed</p>
+                    <p className={`mt-1 break-words text-3xl font-black ${asked.guess === null ? 'text-ink-2' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
+                    {asked.guess !== null && !robot && <p className="text-sm text-ink-2">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
+                  </div>
+                </div>
+                {access && view?.taskId && result.photos && (
+                  <ProofPhotos access={access} taskId={view.taskId} receipts={result.receipts} photos={result.photos} />
+                )}
+                <div className="my-5 border-t-2 border-ink/15" />
+                <dl className="grid grid-cols-3 gap-3 tabular-nums text-sm">
+                  <div><dt className="font-sans text-xs text-ink-2">{allRobot ? 'Paid to the robot' : (result.workers ?? 1) > 1 ? 'Paid to the people' : 'Paid to the person'}</dt><dd className="font-bold text-ink">{money(result.paid)}</dd></div>
+                  <div><dt className="font-sans text-xs text-ink-2">Fee</dt><dd className="text-ink">{money(result.fee)}</dd></div>
+                  <div><dt className="font-sans text-xs text-ink-2">{(result.workers ?? 1) > 1 ? 'Payments took' : 'Payment took'}</dt><dd className="text-ink">{result.payMs === null ? 'not known' : seconds(result.payMs)}</dd></div>
+                </dl>
+                {result.receipts.length > 0 && (
+                  <p className="mt-4 text-sm text-ink-2">
+                    {result.receipts.map((id, i) => <Link key={id} href={`/receipt/${id}`} className="mr-3 underline underline-offset-2 hover:text-ink">{result.receipts.length > 1 ? `Receipt ${i + 1}` : 'See the receipt'}</Link>)}
+                  </p>
+                )}
+              </div>
+              {robot && (
+                <div className="bg-card px-6 py-4 text-sm text-ink-2">
+                  <p className="font-semibold text-ink">Want a real answer? Be the person yourself.</p>
+                  <p className="mt-1">
+                    <Link href="/start" target="_blank" className="font-semibold underline underline-offset-2">Open Earn in a second tab</Link>, pass the 3-question test and
+                    wait for your pay line (about 2 minutes). Keep that tab open, press an example here again, and answer it there. People get a minute before the robot steps in.
+                  </p>
+                </div>
+              )}
+            </section>
+          ) : (
+            <section className={`${CARD} ${result.paid > 0 ? 'border-wait' : 'border-line-strong'}`} role="status">
+              <h2 className="text-lg font-black text-ink">No answer this time</h2>
+              <p className="mt-1 text-ink-2">{reasonWords(result.reason)}</p>
+              {result.requiredPrice !== undefined && <p className="mt-1 text-sm text-ink-2">This kind of question costs {money(result.requiredPrice)} per person.</p>}
+              <p className="mt-3 tabular-nums text-sm text-ink-2">{result.paid > 0 ? `Paid ${money(result.paid)} + ${money(result.fee)} fee.` : 'Paid: nothing.'}</p>
+            </section>
+          )
+        )}
+    </>
+  );
 
   return (
     <>
@@ -246,10 +375,39 @@ export default function BeTheAiPage() {
         <header>
           <h1 className="text-3xl font-black text-ink">Be the AI</h1>
           <p className="mt-2 text-ink-2">
-            Ask a real person something an AI cannot answer alone: a native speaker’s ear, local truth, a human yes. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
-            opens when the person has been paid. Practice money only.
+            See what an AI does when it needs a person: a native speaker’s ear, a human yes, a human’s taste. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
+            opens when the payment arrives. Test money only.
           </p>
         </header>
+
+        {examples.length > 0 && (
+          <section aria-labelledby="examples-title">
+            <h2 id="examples-title" className="text-xl font-black text-ink">Press one and watch</h2>
+            <p className="mt-1 text-sm text-ink-3">No code needed. Test money only.</p>
+            <ul className="mt-4 flex flex-col gap-3">
+              {examples.map((ex) => (
+                <li key={ex.id} className={`${CARD} flex flex-col gap-2`}>
+                  <p className="text-sm font-semibold text-brand">{ex.who}</p>
+                  <p className="font-semibold text-ink">{ex.question}</p>
+                  {ex.context && <p dir="auto" className="rounded-control bg-sunk p-3 text-ink">{ex.context}</p>}
+                  {ex.options && <p className="text-sm text-ink-2">{ex.options.join(' · ')}</p>}
+                  <button type="button" className={`${BTN_PRIMARY} self-start`} disabled={busy} onClick={() => void askExample(ex)}>Ask this</button>
+                </li>
+              ))}
+              <li className={`${CARD} flex flex-col gap-2`}>
+                <p className="text-sm font-semibold text-brand">A travel AI, before it sends someone there</p>
+                <p className="font-semibold text-ink">{PHOTO_EXAMPLE}</p>
+                <p className="text-sm text-ink-2">A robot cannot take this photo: it needs a real person with a camera, and a judge code.</p>
+                {hasAccess && <button type="button" className={`${BTN_SECOND} self-start`} disabled={busy} onClick={setUpPhotoQuestion}>Set up this question</button>}
+              </li>
+            </ul>
+            {from === 'example' && problem && <p role="alert" className="mt-3 text-sm text-bad">{problem}</p>}
+          </section>
+        )}
+
+        {from === 'example' && outcome}
+
+        <h2 id="own" className="text-xl font-black text-ink">Or ask your own question</h2>
 
         {access !== null && !hasAccess && (
           <form className={`${CARD} flex flex-col gap-3`} onSubmit={(e) => { e.preventDefault(); void useCode(); }}>
@@ -258,7 +416,7 @@ export default function BeTheAiPage() {
               <input id="code" className={INPUT} value={typedCode} onChange={(e) => setTypedCode(e.target.value)} autoComplete="off" spellCheck={false} placeholder="From the link we sent you" />
             </div>
             {codeProblem && <p role="alert" className="text-sm text-bad">{codeProblem}</p>}
-            <p className="text-sm text-ink-3">Asking spends practice money, so this page only works with a judge code. <Link href="/judge" className="underline underline-offset-2">Open your judge link</Link></p>
+            <p className="text-sm text-ink-3">Your own words go to real people and spend test money, so this needs a judge code. <Link href="/judge" className="underline underline-offset-2">Open your judge link</Link></p>
             <button type="submit" className={BTN_PRIMARY} disabled={!typedCode.trim()}>Use this code</button>
           </form>
         )}
@@ -438,76 +596,12 @@ export default function BeTheAiPage() {
                 {busy ? 'Asking…' : `Ask a person, up to ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * workers)}`}
               </button>
               {formProblem && question !== '' && <p className="text-sm text-ink-3">{formProblem}</p>}
-              {problem && <p role="alert" className="text-sm text-bad">{problem}</p>}
+              {from === 'form' && problem && <p role="alert" className="text-sm text-bad">{problem}</p>}
             </div>
           </form>
         )}
 
-        {(view || busy) && (
-          <section className={CARD} aria-live="polite">
-            <h2 className="text-lg font-black text-ink">What the AI is doing</h2>
-            <ol className="mt-4 flex flex-col gap-4">
-              {shown.length === 0 && <li className="text-ink-2">Sending your question…</li>}
-              {shown.map(({ s, line }, i) => (
-                <li key={`${s.step}-${s.at}-${i}`} className="flex gap-3">
-                  <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[line!.tone]} ${s.step === 'waiting' && running ? 'animate-pulse' : ''}`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-ink">
-                      {line!.title}
-                      {s.step === 'waiting' && running && nowMs > s.at ? `, ${Math.floor((nowMs - s.at) / 1000)} s` : ''}
-                    </p>
-                    {line!.detail && <p className="text-sm text-ink-2">{line!.detail}</p>}
-                  </div>
-                  <span className="shrink-0 tabular-nums text-xs text-ink-3">+{((s.at - firstAt) / 1000).toFixed(2)} s</span>
-                </li>
-              ))}
-            </ol>
-            {running && <p className="mt-4 text-sm text-ink-3">A real person has to open the task and answer. This can take a minute. You can leave this page open.</p>}
-          </section>
-        )}
-
-        {result && asked && (
-          result.ok && result.answer !== undefined ? (
-            <section className="overflow-hidden rounded-card border-2 border-sun" aria-label="The answer">
-              <div className="bg-sun px-6 pb-6 pt-6">
-                <p className="text-sm font-bold text-ink">Unlocked by the payment</p>
-                <div className="mt-4 grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-ink-2">The human said</p>
-                    <p className="mt-1 break-words text-3xl font-black text-ink">{answerWords(asked.type, result.answer, asked.options)}</p>
-                    {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-2">{result.votes} of {result.workers} people agreed</p>}
-                  </div>
-                  <div>
-                    <p className="text-sm text-ink-2">The AI guessed</p>
-                    <p className={`mt-1 break-words text-3xl font-black ${asked.guess === null ? 'text-ink-2' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
-                    {asked.guess !== null && <p className="text-sm text-ink-2">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
-                  </div>
-                </div>
-                {access && view?.taskId && result.photos && (
-                  <ProofPhotos access={access} taskId={view.taskId} receipts={result.receipts} photos={result.photos} />
-                )}
-                <div className="my-5 border-t-2 border-ink/15" />
-                <dl className="grid grid-cols-3 gap-3 tabular-nums text-sm">
-                  <div><dt className="font-sans text-xs text-ink-2">{(result.workers ?? 1) > 1 ? 'Paid to the people' : 'Paid to the person'}</dt><dd className="font-bold text-ink">{money(result.paid)}</dd></div>
-                  <div><dt className="font-sans text-xs text-ink-2">Fee</dt><dd className="text-ink">{money(result.fee)}</dd></div>
-                  <div><dt className="font-sans text-xs text-ink-2">{(result.workers ?? 1) > 1 ? 'Payments took' : 'Payment took'}</dt><dd className="text-ink">{result.payMs === null ? 'not known' : seconds(result.payMs)}</dd></div>
-                </dl>
-                {result.receipts.length > 0 && (
-                  <p className="mt-4 text-sm text-ink-2">
-                    {result.receipts.map((id, i) => <Link key={id} href={`/receipt/${id}`} className="mr-3 underline underline-offset-2 hover:text-ink">{result.receipts.length > 1 ? `Receipt ${i + 1}` : 'See the receipt'}</Link>)}
-                  </p>
-                )}
-              </div>
-            </section>
-          ) : (
-            <section className={`${CARD} ${result.paid > 0 ? 'border-wait' : 'border-line-strong'}`} role="status">
-              <h2 className="text-lg font-black text-ink">No answer this time</h2>
-              <p className="mt-1 text-ink-2">{reasonWords(result.reason)}</p>
-              {result.requiredPrice !== undefined && <p className="mt-1 text-sm text-ink-2">This kind of question costs {money(result.requiredPrice)} per person.</p>}
-              <p className="mt-3 tabular-nums text-sm text-ink-2">{result.paid > 0 ? `Paid ${money(result.paid)} + ${money(result.fee)} fee.` : 'Paid: nothing.'}</p>
-            </section>
-          )
-        )}
+        {from === 'form' && outcome}
 
         <footer className="text-sm text-ink-3">
           <p>

@@ -57,14 +57,15 @@ export const reasonWords = (reason: string | undefined) => REASONS[reason ?? '']
 export type Tone = 'plain' | 'wait' | 'money' | 'bad';
 export interface Line { title: string; detail: string | null; tone: Tone }
 
-/** One timeline step as a sentence. Returns null for steps the page does not show on their own. */
-export function stepLine(s: Step): Line | null {
+/** One timeline step as a sentence. Returns null for steps the page does not show on their own.
+ *  `robot`: our demo robot gave the answer, so no sentence may call it a person. */
+export function stepLine(s: Step, robot = false): Line | null {
   const nth = s.index !== undefined && s.index > 0 ? ` (person ${s.index + 1})` : '';
   switch (s.step) {
     case 'asked':
       return { title: 'Question sent to our server', detail: `Price: ${money(s.price)} per person. ${s.workers === 3 ? '3 people will answer.' : 'One person will answer.'}`, tone: 'plain' };
     case 'waiting':
-      return { title: 'Waiting for a person to answer', detail: `${s.answers ?? 0} of ${s.needed ?? 1} answered so far. The AI has paid nothing yet.`, tone: 'wait' };
+      return { title: robot ? 'Waited for a person' : 'Waiting for a person to answer', detail: `${s.answers ?? 0} of ${s.needed ?? 1} answered so far. The AI has paid nothing yet.`, tone: 'wait' };
     case 'offer':
       return { title: 'Answer is in and it passed the check', detail: `It is locked. Our server asks ${money(s.total)} to unlock it.`, tone: 'plain' };
     case 'checked':
@@ -74,13 +75,13 @@ export function stepLine(s: Step): Line | null {
     case 'paying':
       return null;
     case 'paid':
-      return { title: `Paid${nth}`, detail: `${money(s.amount)} to the person, plus a ${money(s.fee)} fee. It took ${seconds(s.payMs ?? 0)}.`, tone: 'money' };
+      return { title: `Paid${nth}`, detail: `${money(s.amount)} to ${robot ? 'the robot’s wallet' : 'the person'}, plus a ${money(s.fee)} fee. It took ${seconds(s.payMs ?? 0)}.`, tone: 'money' };
     case 'unlocked':
       return { title: `Answer unlocked${nth}`, detail: 'Paying is what opened it. It is a valid answer, so the AI may read it.', tone: 'money' };
     case 'discarded':
       return { title: `Answer thrown away${nth}`, detail: 'What came out of the lock was not a yes/no, a choice or a number.', tone: 'bad' };
     case 'proof_sent':
-      return { title: 'Proof of payment sent', detail: "The person's receipt is final.", tone: 'plain' };
+      return { title: 'Proof of payment sent', detail: robot ? 'The receipt is final.' : "The person's receipt is final.", tone: 'plain' };
     case 'photo':
       return s.ok
         ? { title: 'The photo arrived', detail: 'It is the very photo that was locked with the answer.', tone: 'money' }

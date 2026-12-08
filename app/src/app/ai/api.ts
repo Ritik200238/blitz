@@ -21,6 +21,18 @@ export interface Result {
   workers?: number;
   /** Photo questions: each paid answer's photo fingerprint, in the order of `receipts`. */
   photos?: (string | null)[];
+  /** Our demo robot gave some of the answers: how many, and whether they were written in advance. */
+  robot?: { answers: number; scripted: boolean };
+}
+/** A ready-made question (engine judge/examples.ts): no code needed to ask it. */
+export interface Example {
+  id: string;
+  who: string;
+  question: string;
+  context: string | null;
+  answerType: AnswerType;
+  options: string[] | null;
+  guess: AnswerValue;
 }
 export interface AskView {
   taskId: string | null;
@@ -120,6 +132,10 @@ export async function getPhoto(access: Access, taskId: string, receiptId: string
   if (digest !== sha256) throw new Error('not the locked photo');
   return new Blob([bytes], { type: 'image/jpeg' });
 }
+
+const NOBODY: Access = { judgeCode: null, adminPassword: null };
+export const getExamples = () => call<{ examples: Example[] }>('/examples', NOBODY).then((r) => r.examples);
+export const startExample = (id: string) => call<AskView>('/example', NOBODY, { method: 'POST', body: { id } });
 
 export const getStatus = (access: Access) => call<StatusView>('/status', access);
 export const startAsk = (access: Access, body: AskBody) => call<AskView>('/ask', access, { method: 'POST', body });

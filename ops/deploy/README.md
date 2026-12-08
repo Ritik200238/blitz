@@ -22,7 +22,7 @@ Only Nginx listens on the internet (ports 80 and 443). Every other part listens 
 - A Linux server that stays on (x86_64 or aarch64), with Node.js 22.6 or newer.
 - One domain with two A records pointing at the server: `<domain>` (the hub) and `api.<domain>`
   (the engine). One certificate covering both, e.g. `certbot certonly --standalone -d <domain> -d api.<domain>`.
-- Nginx built with the stream modules (see `reference/repos/fiber/docs/fiber-node-wss.md`).
+- Nginx built with the stream modules (see Fiber's [node over WSS guide](https://github.com/nervosnetwork/fiber/blob/v0.10.1/docs/fiber-node-wss.md)).
 - Practice coins (CKB testnet) for the funding wallet, from the faucet.
 
 ## Steps

@@ -88,7 +88,7 @@ coins in its pay lines. Logs never contain keys; the door logs method names only
 ## The safety watcher
 
 - The watch node is a normal native `fnn` node. A native node serves the watchtower RPC methods
-  and runs the watcher by default; this is how our spike test used it (`spike/wt_test.py`). Its
+  and runs the watcher by default; this is how our first test of it used it. Its
   config writes the two default values out (`disable_built_in_watchtower: false`,
   `watchtower_check_interval_seconds: 60`) so nobody turns it off by accident.
 - The door lets through the 7 watchtower methods of fnn v0.10.1 and nothing else:
@@ -147,7 +147,7 @@ To try the setup without touching the real nodes: `BLITZ_OPS_HOME=/some/empty/fo
 
 The full step-by-step guide, with start-at-boot files and the Vercel settings, is `deploy/README.md`.
 
-Everything below follows `reference/repos/fiber/docs/fiber-node-wss.md`. **We have not run it on
+Everything below follows Fiber's [node over WSS guide](https://github.com/nervosnetwork/fiber/blob/v0.10.1/docs/fiber-node-wss.md). **We have not run it on
 a real server with our own domain.** Tested so far: one PC, and a temporary public tunnel (spike).
 
 Browsers can only connect over secure WebSocket (WSS). So on a server:

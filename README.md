@@ -18,7 +18,7 @@ photo. Hidden data in the photo is removed, a reused photo is refused, and it is
 after payment. The person's location is never stored; the AI learns only about how far from the place they were.
 
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
-**Testnet only. Not real money yet.** Pay can be in test dollars (RUSD, a dollar coin on CKB testnet), practice CKB, or the
+**Testnet only. Not real money yet.** Pay can be in test dollars (RUSD, a dollar coin on CKB testnet), test CKB, or the
 test token cWBTC, which screens count as **test points**. The setup we run and measured today uses test points.
 
 ## What you can do with it
@@ -97,7 +97,7 @@ cWBTC: done in about 110 s).
 
 | Real | Simulated or limited |
 |---|---|
-| Every payment is a real Fiber payment on CKB testnet | The money is testnet money: RUSD test dollars (worth nothing off testnet) or practice CKB. In CKB mode, dollar figures use the real CKB price set in `USD_PER_CKB` (about $0.0009) |
+| Every payment is a real Fiber payment on CKB testnet | The money is testnet money: RUSD test dollars (worth nothing off testnet) or test CKB. In CKB mode, dollar figures use the real CKB price set in `USD_PER_CKB` (about $0.0009) |
 | Paying in RUSD or cWBTC over Fiber: pay lines, invoices, coin checks | Checked live on testnet on 2026-12-08 in cWBTC: the hub opened a token pay line to a real browser wallet (about 70 s), and an AI paid that wallet 0.000003 cWBTC in 0.53 s, and the demo worker in 0.14-0.18 s. RUSD itself NOT VERIFIED live (its faucet needs a JoyID wallet). Workers cannot turn RUSD into local money yet |
 | Browser wallets, pay lines, watchtower, receipts | A **demo robot** answers when nobody takes a question from our own demo AI (after 8 s, or 60 s while a person is online). It is a program, not a person: for the ready-made examples it gives an answer written in advance, otherwise it guesses at random. The answer screen and every receipt say so. It never sees anyone else's AI questions or our own tasks |
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
@@ -125,6 +125,15 @@ cd ../engine && npm install && npx tsx src/seed/run.ts   # the starter questions
 npm start                                       # our server on 127.0.0.1:8460
 cd ../app && npm install && npm run dev       # the screens on http://localhost:3000
 cd ../ops && node demo-worker.mjs             # optional: answers demo-AI questions when nobody is online
+```
+
+The "Be the AI" page also needs the demo AI program. Once, with the engine installed:
+
+```
+cd engine && npx tsx src/flows/ask.ts new-client "Demo AI" --demo   # prints its key once
+# put it in ai/.env as one line:  BLITZ_API_KEY=<the key>
+cd ../ops && node write-env.mjs                                    # adds the pay coin to ai/.env
+cd ../ai && npm install && npm run service                         # the demo AI, on 127.0.0.1:8450
 ```
 
 ### Paying in a dollar coin

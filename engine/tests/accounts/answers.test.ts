@@ -270,10 +270,11 @@ describe('hidden checks', () => {
 
   it('the response to a hidden check never contains the right answer', async () => {
     const w = await readyWorker(app);
-    const g = addTask({ kind: 'golden', type: 'number', known: 41 });
+    // A long number: a short one can turn up by chance inside a random id or a time.
+    const g = addTask({ kind: 'golden', type: 'number', known: 918273645 });
     await start(app, w, g);
     const text = await (await answerRaw(app, w, g, { value: 7 })).text();
-    expect(text).not.toContain('41');
+    expect(text).not.toContain('918273645');
   });
 
   /** Answers `total` hidden checks, the first `right` of them correctly. Stops early if the worker gets blocked. */

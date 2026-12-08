@@ -8,6 +8,7 @@ import type { BlitzWallet } from '@/wallet/types';
 import { SessionProvider } from '@/lib/session';
 import { readFakeWalletMode } from '@/lib/test-flags';
 import { MoneyBar } from './money-bar';
+import { StorageNotice } from './storage-notice';
 import { PaidToast } from './paid-toast';
 import { ShellSkeleton } from './shell-skeleton';
 
@@ -41,6 +42,7 @@ export default function WorkerShell({ children }: { children: ReactNode }) {
           </a>
           <MoneyBar testWallet={fakeMode !== null} />
           <main id="main" className="mx-auto w-full max-w-2xl flex-1 px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+            <StorageNotice />
             {children}
           </main>
           <footer className="border-t border-line">

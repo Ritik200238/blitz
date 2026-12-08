@@ -124,6 +124,7 @@ function StartProgress() {
             <p>Our team has paused the app. This page will carry on by itself when it is back.</p>
           </Notice>
         )}
+        {step === 'wallet' && <LowMemoryNotice />}
         {serverOnline && !paused && step === 'wallet' && elapsed > 25 && (
           <Notice tone="wait" title="The wallet is taking longer than usual">
             <p>
@@ -137,28 +138,30 @@ function StartProgress() {
   );
 }
 
+/**
+ * Phones with little memory may struggle to run the wallet. The wallet still starts: this only says what to
+ * expect and what helps. navigator.deviceMemory exists in Chrome; it rounds down, so under 2 means 1 GB or less.
+ */
+function LowMemoryNotice() {
+  const [low, setLow] = useState(false);
+  useEffect(() => {
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    setLow(typeof memory === 'number' && memory < 2);
+  }, []);
+  if (!low) return null;
+  return (
+    <Notice tone="wait" title="This device has little memory">
+      <p>The wallet may start slowly or stop. Closing other apps and tabs helps. If it stops, reload the page.</p>
+    </Notice>
+  );
+}
+
 // ---- things only the person can fix ----
 function BlockerView({ blocker }: { blocker: Blocker }) {
   const { restart } = useSession();
   const reload = () => window.location.reload();
 
-  if (blocker.kind === 'unsupported') {
-    return (
-      <section aria-labelledby="blocker-title">
-        <h1 id="blocker-title" className="font-display text-3xl font-bold tracking-tight">
-          This browser cannot run your wallet
-        </h1>
-        <p className="mt-3 text-ink-2">
-          Blitz pays you into a wallet that runs inside the page, and that needs{' '}
-          <strong className="font-semibold text-ink">Chrome or Edge on a computer</strong>. Phones and some other
-          browsers are not supported yet.
-        </p>
-        <Notice className="mt-6" title="Open this link in Chrome on a computer">
-          <CopyLink />
-        </Notice>
-      </section>
-    );
-  }
+  if (blocker.kind === 'unsupported') return <UnsupportedView />;
 
   if (blocker.kind === 'second_tab') {
     return (
@@ -217,6 +220,49 @@ function BlockerView({ blocker }: { blocker: Blocker }) {
       </div>
     </section>
   );
+}
+
+/** Why this browser cannot run the wallet, in plain words, and what to do instead. */
+function UnsupportedView() {
+  const { walletState } = useSession();
+  const why = walletState.unsupportedWhy ?? 'missing_feature';
+  const [device, setDevice] = useState<'iphone' | 'android' | 'computer'>('computer');
+  useEffect(() => setDevice(deviceKind()), []);
+
+  const reason =
+    why === 'not_secure'
+      ? 'This page was opened over a plain (not secure) link. The wallet only runs on a secure link, one that starts with https.'
+      : why === 'not_isolated'
+        ? 'This page was opened without the safety settings the wallet needs. That is our mistake, not yours.'
+        : device === 'iphone'
+          ? 'Browsers on iPhone and iPad do not give the page what the wallet needs yet.'
+          : 'This browser is too old, or it turns off what the wallet needs.';
+  const instead =
+    device === 'iphone'
+      ? 'Open this link in Chrome on an Android phone or on a computer'
+      : device === 'android'
+        ? 'Open this link in an up-to-date Chrome on this phone'
+        : 'Open this link in an up-to-date Chrome or Edge';
+
+  return (
+    <section aria-labelledby="blocker-title">
+      <h1 id="blocker-title" className="font-display text-3xl font-bold tracking-tight">
+        This browser cannot run your wallet
+      </h1>
+      <p className="mt-3 text-ink-2">Blitz pays you into a wallet that runs inside the page. {reason}</p>
+      <Notice className="mt-6" title={instead}>
+        <CopyLink />
+      </Notice>
+    </section>
+  );
+}
+
+/** A rough guess from the browser's own description, used only to pick helpful words. */
+function deviceKind(): 'iphone' | 'android' | 'computer' {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iphone';
+  if (/Android/i.test(ua)) return 'android';
+  return 'computer';
 }
 
 function CopyLink() {

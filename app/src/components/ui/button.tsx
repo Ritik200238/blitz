@@ -8,7 +8,7 @@ type Variant = 'primary' | 'secondary' | 'quiet';
 type Size = 'lg' | 'md';
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-control font-semibold select-none whitespace-nowrap ' +
+  'inline-flex items-center justify-center gap-2 rounded-control text-center font-semibold select-none sm:whitespace-nowrap ' +
   'transition-[background-color,border-color,color,transform] duration-100 ease-out ' +
   'active:translate-y-px disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:pointer-events-none';
 

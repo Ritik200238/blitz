@@ -395,10 +395,12 @@ export default function BeTheAiPage() {
               {nearOn && (
                 <div className="mt-2 flex flex-col gap-2">
                   <input aria-label="Latitude, longitude of the place" className={`${INPUT} font-mono`} value={point} onChange={(e) => setPoint(e.target.value)} placeholder="-23.5558, -46.6620" />
-                  <div className="flex gap-2">
-                    <select aria-label="How close" className={INPUT} value={radius} onChange={(e) => setRadius(Number(e.target.value))}>
-                      {RADII.map(([m, label]) => <option key={m} value={m}>Within {label}</option>)}
-                    </select>
+                  <div className="flex flex-wrap gap-2">
+                    <div className="min-w-40 flex-1">
+                      <select aria-label="How close" className={INPUT} value={radius} onChange={(e) => setRadius(Number(e.target.value))}>
+                        {RADII.map(([m, label]) => <option key={m} value={m}>Within {label}</option>)}
+                      </select>
+                    </div>
                     <button type="button" className={`${BTN_SECOND} shrink-0`} onClick={useMyLocation}>Use my location</button>
                   </div>
                   {pointProblem && <p role="alert" className="text-sm text-bad">{pointProblem}</p>}
@@ -408,7 +410,8 @@ export default function BeTheAiPage() {
             </fieldset>
           </div>
 
-          <SpeedEstimate type={answerType} />
+          {/* The timing we have is for quick questions: a walk to a place with a camera is not one. */}
+          {!wantsPhoto && !nearOn && <SpeedEstimate type={answerType} />}
 
           <fieldset>
             <legend className={LABEL}>The AI&apos;s own guess (optional)</legend>

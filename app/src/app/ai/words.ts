@@ -7,10 +7,11 @@ import type { Step } from './api';
 
 const SHANNONS = 100_000_000;
 
-/** 30000000 -> "0.3", 30000 -> "0.0003" */
+/** 30000000 -> "0.3", 30000 -> "0.0003". A tiny fee keeps all 8 decimals, so it never reads as "0". */
 export function coins(shannons: number | null | undefined): string {
   const n = (shannons ?? 0) / SHANNONS;
-  return n.toLocaleString('en-US', { maximumFractionDigits: n !== 0 && Math.abs(n) < 0.01 ? 6 : 4 });
+  const size = Math.abs(n);
+  return n.toLocaleString('en-US', { maximumFractionDigits: n === 0 || size >= 0.01 ? 4 : size >= 0.0001 ? 6 : 8 });
 }
 /** A pay amount in the pay coin: "$0.04" for a dollar coin, else "0.4 CKB". */
 export const money = (units: number | null | undefined) =>

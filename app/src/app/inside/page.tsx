@@ -4,7 +4,7 @@
 // This is the one page where the real technical names are allowed, in the small "under the hood" notes.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ExplorerLink, FeedItem, InsideFeedRes, InsidePayLinesRes, InsideSummaryRes, InsideWatcherRes, JudgeCodeCheckRes, PayLineView, SummaryWindow } from './judge-api';
+import type { ExplorerLink, FeedItem, FunnelGroup, FunnelRes, InsideFeedRes, InsidePayLinesRes, InsideSummaryRes, InsideWatcherRes, JudgeCodeCheckRes, PayLineView, SummaryWindow } from './judge-api';
 import {
   ANSWER_TYPE_WORDS, ApiFailure, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, clock, pay, readAdminPassword, readJudgeCode, saveJudgeCode, seconds,
   type Access,
@@ -13,6 +13,36 @@ import {
 const FEED_EVERY_MS = 2000;
 const WALLET_EVERY_MS = 6000;
 const FEED_KEEP = 150;
+const FUNNEL_EVERY_MS = 30_000;
+
+/** One funnel group as a table: people per step, share of sign-ups, usual time from the step before. */
+function FunnelTable({ title, g }: { title: string; g: FunnelGroup }) {
+  const top = Math.max(1, g.steps[0]?.people ?? 0);
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-semibold text-ink-2">
+        {title}
+        {g.visits !== null && <span className="font-normal text-ink-3"> · {g.visits} visits (one per browser per day)</span>}
+      </h3>
+      <ol className="flex flex-col gap-1.5">
+        {g.steps.map((s) => (
+          <li key={s.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 text-sm">
+            <div className="min-w-0">
+              <div className="flex justify-between gap-2">
+                <span className="truncate text-ink">{s.label}</span>
+                <span className="font-mono text-ink">{s.people}{s.percentOfStart !== null ? ` · ${s.percentOfStart}%` : ''}</span>
+              </div>
+              <div className="mt-0.5 h-1.5 rounded-full bg-sunk" aria-hidden>
+                <div className="h-1.5 rounded-full bg-money" style={{ width: `${Math.round((s.people / top) * 100)}%` }} />
+              </div>
+            </div>
+            <span className="w-24 text-right text-xs text-ink-3">{s.medianMsFromPrevious !== null ? `usually ${seconds(s.medianMsFromPrevious)}` : ''}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 function Hood({ children }: { children: ReactNode }) {
   return (
@@ -189,6 +219,7 @@ export default function InsidePage() {
   const [freshIds, setFreshIds] = useState<Set<number>>(new Set());
   const [payLines, setPayLines] = useState<InsidePayLinesRes | null>(null);
   const [watcher, setWatcher] = useState<InsideWatcherRes | null>(null);
+  const [funnel, setFunnel] = useState<FunnelRes | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [lastOk, setLastOk] = useState<number | null>(null);
   const lastId = useRef(0);
@@ -256,6 +287,23 @@ export default function InsidePage() {
     return () => { stopped = true; window.clearInterval(timer); };
   }, [access, fail]);
 
+  // The sign-up funnel changes slowly: every 30 seconds.
+  useEffect(() => {
+    if (!access) return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const f = await api<FunnelRes>('/inside/funnel?days=7', access);
+        if (!stopped) setFunnel(f);
+      } catch (err) {
+        if (!stopped) fail(err);
+      }
+    };
+    void tick();
+    const timer = window.setInterval(() => { if (!document.hidden) void tick(); }, FUNNEL_EVERY_MS);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [access, fail]);
+
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -304,6 +352,24 @@ export default function InsidePage() {
               </div>
             ) : <p className="text-sm text-ink-3">Loading…</p>}
             <Hood>each payment is a Fiber Network payment over a payment channel (CKB testnet, fnn v0.10.1). &ldquo;Pay time&rdquo; runs from our <code>send_payment</code> call to the payment showing as settled.</Hood>
+          </section>
+
+          <section className={CARD} aria-labelledby="h-funnel">
+            <h2 id="h-funnel" className="font-display text-xl font-semibold text-ink">Sign-up funnel (last 7 days)</h2>
+            <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo worker is left out. Visits are a rough count: nothing about a visitor is kept.</p>
+            {funnel ? (
+              <div className="flex flex-col gap-5">
+                <FunnelTable title="Everyone" g={funnel.all} />
+                <div className="grid gap-5 sm:grid-cols-2">
+                  <FunnelTable title="Came by an invite link" g={funnel.byInvite} />
+                  <FunnelTable title="Came on their own" g={funnel.direct} />
+                </div>
+                {funnel.topInviterCounts.length > 0 && (
+                  <p className="text-sm text-ink-2">Top inviters brought {funnel.topInviterCounts.join(', ')} people.</p>
+                )}
+              </div>
+            ) : <p className="text-sm text-ink-3">Loading…</p>}
+            <Hood>steps come from the first <code>test.passed</code>, <code>coins.confirmed</code>, <code>payline.ready</code> and <code>payment.paid</code> event of each worker who signed up in the window. &ldquo;Usually&rdquo; is the median time from the step before.</Hood>
           </section>
 
           <section className={CARD} aria-labelledby="h-feed">

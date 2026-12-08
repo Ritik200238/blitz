@@ -174,8 +174,9 @@ export default function BeTheAiPage() {
           return;
         }
       } catch (e) {
-        if (e instanceof ApiProblem && e.status === 404) {
-          setProblem(e.message);
+        // 404: forgotten. 401 without a code: an example our server no longer remembers (it restarted).
+        if (e instanceof ApiProblem && (e.status === 404 || (e.status === 401 && !who.judgeCode && !who.adminPassword))) {
+          setProblem(e.status === 401 ? 'We lost track of that question. Please press it again.' : e.message);
           setBusy(false);
           return;
         }

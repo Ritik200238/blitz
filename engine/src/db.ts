@@ -55,6 +55,14 @@ function upgrade(d: Database.Database): void {
   add('tasks', 'language', 'TEXT');
   add('tasks', 'purpose', "TEXT NOT NULL DEFAULT 'question'");
   add('workers', 'languages', "TEXT NOT NULL DEFAULT '[]'");
+  // Photo proof and near-a-place tasks (contract.ts PHOTO_RULES, NEAR_RULES).
+  add('tasks', 'photo', 'INTEGER NOT NULL DEFAULT 0');
+  add('tasks', 'near_lat', 'REAL');
+  add('tasks', 'near_lng', 'REAL');
+  add('tasks', 'near_radius_m', 'INTEGER');
+  add('answers', 'photo_id', 'TEXT');
+  // Distance from the place, rounded (NEAR_RULES.roundM). The person's position itself is never stored.
+  add('answers', 'distance_m', 'INTEGER');
 }
 
 /** Tests only: start from an empty in-memory database. */

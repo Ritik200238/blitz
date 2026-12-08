@@ -29,6 +29,8 @@ export interface CoinInfo {
   prices: Record<AnswerType, number>;
   /** Paid when a task closes while the worker is on it (PRD feature 14). (our choice) */
   screenOutFee: number;
+  /** Added to the price when the answer must come with a photo: the person may have to walk somewhere. (our choice) */
+  photoFee: number;
 }
 export const COINS: Record<CoinId, CoinInfo> = {
   // Small on purpose: a 250 CKB pay line lets our server pay out only 150 CKB (100 CKB per side is a reserve
@@ -37,6 +39,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
     id: 'ckb', symbol: 'CKB', words: 'practice coins', usdPerCoin: null, udt: null, udtCellDep: null,
     prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN },
     screenOutFee: 0.1 * UNITS_PER_COIN,
+    photoFee: 2 * UNITS_PER_COIN,
   },
   // RUSD, the test dollar the official Fiber testnet config already allows (reference/repos/fiber/config/
   // testnet/config.yml, udt_whitelist). 8 decimals: the same config auto-accepts 1000000000 = 10 RUSD.
@@ -47,6 +50,8 @@ export const COINS: Record<CoinId, CoinInfo> = {
     udtCellDep: { type_id: { code_hash: '0x00000000000000000000000000000000000000000000000000545950455f4944', hash_type: 'type', args: '0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f' } },
     prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN },
     screenOutFee: 0.01 * UNITS_PER_COIN,
+    // A worker's pay line holds 1 RUSD (WORKER_CHANNEL_COINS), so a photo pays a quarter of it.
+    photoFee: 0.25 * UNITS_PER_COIN,
   },
   // cWBTC, the test token in the Fiber docs (quick-start/transfer-stablecoin.mdx; faucet-cwbtc.ckb.dev/api/info).
   // Not a dollar: used only to try token pay lines while RUSD is not in hand.
@@ -56,6 +61,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
     udtCellDep: { cell_dep: { out_point: { tx_hash: '0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f', index: '0x0' }, dep_type: 'code' } },
     prices: { yes_no: 300, choice: 400, number: 500 },
     screenOutFee: 100,
+    photoFee: 3000,
   },
 };
 
@@ -100,6 +106,31 @@ export const MAX_WORKER_LANGUAGES = 6;
  * (send this email, pay this invoice). Always yes/no (true = approve), with a short deadline.
  */
 export type AskPurpose = 'question' | 'signoff';
+/**
+ * Photo proof: the person answers as usual AND attaches a photo taken for this task. The AI gets the photo only
+ * after paying, and the photo's SHA-256 is inside the locked answer, so the AI can check it got that photo.
+ */
+export const PHOTO_RULES = {
+  /** The page shrinks the photo to this many pixels on its longest side before sending. */
+  maxSide: 1600,
+  /** Biggest photo our server accepts, in bytes. */
+  maxBytes: 1_500_000,
+  /** Deleted from our server this many days after the AI unlocked it (the AI keeps its own copy). */
+  keepDays: 7,
+  /** Photo tasks show only to people with at least this many passed tasks (judges excepted). */
+  minPassedTasks: 10,
+} as const;
+/** Near a place: only people inside the radius may answer. Their position is never stored. */
+export const NEAR_RULES = {
+  minRadiusM: 200,
+  maxRadiusM: 50_000,
+  /** A shared position counts for this long; then the page asks again. Kept in memory only. */
+  positionMaxAgeMs: 10 * 60_000,
+  /** The AI sees the distance rounded to this many metres, never the person's position. */
+  roundM: 100,
+} as const;
+export interface NearPlace { lat: number; lng: number; radiusM: number }
+
 /** A sign-off's deadline, in seconds: long enough to read, short enough that the AI is not left waiting. */
 export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
 
@@ -151,6 +182,8 @@ export interface LockedAnswerPayload {
   answerId: string;
   type: AnswerType;
   value: AnswerValue;
+  /** Photo tasks only: SHA-256 (64 hex, no 0x) of the exact photo bytes. Absent on every other task. */
+  photo?: string;
 }
 /** Routing hint for the last hop (our server -> worker's private pay line). Field names are Fiber's `hop_hints` item. */
 export interface LastHop {
@@ -168,6 +201,10 @@ export interface Offer {
   ciphertext: string;
   iv: string;
   lastHop: LastHop;
+  /** Photo tasks: SHA-256 of the photo (the same one is inside the locked answer). Fetch it after paying. */
+  photo: string | null;
+  /** Near-a-place tasks: how far the person was from the place, rounded (NEAR_RULES.roundM). */
+  distanceM: number | null;
 }
 
 // ---- Worker ----
@@ -240,6 +277,10 @@ export interface TaskView {
   purpose: AskPurpose;
   /** When the task closes (sign-offs show a countdown); null = no set end. */
   expiresAt: number | null;
+  /** The answer must come with a photo taken for this task. */
+  photo: boolean;
+  /** Only people near this place may answer. distanceM: from this worker's last shared position, if any. */
+  near: (NearPlace & { distanceM: number | null }) | null;
 }
 
 /** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
@@ -326,9 +367,24 @@ export interface TestGetRes { attempt: number; questions: TaskView[] }
 export interface TestPostReq { answers: { taskId: string; value: AnswerValue }[] }
 export interface TestPostRes { passed: boolean; correct: number; total: number; attemptsLeft: number; worker: WorkerView }
 
-export interface TasksRes { tasks: TaskView[] }
+export interface TasksRes {
+  tasks: TaskView[];
+  /** Open tasks near a place this worker cannot see yet: no recent shared position, so we cannot tell. */
+  nearHidden: number;
+  /** Open photo tasks this worker cannot take yet (fewer than PHOTO_RULES.minPassedTasks passed tasks). */
+  photoHidden: number;
+  /** This worker's passed tasks so far (for "photo tasks unlock at 10"). */
+  passedTasks: number;
+}
 export interface StartRes { startedAt: number }
-export interface AnswerReq { value: AnswerValue }
+/** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */
+export interface AnswerReq { value: AnswerValue; photoId?: string }
+/** POST /api/worker/tasks/:id/photo: the JPEG as the body (Content-Type image/jpeg); header X-Photo-Taken-At = the
+ *  file's time (ms). EXIF and other hidden data are removed before it is stored. */
+export interface PhotoRes { photoId: string; sha256: string; bytes: number }
+/** PUT /api/worker/position: kept in memory for NEAR_RULES.positionMaxAgeMs, never written to the database. */
+export interface PositionReq { lat: number; lng: number; accuracyM: number }
+export interface PositionRes { keptUntil: number }
 export interface AnswerRes {
   answerId: string;
   check: CheckResult;
@@ -412,15 +468,21 @@ export interface AskReq {
   purpose?: AskPurpose;
   /** Sign-offs only: how long people have to decide (SIGNOFF_DEADLINE). Default 120. */
   deadlineSeconds?: number;
+  /** The answer must come with a photo (costs COINS[coin].photoFee more per person). */
+  photo?: boolean;
+  /** Only people within radiusM metres of this point may answer (NEAR_RULES). */
+  near?: NearPlace;
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
 export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate }
-/** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement */
+/** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement.
+ *  GET /api/ask/:id/photo/:receiptId -> the photo (image/jpeg) of one paid answer, for the AI that asked. */
 export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }
   | { status: 'payment_required'; offers: Offer[]; total: number }
   // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
-  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; prepaid?: true }
+  // photos: for a prepaid question, the SHA-256 of each answer's photo (null when none), same order as answers.
+  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; prepaid?: true }
   | { status: 'expired' }
   | { status: 'no_agreement' };
 /** GET /api/prepaid. Amounts in the pay coin's smallest unit. */

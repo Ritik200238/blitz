@@ -113,6 +113,29 @@ CREATE INDEX IF NOT EXISTS payments_hash ON payments(payment_hash);
 CREATE INDEX IF NOT EXISTS payments_task ON payments(task_id);
 CREATE INDEX IF NOT EXISTS payments_paid ON payments(state, paid_at); -- the public receipts list
 
+-- Photos sent with photo-task answers (accounts/photos.ts). data is set to NULL when the photo is deleted
+-- (PHOTO_RULES.keepDays after it was paid, or when it can no longer be paid); the two fingerprints stay, so
+-- the same photo cannot be sent again. EXIF and other hidden data are removed before data is stored.
+CREATE TABLE IF NOT EXISTS photos (
+  id TEXT PRIMARY KEY,                       -- 'ph_' + random
+  worker_id TEXT NOT NULL REFERENCES workers(id),
+  task_id TEXT NOT NULL REFERENCES tasks(id),
+  answer_id TEXT,                            -- set when an answer uses it
+  sha256 TEXT NOT NULL,                      -- of the stored bytes, 64 hex, no 0x
+  dhash TEXT NOT NULL,                       -- 64-bit "looks the same" fingerprint, 16 hex
+  bytes INTEGER NOT NULL,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  data BLOB,                                 -- the JPEG; NULL once deleted
+  taken_at INTEGER,                          -- the file's own time, as the page sent it (a weak check)
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  delete_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS photos_sha ON photos(sha256);
+CREATE INDEX IF NOT EXISTS photos_task ON photos(task_id, worker_id);
+CREATE INDEX IF NOT EXISTS photos_kept ON photos(deleted_at);
+
 CREATE TABLE IF NOT EXISTS ai_clients (
   id TEXT PRIMARY KEY,                       -- 'ai_' + random
   name TEXT NOT NULL,

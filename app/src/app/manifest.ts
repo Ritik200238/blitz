@@ -4,14 +4,14 @@ import type { MetadataRoute } from 'next';
 // (the wallet) kept when the phone runs low on space.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Blitz: help AI, get paid in 1 second',
+    name: 'Blitz: the human layer for AI agents',
     short_name: 'Blitz',
-    description: 'Answer small questions for AI and get paid in about a second.',
+    description: 'Do what AI agents cannot, and get paid within a second.',
     start_url: '/start',
     scope: '/',
     display: 'standalone',
-    background_color: '#f5f2ea',
-    theme_color: '#0b6b36',
+    background_color: '#efe8da',
+    theme_color: '#1d1a16',
     icons: [
       { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

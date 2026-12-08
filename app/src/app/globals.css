@@ -1,57 +1,36 @@
 @import "tailwindcss";
 
 /*
-  Blitz look: a pay slip, not a crypto app.
-  Warm paper, dark ink, and ONE colour with a job: green means money. Amber means "waiting",
-  red means "this did not work". Nothing is coloured for decoration.
+  Blitz look: street / real world. A field report on warm paper: ink, a strip of yellow tape, and a red
+  rubber stamp that lands when the person is paid. Green still means money. Amber means "waiting",
+  red ink means "this did not work" or the PAID stamp. Nothing is coloured for decoration.
 
-  No web fonts: the wallet needs a cross-origin isolated page, so nothing may load from another
-  site. System fonts also cover Hindi, Tamil and the other scripts our questions use.
+  Fonts: Fraunces (headlines) and IBM Plex Mono (body, numbers), served from our own site by next/font
+  (the wallet needs a cross-origin isolated page, so nothing may load from another site). System fonts
+  follow in every stack, so Hindi, Tamil and the other scripts our questions use still render.
 */
 
 :root {
   color-scheme: light;
-  --paper: #f5f2ea;
-  --card: #fffdf8;
-  --sunk: #ebe6da;
-  --ink: #1b1915;
-  --ink-2: #575147; /* 6.9:1 on paper */
-  --ink-3: #6b6558; /* 5.1:1 on paper: small labels still pass AA */
-  --line: #ddd6c6;
-  --line-strong: #b9b09c;
-  --money: #0b6b36; /* 5.9:1 on paper */
+  --paper: #efe8da;
+  --card: #fbf7ee;
+  --sunk: #e4dccb;
+  --ink: #1d1a16;
+  --ink-2: #4f483e; /* 7.9:1 on paper */
+  --ink-3: #635b4f; /* 5.6:1 on paper: small labels pass AA */
+  --line: #d6ccb8;
+  --line-strong: #a99d86;
+  --stamp: #c2321f; /* 4.9:1 on paper */
+  --tape: #f3d36b;
+  --money: #0b6b36; /* 5.6:1 on paper */
   --money-soft: #dcefdf;
   --on-money: #ffffff;
   --wait: #7d4a00;
   --wait-soft: #f8ead0;
   --bad: #a3251a;
   --bad-soft: #fae3df;
-  --focus: #1b1915;
-  --slip-shadow: rgb(27 25 21 / 0.08);
-}
-
-@media (prefers-color-scheme: dark) {
-  /* Not an inverted copy: surfaces get lighter as they come forward, and the ink is a soft white. */
-  :root {
-    color-scheme: dark;
-    --paper: #141310;
-    --card: #1e1c18;
-    --sunk: #0f0e0c;
-    --ink: #f2eee5;
-    --ink-2: #bbb4a5;
-    --ink-3: #a09989;
-    --line: #322f28;
-    --line-strong: #575245;
-    --money: #62d08c;
-    --money-soft: #143021;
-    --on-money: #0b1a11;
-    --wait: #f0bb58;
-    --wait-soft: #32260c;
-    --bad: #ff9a8b;
-    --bad-soft: #3a1713;
-    --focus: #f2eee5;
-    --slip-shadow: rgb(0 0 0 / 0.4);
-  }
+  --focus: #1d1a16;
+  --slip-shadow: rgb(29 26 22 / 0.12);
 }
 
 @theme inline {
@@ -63,6 +42,8 @@
   --color-ink-3: var(--ink-3);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
+  --color-stamp: var(--stamp);
+  --color-tape: var(--tape);
   --color-money: var(--money);
   --color-money-soft: var(--money-soft);
   --color-on-money: var(--on-money);
@@ -71,12 +52,12 @@
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
 
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
+  --font-sans: var(--font-plex), "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
     "Nirmala UI", sans-serif;
-  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
+  --font-display: var(--font-fraunces), Georgia, "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
     sans-serif;
   /* Money and times are set in mono so digits never jump when a number changes. */
-  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: var(--font-plex), "Cascadia Mono", "Cascadia Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* Radius by role: things you press, things that hold content, small labels. */
   --radius-control: 0.75rem;
@@ -226,5 +207,45 @@
   from {
     opacity: 0;
     transform: translateY(12px);
+  }
+}
+
+/* ---- street look: paper grain, tape, the PAID stamp, polaroids ---- */
+.grain::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0.3;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.tape-mark {
+  background: linear-gradient(transparent 62%, var(--tape) 62%);
+}
+.hard-shadow {
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.stamp {
+  opacity: 0;
+  transform: rotate(-14deg) scale(2.4);
+  mix-blend-mode: multiply;
+}
+.stamp[data-hit='true'] {
+  opacity: 0.92;
+  transform: rotate(-14deg) scale(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stamp {
+    transition: transform 180ms cubic-bezier(0.2, 1.6, 0.4, 1), opacity 120ms;
+  }
+  .seal-spin {
+    animation: spin 30s linear infinite;
+  }
+  .polaroid {
+    transition: transform 300ms var(--ease-arrive);
+  }
+  .polaroid:hover {
+    transform: rotate(0) scale(1.02);
   }
 }

@@ -71,6 +71,8 @@ export function describeStep(s: Step): string {
       return `Our hub paid ${s.count ?? 1} ${s.count === 1 ? 'person' : 'people'}: ${ckbText(s.total)} came off the prepaid balance.`;
     case 'proof_sent':
       return `Proof of payment sent. ${s.count ?? 1} receipt${s.count === 1 ? '' : 's'} final.`;
+    case 'photo':
+      return s.ok ? `Photo${nth} received, and it is the one that was locked with the answer.` : `Photo${nth} could not be fetched.`;
     case 'refused':
     case 'failed':
       return `${s.step === 'refused' ? 'REFUSED' : 'FAILED'}${nth}: ${s.reason ? REASON_TEXT[s.reason] : 'unknown reason'}`;

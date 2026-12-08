@@ -1,8 +1,10 @@
 // blitz-ask-human: what an AI program uses to ask a person what it cannot answer alone, and pay for the answer.
 //
 //   const blitz = createAskHuman({ engineUrl, apiKey, nodeRpcUrl, limit: { maxPerPayment, maxPerWindow } });
-//   const r = await blitz.askHuman({ question: 'Is this sentence natural Hindi?', answerType: 'yes_no', maxPrice: ckb(3) });
+//   const r = await blitz.askHuman({ question: 'Does this Spanish line sound natural?', answerType: 'yes_no', language: 'es', maxPrice: ckb(3) });
 //   if (r.ok) use(r.answer);   // true | false, an option's position, or a number. Never text.
+//
+// photo: true also brings back a picture from the real world (r.photos); near: { lat, lng, radiusM } asks someone there.
 //
 // See README.md.
 import { BlitzApi, type Estimate, type PrepaidView } from './api.ts';
@@ -113,11 +115,11 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
 }
 
 export { askHuman as askHumanWith, type AskDeps, type AskOptions } from './client/ask-human.ts';
-export type { AskNo, AskOk, AskQuestion, AskResult, Reason, Receipt, Step, StepCode } from './client/types.ts';
+export type { AskNo, AskOk, AskQuestion, AskResult, HumanPhoto, Reason, Receipt, Step, StepCode } from './client/types.ts';
 export { REASON_TEXT } from './client/types.ts';
 export { BlitzApi, ServerUnreachableError, type Estimate, type PrepaidView } from './api.ts';
 export { FiberNode, NodeRpcError, NodeUnreachableError } from './node-rpc.ts';
 export { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 export { isValidAnswer } from './answers.ts';
-export type { AnswerType, AnswerValue, CoinId, Offer } from './wire.ts';
+export type { AnswerType, AnswerValue, CoinId, NearPlace, Offer } from './wire.ts';
 export { SHANNONS_PER_CKB } from './wire.ts';

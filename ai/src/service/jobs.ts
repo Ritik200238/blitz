@@ -15,10 +15,20 @@ export interface JobView {
   taskId: string | null;
   state: 'running' | 'done';
   timeline: Step[];
-  result: AskResult | null;
+  result: JsonResult | null;
 }
 
-export const viewOf = (job: Job): JobView => ({ taskId: job.taskId, state: job.state, timeline: [...job.timeline], result: job.result });
+/** The result as it travels over HTTP: photos as fingerprints in the order of `receipts`, never as bytes. */
+export type JsonResult = (Omit<Extract<AskResult, { ok: true }>, 'photos'> & { photos?: (string | null)[] }) | Extract<AskResult, { ok: false }>;
+
+function jsonResult(r: AskResult | null): JsonResult | null {
+  if (r === null || !r.ok) return r;
+  const { photos, ...rest } = r;
+  if (photos === undefined) return rest;
+  return { ...rest, photos: r.receipts.map((id) => photos.find((p) => p.paymentId === id)?.sha256 ?? null) };
+}
+
+export const viewOf = (job: Job): JobView => ({ taskId: job.taskId, state: job.state, timeline: [...job.timeline], result: jsonResult(job.result) });
 
 export class JobStore {
   private readonly byTask = new Map<string, Job>();

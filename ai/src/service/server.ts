@@ -74,6 +74,8 @@ function toQuestion(body: unknown): AskQuestion {
   if (b.language !== undefined) q.language = b.language as AskQuestion['language'];
   if (b.purpose !== undefined) q.purpose = b.purpose as AskQuestion['purpose'];
   if (b.deadlineSeconds !== undefined) q.deadlineSeconds = b.deadlineSeconds as number;
+  if (b.photo !== undefined) q.photo = b.photo as boolean;
+  if (b.near !== undefined) q.near = b.near as AskQuestion['near'];
   return q;
 }
 

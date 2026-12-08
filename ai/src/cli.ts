@@ -1,32 +1,38 @@
 // Ask a human from the command line (from ai/):
 //
-//   node --experimental-strip-types src/cli.ts "Is this sentence natural Hindi?" --type yes_no --max 3
+//   node --experimental-strip-types src/cli.ts "Does this Spanish line sound natural?" --type yes_no --max 3 --language es
 //   node --experimental-strip-types src/cli.ts "Which reads best?" --type choice --options "First|Second|Third" --max 4 --guess 2
 //   node --experimental-strip-types src/cli.ts "Does this Tamil ad sound natural?" --type yes_no --max 3 --language ta --workers 3
 //   node --experimental-strip-types src/cli.ts "OK to send this refund note?" --type yes_no --max 3 --signoff --deadline 60 --context "..."
-//   node --experimental-strip-types src/cli.ts "What does 1 litre of milk cost near you, in rupees?" --type number --max 5 --workers 3
+//   node --experimental-strip-types src/cli.ts "What does 1 litre of milk cost near you, in your local money?" --type number --max 5 --workers 3
+//   node --experimental-strip-types src/cli.ts "Is the pharmacy open? Photo of the door." --type yes_no --max 5 --photo --near "-23.5558,-46.6620,500"
 //   (or: npm run ask -- "question" --type yes_no --max 3)
 //
 //   --max       the most to pay ONE person, in CKB
 //   --guess     the AI's own guess: yes / no, an option number starting at 1, or a number
 //   --language  only people who speak this language answer (es, pt, ar, hi, id, sw, ... see LANGUAGE_NAMES)
 //   --signoff   a human yes before an action: yes/no only, yes = approve; --deadline <seconds> (30-1800, default 120)
+//   --photo     the person must attach a photo; it is saved after paying (--photo-dir, default the current folder)
+//   --near      only people near a place answer: "lat,lng,radius in metres" (200 to 50000)
 //   --service   send the question to the running demo AI program (shares its spending limit)
 //               instead of paying from this process (which starts with a fresh limit)
 //   --json      print the result as JSON at the end
 //
 // Settings (API key, wallet address, limits) come from the environment or ai/.env: see src/config.ts.
 import { parseArgs } from 'node:util';
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { ConfigError, loadConfig } from './config.ts';
-import { ckb, createAskHuman } from './index.ts';
-import type { AskQuestion, AskResult, Step } from './client/types.ts';
+import { ckb, createAskHuman, type BlitzApi } from './index.ts';
+import type { AskQuestion, AskResult, HumanPhoto, Step } from './client/types.ts';
 import { ckbText, describeStep, moneyNote, setMoneyUnit, waitText } from './words.ts';
-import { LANGUAGE_NAMES, isLanguageCode, type AnswerType, type AnswerValue } from './wire.ts';
-import { isAnswerType } from './answers.ts';
+import { LANGUAGE_NAMES, NEAR_RADIUS, isLanguageCode, type AnswerType, type AnswerValue, type NearPlace } from './wire.ts';
+import { isAnswerType, isSafeId } from './answers.ts';
 
 const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
        [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]
-       [--language <code>] [--signoff [--deadline <seconds>]]
+       [--language <code>] [--signoff [--deadline <seconds>]] [--photo [--photo-dir <folder>]] [--near "lat,lng,metres"]
        --balance            show this key's prepaid balance
        --speed [--type t]   how many people are online and how fast they usually answer
        --topup <coins>      get an invoice that adds <coins> to the prepaid balance (pay it from any Fiber wallet)`;
@@ -46,6 +52,42 @@ function parseGuess(type: AnswerType, raw: string): AnswerValue {
   if (!Number.isFinite(n)) return die('--guess must be a number');
   // On the command line options are counted from 1, like a person would.
   return type === 'choice' ? n - 1 : n;
+}
+
+/** "lat,lng,metres" from the command line. */
+function parseNear(raw: string): NearPlace | null {
+  const parts = raw.split(',').map((p) => p.trim());
+  if (parts.length !== 3 || parts.some((p) => p === '')) return null;
+  const [lat, lng, radiusM] = parts.map(Number) as [number, number, number];
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) return null;
+  return Number.isSafeInteger(radiusM) && radiusM >= NEAR_RADIUS.minM && radiusM <= NEAR_RADIUS.maxM ? { lat, lng, radiusM } : null;
+}
+
+/**
+ * Writes each paid answer's photo to a file. Through the demo AI program only fingerprints come back, so the
+ * picture is fetched here and checked against its fingerprint the same way.
+ */
+async function savePhotos(result: Extract<AskResult, { ok: true }>, api: BlitzApi, dir: string): Promise<void> {
+  const listed = (result.photos ?? []) as unknown[];
+  for (const [i, entry] of listed.entries()) {
+    let id: string | undefined;
+    let bytes: Uint8Array | null = null;
+    if (typeof entry === 'string') {
+      id = result.receipts[i];
+      const got = id === undefined ? null : await api.photo(result.taskId, id);
+      bytes = got !== null && createHash('sha256').update(got).digest('hex') === entry ? got : null;
+    } else if (entry !== null && typeof entry === 'object') {
+      ({ paymentId: id, bytes } = entry as HumanPhoto);
+    }
+    if (id === undefined || !isSafeId(id) || bytes === null) {
+      console.log(`Photo ${i + 1}: could not be fetched.`);
+      continue;
+    }
+    const file = path.resolve(dir, `blitz-photo-${id}.jpg`);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, bytes);
+    console.log(`Photo ${i + 1}: ${file}`);
+  }
 }
 
 /** The answer in words a person reads: "yes", "option 2: Second", "42". */
@@ -147,6 +189,9 @@ async function main(): Promise<number> {
         language: { type: 'string' },
         signoff: { type: 'boolean', default: false },
         deadline: { type: 'string' },
+        photo: { type: 'boolean', default: false },
+        'photo-dir': { type: 'string' },
+        near: { type: 'string' },
         service: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
@@ -192,6 +237,15 @@ async function main(): Promise<number> {
       question.deadlineSeconds = d;
     }
   } else if (values.deadline !== undefined) return die('--deadline only goes with --signoff');
+  if (values.photo) {
+    if (values.signoff) return die('--photo does not go with --signoff');
+    question.photo = true;
+  } else if (values['photo-dir'] !== undefined) return die('--photo-dir only goes with --photo');
+  if (values.near !== undefined) {
+    const near = parseNear(values.near);
+    if (!near) return die('--near must be "latitude,longitude,metres" with metres from 200 to 50000');
+    question.near = near;
+  }
 
   let config;
   try {
@@ -207,9 +261,10 @@ async function main(): Promise<number> {
   console.log(`Q: ${question.question}`);
   console.log(`   answer type ${answerType}, max price ${ckbText(maxPrice)} per person${question.workers === 3 ? ', 3 people (majority wins)' : ''}\n`);
 
+  const blitz = createAskHuman(config.blitz);
   const result = values.service
     ? await viaService(question, `http://127.0.0.1:${config.port}`, config.serviceToken, onStep)
-    : await createAskHuman(config.blitz).askHuman(question, { onStep, onDebug: (line) => console.error(`           (debug) ${line}`) });
+    : await blitz.askHuman(question, { onStep, onDebug: (line) => console.error(`           (debug) ${line}`) });
 
   console.log('');
   if (result.ok) {
@@ -221,7 +276,10 @@ async function main(): Promise<number> {
   }
   console.log(`Paid ${ckbText(result.paid)} + ${ckbText(result.fee)} fee${result.payMs === null ? '' : `, payment took ${result.payMs} ms`}. ${moneyNote()}`);
   if (result.receipts.length > 0) console.log(`Receipts: ${result.receipts.join(', ')}`);
-  if (values.json) console.log(JSON.stringify(result, null, 2));
+  if (result.ok && question.photo) await savePhotos(result, blitz.api, values['photo-dir'] ?? '.');
+  if (result.ok && result.distancesM?.length) console.log(`Distance from the place: ${result.distancesM.map((d) => `about ${d} m`).join(', ')}`);
+  // Picture bytes are saved to files above; printing them would bury everything else.
+  if (values.json) console.log(JSON.stringify(result, (key, v: unknown) => (key === 'bytes' ? undefined : v), 2));
   return result.ok ? 0 : 1;
 }
 

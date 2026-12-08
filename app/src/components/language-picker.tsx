@@ -73,8 +73,8 @@ export function LanguagePicker() {
       </h2>
       <p className="mt-1 text-sm leading-6 text-ink-2">
         Some tasks need a native speaker: does a sentence sound natural, is a reply polite. They go only to people who
-        speak the language. Pick up to {MAX_WORKER_LANGUAGES}. Be honest: several speakers answer each one, and answers
-        that disagree are not paid.
+        speak the language. Pick up to {MAX_WORKER_LANGUAGES}. Be honest: we mix in checks, and people who fail them are
+        stopped.
       </p>
       <div role="group" aria-labelledby="langs-title" className="mt-4 flex flex-wrap gap-2">
         {LANGUAGE_CODES.map((code) => {

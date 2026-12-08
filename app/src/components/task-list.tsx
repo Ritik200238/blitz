@@ -37,7 +37,7 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
                   <span className="line-clamp-2 break-words text-lg font-bold leading-6">{task.question}</span>
                   {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
                   {task.context && (
-                    <span className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
+                    <span dir="auto" className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
                   )}
                   <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-3">
                     <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>

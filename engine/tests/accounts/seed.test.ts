@@ -1,9 +1,9 @@
 // The starter questions: enough of them, well-formed, right answers really right, and seeding is repeatable.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
-import { COINS, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
+import { COINS, LANGUAGE_CODES, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { HIDDEN_SEED, PLATFORM_SEED, RETIRED_PLATFORM_KEYS, TEST_SEED, languageOf, type SeedItem } from '../../src/seed/data.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, RETIRED_HIDDEN_KEYS, RETIRED_PLATFORM_KEYS, TEST_SEED, languageOf, type SeedItem } from '../../src/seed/data.ts';
 import { checkSeedItem, seedAll, seedTaskId } from '../../src/seed/seed.ts';
 import { auth, json, readyWorker, registerWorker, row, rows } from './helpers.ts';
 
@@ -110,7 +110,6 @@ describe('seed data', () => {
     const find = (key: string) => [...TEST_SEED, ...HIDDEN_SEED].find((i) => i.key === key)!;
     expect(find('test-08').answer).toBe(10 * 3);
     expect(find('hidden-09').answer).toBe(15 * 2);
-    expect(find('hidden-25').answer).toBe(12 * 3);
   });
 
   it('"natural or scrambled" pairs: the scrambled one has the same words as its natural partner', () => {
@@ -118,8 +117,10 @@ describe('seed data', () => {
     const pairs: [string, string][] = [
       ['hidden-01', 'hidden-02'],
       ['hidden-03', 'hidden-04'],
-      ['hidden-19', 'hidden-20'],
       ['hidden-22', 'hidden-23'],
+      ['hidden-27', 'hidden-28'],
+      ['hidden-29', 'hidden-30'],
+      ['hidden-31', 'hidden-32'],
     ];
     const find = (key: string) => HIDDEN_SEED.find((i) => i.key === key)!;
     for (const [natural, scrambled] of pairs) {
@@ -140,15 +141,30 @@ describe('seed data', () => {
 describe('languages of seed items', () => {
   it('Hindi in English letters (Hinglish) is tagged Hindi, plain English is not tagged', () => {
     const byKey = new Map([...HIDDEN_SEED, ...PLATFORM_SEED].map((i) => [i.key, i]));
-    for (const key of ['hidden-21', 'hidden-24', 'hidden-25', 'platform-31', 'platform-32']) expect(languageOf(byKey.get(key)!), key).toBe('hi');
-    for (const key of ['hidden-01', 'hidden-17', 'platform-15', 'platform-51']) expect(languageOf(byKey.get(key)!), key).toBeUndefined();
+    const item = (question: string, context?: string): SeedItem => ({ key: 'x', type: 'yes_no', question, ...(context ? { context } : {}) });
+    expect(languageOf(item('Does this message sound natural?', 'Ek samosa 12 rupaye ka hai.'))).toBe('hi');
+    expect(languageOf(item('Someone texts: "Thoda late ho jaunga." What do they mean?'))).toBe('hi');
+    expect(languageOf(item('Does this Swahili sentence sound natural?', 'Nitakupigia simu jioni.'))).toBe('sw');
+    expect(languageOf(item('Is this right?', 'سأتصل بك بعد الاجتماع.'))).toBe('ar');
+    expect(languageOf(item('Meet me on Main Street?'))).toBeUndefined();
+    for (const key of ['hidden-01', 'hidden-17', 'platform-15', 'platform-51', 'platform-64']) expect(languageOf(byKey.get(key)!), key).toBeUndefined();
+    for (const [key, code] of [['hidden-27', 'es'], ['hidden-29', 'pt'], ['hidden-31', 'id'], ['platform-60', 'ar'], ['platform-63', 'yo']] as const) {
+      expect(languageOf(byKey.get(key)!), key).toBe(code);
+    }
+  });
+
+  it('is not about one country: several languages, and no single currency named', () => {
+    const langs = new Set([...HIDDEN_SEED, ...PLATFORM_SEED].map(languageOf).filter(Boolean));
+    expect(langs.size).toBeGreaterThanOrEqual(10);
+    const all = JSON.stringify([...TEST_SEED, ...HIDDEN_SEED, ...PLATFORM_SEED]);
+    expect(all).not.toMatch(/rupee|₹|dollar|\$\d/i);
   });
 });
 
 describe('retired platform items', () => {
   it('are no longer seeded, and are never reused as keys', () => {
     const keys = new Set([...TEST_SEED, ...HIDDEN_SEED, ...PLATFORM_SEED].map((i) => i.key));
-    for (const key of RETIRED_PLATFORM_KEYS) expect(keys.has(key), key).toBe(false);
+    for (const key of [...RETIRED_PLATFORM_KEYS, ...RETIRED_HIDDEN_KEYS]) expect(keys.has(key), key).toBe(false);
   });
 
   it('an open unanswered one is cancelled; one with an answer keeps its state', () => {
@@ -231,9 +247,8 @@ describe('the seeded questions through the real routes', () => {
     seedAll();
     const app = buildApp();
     const w = await readyWorker(app);
-    // Someone who speaks every language our seed tasks use sees all of them.
-    const put = await app.request('/api/worker/languages', { method: 'PUT', headers: { ...auth(w.token), 'content-type': 'application/json' }, body: JSON.stringify({ languages: ['hi', 'ta', 'mr', 'bn'] }) });
-    expect(put.status).toBe(200);
+    // Someone who speaks every language our seed tasks use sees all of them (set directly: more than the 6 a person may pick).
+    getDb().prepare('UPDATE workers SET languages = ? WHERE id = ?').run(JSON.stringify(LANGUAGE_CODES), w.id);
     const { tasks } = (await (await app.request('/api/worker/tasks', { headers: auth(w.token) })).json()) as TasksRes;
     const hiddenIds = new Set(HIDDEN_SEED.map((i) => seedTaskId(i.key)));
     const testIds = new Set(TEST_SEED.map((i) => seedTaskId(i.key)));

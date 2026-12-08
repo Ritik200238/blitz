@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { PAY } from '../coin.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { getDb, now } from '../db.ts';
-import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem, RETIRED_PLATFORM_KEYS, languageOf } from './data.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem, RETIRED_PLATFORM_KEYS, RETIRED_HIDDEN_KEYS, languageOf } from './data.ts';
 
 type SeedKind = 'test' | 'golden' | 'platform';
 
@@ -102,6 +102,9 @@ export function seedAll(): SeedSummary {
       "UPDATE tasks SET state = 'cancelled' WHERE id = ? AND state = 'open' AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = tasks.id AND a.check_state != 'started')",
     );
     for (const key of RETIRED_PLATFORM_KEYS) retire.run(seedTaskId(key));
+    // A hidden check belongs to nobody's work: it simply stops being shown. Past answers keep their history.
+    const retireCheck = db.prepare("UPDATE tasks SET state = 'cancelled' WHERE id = ? AND kind = 'golden' AND state = 'open'");
+    for (const key of RETIRED_HIDDEN_KEYS) retireCheck.run(seedTaskId(key));
   })();
   return { test: TEST_SEED.length, hidden: HIDDEN_SEED.length, platform: PLATFORM_SEED.length, added };
 }

@@ -13,6 +13,7 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { CheckIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
+import { useArrivalFocus } from '@/lib/arrival-focus';
 import {
   TEST_MAX_ATTEMPTS,
   TEST_PASS_CORRECT,
@@ -43,6 +44,10 @@ function TestFlow() {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>({ name: 'intro' });
   const sendRef = useRef<HTMLButtonElement>(null);
+  const startRef = useArrivalFocus();
+
+  // Each new screen of this page (intro, questions, result) is read from its top.
+  useEffect(() => window.scrollTo({ top: 0 }), [phase.name]);
 
   // Someone who already passed has no business here, unless they are looking at their result.
   const alreadyPassed = worker?.testState === 'passed' && phase.name !== 'result';
@@ -104,7 +109,7 @@ function TestFlow() {
         </dl>
 
         <div className="mt-8">
-          <Button onClick={load} busy={phase.name === 'loading'} autoFocus>
+          <Button ref={startRef} onClick={load} busy={phase.name === 'loading'}>
             Start the test
           </Button>
         </div>
@@ -213,6 +218,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
   const { worker } = useSession();
   const router = useRouter();
+  const onwardRef = useArrivalFocus();
   const score = `${res.correct} of ${res.total} right`;
 
   if (res.passed) {
@@ -243,7 +249,7 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
             </div>
             <div className="mt-8">
               {/* A button, not a link, so it can take focus on arrival: Enter carries a keyboard user onward. */}
-              <Button onClick={() => router.push('/tasks')} autoFocus>
+              <Button ref={onwardRef} onClick={() => router.push('/tasks')}>
                 Go to the tasks
               </Button>
             </div>
@@ -268,7 +274,7 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
           , with new questions. Take your time: there is no clock.
         </p>
         <div className="mt-8">
-          <Button onClick={onRetry} autoFocus>
+          <Button ref={onwardRef} onClick={onRetry}>
             Try again with new questions
           </Button>
         </div>

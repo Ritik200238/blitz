@@ -57,15 +57,16 @@ describe('answer-speed estimate', () => {
     expect(askEstimate('yes_no', AT)).toMatchObject({ usualMs: 7_000, sample: 3 });
   });
 
-  it('leaves out the demo worker, other kinds of question, and answers older than a day', () => {
+  it('counts what an AI really waits (demo answers included, marked), per kind, last day only', () => {
     const w = readyWorker();
     const demo = readyWorker({ demo: true });
     for (const ms of [4_000, 6_000, 8_000]) answered(w, ms);
-    answered(demo, 20_000);
+    // A slow question nobody took, answered by the demo worker: it must not be hidden from the usual time.
+    answered(demo, 60_000);
     answered(w, 90_000, 'number');
     answered(w, 1_000, 'yes_no', 25 * 3_600_000);
-    expect(askEstimate('yes_no', AT)).toMatchObject({ usualMs: 6_000, sample: 3 });
-    expect(askEstimate(null, AT).sample).toBe(4);
+    expect(askEstimate('yes_no', AT)).toMatchObject({ usualMs: 7_000, sample: 4, byPerson: 3 });
+    expect(askEstimate(null, AT)).toMatchObject({ sample: 5, byPerson: 4 });
   });
 
   it('is public, and comes with every ask', async () => {

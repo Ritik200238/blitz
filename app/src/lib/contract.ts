@@ -73,10 +73,13 @@ export interface AskEstimate {
   peopleOnline: number;
   /** Our demo worker is online: it answers a question nobody took for a while. */
   demoOnline: boolean;
-  /** Middle time from asking to a passed answer, last `windowHours`. null: too few answers to say. */
+  /** Middle time from asking to the first passed answer (by anyone, our demo worker included: that is what an
+   *  AI really waits), last `windowHours`. null: too few answers to say. */
   usualMs: number | null;
   /** How many questions that is based on. */
   sample: number;
+  /** Of those, how many a real person (not our demo worker) answered first. */
+  byPerson: number;
   windowHours: number;
 }
 /** yes_no -> boolean. choice -> index into options (integer). number -> finite number. Nothing else is ever accepted. */
@@ -228,7 +231,8 @@ export interface PaymentView {
   basis: 'answer' | 'screened_out' | 'ai_went_quiet' | 'prepaid';
   /** How long the person spent on this task (opening it to sending the answer), ms. null if not recorded. */
   workMs: number | null;
-  /** This task's pay per hour of that time, in US dollars. null when the coin has no dollar value or no time was recorded. */
+  /** This task's pay per hour of that time, in US dollars. null when the coin has no dollar value, no time was
+   *  recorded, or the task took under 5 s (a per-hour figure for one tap is meaningless). */
   hourlyUsd: number | null;
   /** The hourly pay we aim for, in US dollars (MINIMUM_HOURLY_USD). */
   minimumHourlyUsd: number;

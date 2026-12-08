@@ -49,10 +49,20 @@ const schema = z.object({
   TICKER: z.string().default('1'),
 });
 
+/** Least starting CKB for a token pay line: 185 CKB locked on each side (spike/token-test) plus fees. */
+export const TOKEN_START_MIN_CKB = 200;
+
 export type Config = z.infer<typeof schema>; // START_COINS_CKB is always set in `config` below
 const parsed = schema.parse(process.env);
 export const config = {
   ...parsed,
   START_COINS_CKB: parsed.START_COINS_CKB ?? (parsed.PAY_COIN === 'ckb' ? 163 : 250),
 };
+// A worker's wallet with too little CKB cannot join a token pay line, and nothing on screen would say why.
+if (config.PAY_COIN !== 'ckb' && config.START_COINS_CKB < TOKEN_START_MIN_CKB) {
+  throw new Error(
+    `START_COINS_CKB=${config.START_COINS_CKB} is too little for a ${config.PAY_COIN} pay line: a worker's wallet needs at least ` +
+      `${TOKEN_START_MIN_CKB} CKB (185 locked in the pay line, plus fees). Remove the line from engine/.env to use 250.`,
+  );
+}
 export type LiveConfig = typeof config;

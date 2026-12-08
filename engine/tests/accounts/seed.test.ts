@@ -223,6 +223,9 @@ describe('the seeded questions through the real routes', () => {
     seedAll();
     const app = buildApp();
     const w = await readyWorker(app);
+    // Someone who speaks every language our seed tasks use sees all of them.
+    const put = await app.request('/api/worker/languages', { method: 'PUT', headers: { ...auth(w.token), 'content-type': 'application/json' }, body: JSON.stringify({ languages: ['hi', 'ta', 'mr', 'bn'] }) });
+    expect(put.status).toBe(200);
     const { tasks } = (await (await app.request('/api/worker/tasks', { headers: auth(w.token) })).json()) as TasksRes;
     const hiddenIds = new Set(HIDDEN_SEED.map((i) => seedTaskId(i.key)));
     const testIds = new Set(TEST_SEED.map((i) => seedTaskId(i.key)));

@@ -29,12 +29,17 @@ export function VisitBeacon() {
   useEffect(() => {
     const s = store();
     const fromLink = new URLSearchParams(window.location.search).get('r')?.trim().toLowerCase() ?? '';
-    if (s && INVITE_CODE.test(fromLink) && !s.getItem(REF_KEY)) s.setItem(REF_KEY, fromLink);
-
+    const byInvite = INVITE_CODE.test(fromLink);
     const today = new Date().toISOString().slice(0, 10);
-    if (!s || s.getItem(VISIT_DAY_KEY) === today) return;
-    s.setItem(VISIT_DAY_KEY, today);
-    const ref = INVITE_CODE.test(fromLink) ? fromLink : readRef();
+    try {
+      if (s && byInvite && !s.getItem(REF_KEY)) s.setItem(REF_KEY, fromLink);
+      if (!s || s.getItem(VISIT_DAY_KEY) === today) return;
+      s.setItem(VISIT_DAY_KEY, today);
+    } catch {
+      return; // storage full or blocked: count nothing rather than count every page
+    }
+    // A visit counts as "invite" only when this page was opened by an invite link, not on later days.
+    const ref = byInvite ? fromLink : undefined;
     void fetch('/api/visit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

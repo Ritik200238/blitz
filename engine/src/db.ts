@@ -31,6 +31,8 @@ function upgrade(d: Database.Database): void {
   add('payments', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
   add('workers', 'channel_coin', 'TEXT');
   add('judge_codes', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
+  // The coin a worker's starting CKB was sized for (null: before coins existed, i.e. a CKB pay line).
+  add('workers', 'coins_coin', 'TEXT');
 }
 
 /** Tests only: start from an empty in-memory database. */

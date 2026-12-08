@@ -9,7 +9,8 @@
 // All state lives in the database, so a restart continues where it stopped.
 import { inPayCoin, PAY } from '../coin.ts';
 import { UNITS_PER_COIN } from '../contract.ts';
-import { config } from '../config.ts';
+import { config, TOKEN_START_MIN_CKB } from '../config.ts';
+import { onChainBalance } from '../fiber/chain-balance.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getFunder, FundingError, lockScriptProblem, type CoinOutput, type TxStatus } from '../fiber/funding.ts';
@@ -330,7 +331,7 @@ async function sendToWaiting(): Promise<void> {
         db.prepare(`UPDATE workers SET coins_tx = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(txHash, ...ids);
       })();
     });
-    db.prepare(`UPDATE workers SET coins_state = 'sent', coins_tx = ?, coins_sent_at = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(sent.txHash, now(), ...ids);
+    db.prepare(`UPDATE workers SET coins_state = 'sent', coins_tx = ?, coins_sent_at = ?, coins_coin = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(sent.txHash, now(), PAY.id, ...ids);
     for (const b of batch) {
       logEvent('coins.sent', { workerId: b.worker.id }, { tx: sent.txHash, ckb: config.START_COINS_CKB, workersInTx: batch.length, feeShannons: sent.feeShannons });
     }
@@ -348,11 +349,76 @@ async function sendToWaiting(): Promise<void> {
   }
 }
 
+/** A new CKB cell must hold at least 61 CKB, so a top-up is never smaller than this. */
+const MIN_TOPUP_CKB = 62;
+
+/**
+ * PAY_COIN became a token: workers whose starting CKB was sized for a CKB pay line (163, with 100 of it locked in
+ * that line) cannot put in the ~185 CKB a token pay line needs from their side. Each gets one top-up, sized from
+ * their real on-chain balance, up to START_COINS_CKB. It goes out like starting coins (same transaction rules,
+ * the pay line waits until it is confirmed), but not under the device rule or the daily cap: one per worker per coin.
+ */
+async function topUpForCoin(): Promise<void> {
+  if (!PAY.udt || sendHeldBecause()) return;
+  const db = getDb();
+  const due = workersWhere(
+    "test_state = 'passed' AND blocked = 0 AND coins_state = 'confirmed' AND COALESCE(coins_coin, 'ckb') != ? AND channel_state IN ('none','failed','closed')",
+    PAY.id,
+  ).slice(0, MAX_COIN_OUTPUTS);
+  if (due.length === 0) return;
+
+  const batch: { worker: WorkerRow; lock: FiberScript; ckb: number }[] = [];
+  for (const w of due) {
+    const lock = parseJson<FiberScript>(w.lock_script);
+    if (!lock || lockScriptProblem(lock)) continue;
+    let have: number;
+    try {
+      have = (await onChainBalance(w.address, lock, now())).shannons / 1e8;
+    } catch {
+      return; // the chain cannot be asked: try again on the next pass
+    }
+    if (have >= TOKEN_START_MIN_CKB) {
+      db.prepare('UPDATE workers SET coins_coin = ? WHERE id = ?').run(PAY.id, w.id);
+      continue;
+    }
+    batch.push({ worker: w, lock, ckb: Math.max(MIN_TOPUP_CKB, Math.ceil(config.START_COINS_CKB - have)) });
+  }
+  if (batch.length === 0) return;
+
+  const ids = batch.map((b) => b.worker.id);
+  const marks = ids.map(() => '?').join(',');
+  // 'sending' holds back new sends and the pay line until this transaction is known, as for starting coins.
+  db.prepare(`UPDATE workers SET coins_state = 'sending', coins_tx = NULL, coins_sent_at = ?, coins_coin = ? WHERE id IN (${marks})`).run(now(), PAY.id, ...ids);
+  try {
+    const sent = await getFunder().sendCoins(
+      batch.map((b) => ({ lock: b.lock, shannons: ckbToShannons(b.ckb) })),
+      (txHash, signed) => {
+        db.transaction(() => {
+          keepSigned(txHash, signed);
+          db.prepare(`UPDATE workers SET coins_tx = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(txHash, ...ids);
+        })();
+      },
+    );
+    db.prepare(`UPDATE workers SET coins_state = 'sent', coins_tx = ?, coins_sent_at = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(sent.txHash, now(), ...ids);
+    for (const b of batch) logEvent('coins.topped_up', { workerId: b.worker.id }, { tx: sent.txHash, ckb: b.ckb, coin: PAY.id });
+  } catch (e) {
+    if (e instanceof FundingError && e.maybeSent) {
+      logEvent('coins.unclear', {}, { workers: ids.length, error: short(e) });
+      return;
+    }
+    // Certainly not sent: back to "funded for the old coin", tried again later.
+    db.prepare(`UPDATE workers SET coins_state = 'confirmed', coins_tx = NULL, coins_coin = NULL WHERE id IN (${marks}) AND coins_state = 'sending'`).run(...ids);
+    nextSendAt = now() + SEND_BACKOFF_MS;
+    logEvent('coins.error', {}, { workers: ids.length, error: short(e), topUp: true });
+  }
+}
+
 /** One pass of the coins lane. */
 export async function coinsStep(): Promise<void> {
   await settleSending();
   await confirmSent();
   await sendToWaiting();
+  await topUpForCoin();
 }
 
 // ---------------------------------------------------------------------------------------------

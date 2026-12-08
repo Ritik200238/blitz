@@ -35,7 +35,8 @@ const schema = z.object({
   // CKB a new worker gets. A CKB pay line needs 100 CKB of theirs (163 works, 101 fails: FIBER-GUIDE block 4).
   // A token pay line needs 185 CKB from each side (spike/token-test, 8 Dec), so 250 is the start for tokens.
   // NOT VERIFIED that 250 is enough for a token pay line in the browser wallet.
-  START_COINS_CKB: z.coerce.number().optional(),
+  // An empty value means "not set" (use the default), never 0.
+  START_COINS_CKB: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().optional()),
   // A CKB pay line our server opens for a worker (tested 200-300 CKB, FIBER-GUIDE block 5).
   WORKER_CHANNEL_CKB: z.coerce.number().default(250),
   // A token pay line: how much of the pay coin our server puts in (whole coins). 1 RUSD = 20-33 tasks.

@@ -9,6 +9,7 @@ import { api, hasSavedSession, isFailure } from '@/lib/api';
 import type { PaymentView, ReceiptRes } from '@/lib/contract';
 import { amountParts, answerText, coinInfo, coinsLabel, moneyNote, SCREEN_COIN, seconds, shortId, usdPerCoin } from '@/lib/format';
 import { LocalTime } from './local-time';
+import { ShareButton } from './share-button';
 import { SwapCheck } from './swap-check';
 import { ButtonLink } from './ui/button';
 import { ArrowRightIcon, BoltMark, Spinner } from './ui/icons';
@@ -291,6 +292,17 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
         </dl>
 
         {paid && receipt.proof && <SwapCheck proof={receipt.proof} payment={p} workerPubkey={receipt.workerPubkey} />}
+
+        {paid && (
+          <div className="mt-6">
+            <ShareButton
+              path={`/receipt/${encodeURIComponent(p.id)}`}
+              title="A real task, paid in about a second"
+              text={p.payMs !== null ? `A person answered an AI's question and was paid in ${seconds(p.payMs)}.` : "A person answered an AI's question and was paid."}
+              label="Share this receipt"
+            />
+          </div>
+        )}
 
         <p className="slip-rule mt-6 pt-4 text-xs leading-5 text-ink-3">
           {moneyNote(coinInfo(p.coin))}

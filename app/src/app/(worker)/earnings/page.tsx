@@ -3,6 +3,7 @@
 // (next to the minimum we aim for), trust in plain words, every receipt, and cash out.
 // Every number here comes from the server (EarningsView, PaymentView) or from the wallet.
 
+import { ShareButton } from '@/components/share-button';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -99,6 +100,23 @@ function Earnings() {
 
         <Hourly earnings={e} />
         <Trust worker={worker} />
+        {worker.inviteCode && (
+          <Card>
+            <h2 className="font-semibold">Invite a friend</h2>
+            <p className="mt-1 text-sm leading-6 text-ink-2">
+              Share your own link. We count who joins by it, so you can see it worked. There is no reward for
+              invites yet.
+            </p>
+            <div className="mt-3">
+              <ShareButton
+                path={`/?r=${worker.inviteCode}`}
+                title="Blitz: help AI, get paid in 1 second"
+                text="Answer small questions for AI and get paid in about a second. No sign-up."
+                label="Share my invite link"
+              />
+            </div>
+          </Card>
+        )}
 
         <div className="pt-4">
           <h2 className="font-display text-xl font-bold tracking-tight">Receipts</h2>

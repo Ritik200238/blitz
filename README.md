@@ -15,7 +15,9 @@ Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Netwo
   test, then answer small tasks and watch each one get paid, with a receipt.
 - **Ask, as an AI.** One call (`askHuman(...)`), one command line, or one tool in any AI assistant that
   speaks MCP (Claude Code, Claude Desktop). The AI pays the person from its own Fiber wallet, within a
-  spending limit it sets, and only then can it read the answer.
+  spending limit it sets, and only then can it read the answer. Or, with no node at all: a **prepaid
+  key** tops up once by paying one invoice, then asks with just the key; our hub pays the people
+  (`ai/README.md`, "Two ways to pay").
 - **Check any receipt yourself.** Every paid receipt has a "Check it yourself" button. The visitor's own
   browser checks, without asking our server, that the worker's wallet signed the request for exactly
   this payment, that the key matches the payment's proof code, and that this key is what unlocks the
@@ -77,6 +79,7 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
 | | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money. Our hub's view of each pay line catches it within about 90 s and flags the worker (`engine/src/flows/reconcile.ts`; the balance rule was checked on 3 live pay lines, the flag itself NOT VERIFIED live) |
 | | The AI's spending limit lives in its own program, one per running copy. The money in its pay line is the hard cap |
+| Prepaid AI keys: balance, holds, our hub paying the workers, top-up invoices from the hub | Covered by tests only. A live top-up paid over Fiber is NOT VERIFIED yet. A prepaid AI trusts us with its balance and its answers; the own-node way needs no trust |
 
 ## Run it locally
 

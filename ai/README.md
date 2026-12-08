@@ -18,6 +18,29 @@ if (r.ok) console.log(r.answer, r.paid, r.fee, r.payMs, r.receipts);
 else console.log('no answer:', r.reason);
 ```
 
+## Two ways to pay
+
+| | Own node (default when one is set up) | Prepaid key (just a key) |
+| --- | --- | --- |
+| What you run | your own Fiber node with a pay line to Blitz | nothing: only `BLITZ_API_KEY` |
+| Who pays the worker | your node, invoice by invoice | Blitz's hub, from your prepaid balance |
+| The answer | locked until your payment's secret opens it | comes back in the reply |
+| Trust | none needed: you only pay for answers you can open | you trust Blitz with the balance and the answer |
+| Top up | fund your pay line | `npm run ask -- --topup 5`, then pay that one invoice from any Fiber wallet |
+
+A prepaid key is made by the Blitz team (`new-client "<name>" --prepaid`, or the admin API). Leave
+`AI_RPC_URL` unset (or set `AI_PAY_WITH=prepaid`), and the same `askHuman(...)` call works without a node:
+
+```ts
+const blitz = createAskHuman({ engineUrl: 'https://blitz.example', apiKey: process.env.BLITZ_API_KEY!, limit });
+const r = await blitz.askHuman({ question: 'Is this sentence natural Hindi?', answerType: 'yes_no', maxPrice: ckb(0.5) });
+// r.paid is what came off the balance; blitz.status() shows the balance.
+```
+
+Each question holds what it could cost from the balance until it ends (one person: the price; three
+people: the price for up to five, in case they disagree), so two questions never spend the same money.
+A question nobody answers in time costs nothing.
+
 Answer types: `yes_no` (true/false), `choice` (the position of an option, with `options: [...]`),
 `number`. Add `workers: 3` to ask three people; the most common answer wins.
 `guess` is the AI's own guess; it is shown on the receipt next to the human's answer.
@@ -129,7 +152,8 @@ money, checks the receipt): `npm run e2e:mcp`.
 | --- | --- | --- |
 | `BLITZ_ENGINE_URL` | where Blitz runs | `http://127.0.0.1:8460` |
 | `BLITZ_API_KEY` | this AI's key | required |
-| `AI_RPC_URL` | the AI's own Fiber node | from `ops/nodes/state.json`, else `http://127.0.0.1:8447` |
+| `AI_PAY_WITH` | `node` (own Fiber node) or `prepaid` (balance at Blitz, no node) | `node` when a node is found, else `prepaid` |
+| `AI_RPC_URL` | the AI's own Fiber node | from `ops/nodes/state.json`; none means prepaid |
 | `AI_RPC_TOKEN` | only if the node needs one | none |
 | `AI_SERVICE_PORT` | demo AI program port | `8450` |
 | `AI_SERVICE_TOKEN` | if set, callers must send it | none |
@@ -144,8 +168,13 @@ Make a key (shown once; only its hash is stored). Use `--demo` for the demo AI t
 ```
 cd engine
 npx tsx src/flows/ask.ts new-client "Demo AI" --demo
+npx tsx src/flows/ask.ts new-client "Builder" --prepaid      # pays from a balance, no node needed
+npx tsx src/flows/ask.ts grant <client id> 5                 # add 5 coins of test balance
 npx tsx src/flows/ask.ts list-clients
 ```
+
+From the AI side: `npm run ask -- --balance` shows the balance, `npm run ask -- --topup 5` gives an
+invoice that adds 5 coins when paid.
 
 ## When it says no
 

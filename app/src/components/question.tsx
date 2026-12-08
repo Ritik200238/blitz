@@ -20,13 +20,13 @@ export function Question({ task, value, onChange, disabled, sendRef }: QuestionP
     <div className="space-y-5">
       {task.context && (
         <div className="rounded-control bg-sunk p-4">
-          <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-3">
+          <p className="text-sm font-semibold text-ink-3">
             {signoff ? 'What the AI is about to do' : 'About this'}
           </p>
           <p className="mt-1 whitespace-pre-line break-words text-lg leading-8">{task.context}</p>
         </div>
       )}
-      <h2 id={titleId} className="break-words font-display text-2xl font-bold leading-snug tracking-tight">
+      <h2 id={titleId} className="break-words text-2xl font-black leading-snug tracking-tight">
         {task.question}
       </h2>
       {task.near && (

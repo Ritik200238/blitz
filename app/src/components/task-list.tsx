@@ -5,7 +5,7 @@
 import type { TaskView } from '@/lib/contract';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdOf } from '@/lib/format';
 import { Money } from './ui/money';
-import { ArrowRightIcon, Spinner } from './ui/icons';
+import { Spinner } from './ui/icons';
 import { TaskTags } from './task-tags';
 
 interface TaskListProps {
@@ -18,7 +18,7 @@ interface TaskListProps {
 
 export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
   return (
-    <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-card">
+    <ul className="divide-y-2 divide-sunk overflow-hidden rounded-card border-2 border-sunk bg-card">
       {tasks.map((task) => {
         const opening = openingId === task.id;
         return (
@@ -34,34 +34,32 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
               <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
                 <span className="min-w-0 flex-1">
                   <TaskTags task={task} className="mb-1.5" />
-                  <span className="line-clamp-2 break-words font-semibold leading-6">{task.question}</span>
+                  <span className="line-clamp-2 break-words text-lg font-bold leading-6">{task.question}</span>
                   {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
                   {task.context && (
                     <span className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
                   )}
-                  <span className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-3">
+                  <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-3">
                     <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
-                    <span aria-hidden="true">·</span>
                     <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
                     {task.workersNeeded > 1 && (
                       <>
-                        <span aria-hidden="true">·</span>
                         <span>paid when {task.workersNeeded} people agree</span>
                       </>
                     )}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-baseline gap-2 sm:block sm:text-right">
-                  <Money units={task.price} rate={null} unit="short" className="block text-lg font-semibold" />
+                  <Money units={task.price} rate={null} unit="short" className="block text-xl font-black text-brand" />
                   {rate !== null && SCREEN_COIN.usdPerCoin !== 1 && (
                     <span className="block text-xs text-ink-3">
-                      ≈ <span className="font-mono tabular-nums">{usdOf(task.price, rate)}</span>
+                      ≈ <span className="tabular-nums">{usdOf(task.price, rate)}</span>
                     </span>
                   )}
                 </span>
               </span>
               <span className="shrink-0 text-ink-3 transition-transform duration-100 ease-out group-hover:translate-x-0.5 group-hover:text-ink">
-                {opening ? <Spinner className="size-5" /> : <ArrowRightIcon />}
+                {opening && <Spinner className="size-5" />}
               </span>
             </button>
           </li>
@@ -74,7 +72,7 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
 /** Same shape as the real rows, so nothing jumps when the tasks arrive. */
 export function TaskListSkeleton() {
   return (
-    <div className="divide-y divide-line overflow-hidden rounded-card border border-line bg-card" aria-hidden="true">
+    <div className="divide-y-2 divide-sunk overflow-hidden rounded-card border-2 border-sunk bg-card" aria-hidden="true">
       {[0, 1, 2].map((i) => (
         <div key={i} className="flex items-center gap-4 px-4 py-4 sm:px-5">
           <div className="flex-1 space-y-2">

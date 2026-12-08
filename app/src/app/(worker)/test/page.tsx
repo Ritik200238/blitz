@@ -10,7 +10,7 @@ import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
 import { CoinsDenied } from '@/components/work-states';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { ArrowRightIcon, CheckIcon } from '@/components/ui/icons';
+import { CheckIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
 import {
@@ -73,8 +73,8 @@ function TestFlow() {
     const secondTry = worker.testAttemptsLeft < TEST_MAX_ATTEMPTS;
     return (
       <section aria-labelledby="test-title">
-        <p className="text-sm font-semibold text-ink-3">Step 1 of 2 · before paid tasks</p>
-        <h1 id="test-title" className="mt-1 font-display text-3xl font-bold tracking-tight sm:text-4xl">
+        <p className="text-sm font-semibold text-ink-3">Step 1 of 2, before paid tasks</p>
+        <h1 id="test-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">
           {secondTry ? 'One more try at the short test' : 'A short test first'}
         </h1>
         <p className="mt-3 text-lg leading-8 text-ink-2">
@@ -99,7 +99,6 @@ function TestFlow() {
         <div className="mt-8">
           <Button onClick={load} busy={phase.name === 'loading'} autoFocus>
             Start the test
-            <ArrowRightIcon />
           </Button>
         </div>
       </section>
@@ -160,12 +159,12 @@ function TestFlow() {
           Question {index + 1} of {total}
         </p>
         <p className="text-sm text-ink-3">
-          Try {test.attempt} of {TEST_MAX_ATTEMPTS} · not paid
+          Try {test.attempt} of {TEST_MAX_ATTEMPTS}, not paid
         </p>
       </div>
       <div className="mt-2 flex gap-1.5" aria-hidden="true">
         {test.questions.map((q, i) => (
-          <span key={q.id} className={`h-1.5 flex-1 rounded-full ${i <= index ? 'bg-ink' : 'bg-ink/15'}`} />
+          <span key={q.id} className={`h-1.5 flex-1 rounded-full ${i <= index ? 'bg-brand' : 'bg-sunk'}`} />
         ))}
       </div>
 
@@ -188,7 +187,6 @@ function TestFlow() {
           )}
           <Button ref={sendRef} onClick={next} disabled={value === null} busy={sending}>
             {last ? 'Finish the test' : 'Next question'}
-            {!sending && <ArrowRightIcon />}
           </Button>
         </div>
       </article>
@@ -220,7 +218,7 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
           </span>
           {score}
         </p>
-        <h1 id="result-title" className="mt-2 font-display text-3xl font-bold tracking-tight sm:text-4xl" role="status">
+        <h1 id="result-title" className="mt-2 text-3xl font-black tracking-tight sm:text-4xl" role="status">
           You passed. Paid tasks are open.
         </h1>
 
@@ -240,7 +238,6 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
               {/* A button, not a link, so it can take focus on arrival: Enter carries a keyboard user onward. */}
               <Button onClick={() => router.push('/tasks')} autoFocus>
                 Go to the tasks
-                <ArrowRightIcon />
               </Button>
             </div>
           </>
@@ -253,7 +250,7 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
     return (
       <section aria-labelledby="result-title" className="anim-rise">
         <p className="text-sm font-semibold text-ink-3">{score}</p>
-        <h1 id="result-title" className="mt-1 font-display text-3xl font-bold tracking-tight sm:text-4xl" role="status">
+        <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl" role="status">
           Not quite. You can try again.
         </h1>
         <p className="mt-3 text-lg leading-8 text-ink-2">
@@ -266,7 +263,6 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
         <div className="mt-8">
           <Button onClick={onRetry} autoFocus>
             Try again with new questions
-            <ArrowRightIcon />
           </Button>
         </div>
       </section>
@@ -280,7 +276,7 @@ function OutOfTries({ score }: { score?: string }) {
   return (
     <section aria-labelledby="result-title" className="anim-rise">
       {score && <p className="text-sm font-semibold text-ink-3">{score}</p>}
-      <h1 id="result-title" className="mt-1 font-display text-3xl font-bold tracking-tight sm:text-4xl" role="status">
+      <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl" role="status">
         Thank you for trying
       </h1>
       <div className="mt-3 space-y-3 text-lg leading-8 text-ink-2">

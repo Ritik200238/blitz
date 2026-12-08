@@ -67,8 +67,8 @@ export function LanguagePicker() {
   }
 
   return (
-    <section aria-labelledby="langs-title" className="border-2 border-ink bg-card p-4 shadow-[4px_4px_0_var(--ink)] sm:p-5">
-      <h2 id="langs-title" className="font-display text-xl font-bold">
+    <section aria-labelledby="langs-title" className="rounded-card bg-sunk p-5 sm:p-6">
+      <h2 id="langs-title" className="text-xl font-black">
         Which languages do you speak well?
       </h2>
       <p className="mt-1 text-sm leading-6 text-ink-2">
@@ -88,12 +88,12 @@ export function LanguagePicker() {
               onClick={() => toggle(code)}
               disabled={saving || (!on && chosen.length >= MAX_WORKER_LANGUAGES)}
               className={`rounded-full border px-3 py-1.5 text-sm transition-colors disabled:opacity-40 ${
-                on ? 'border-ink bg-ink text-paper' : 'border-line-strong bg-card hover:bg-sunk'
+                on ? 'border-brand bg-brand text-on-brand' : 'border-line-strong bg-card hover:bg-line'
               }`}
             >
               {lang.name}
               {lang.native !== lang.name && (
-                <span className={`ml-1.5 ${on ? 'text-paper/80' : 'text-ink-3'}`} lang={code}>
+                <span className={`ml-1.5 ${on ? 'text-white/80' : 'text-ink-3'}`} lang={code}>
                   {lang.native}
                 </span>
               )}

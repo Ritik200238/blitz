@@ -147,7 +147,7 @@ function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, wait
 
       <div className="mt-3 flex items-center gap-3">
         <TimedBar since={since} usualSeconds={usual} label={title} />
-        <span className="shrink-0 font-mono text-xs tabular-nums text-ink-3">{Math.floor(elapsed)} s</span>
+        <span className="shrink-0 text-xs tabular-nums text-ink-3">{Math.floor(elapsed)} s</span>
       </div>
       <p className="mt-2 text-xs text-ink-3" role="status">
         {stage === 'pay_line' && !connected
@@ -178,7 +178,7 @@ function StepChip({ n, label, state }: { n: number; label: string; state: 'done'
           state === 'done'
             ? 'bg-money text-on-money'
             : state === 'active'
-              ? 'bg-ink text-paper'
+              ? 'bg-brand text-on-brand'
               : 'border border-line-strong'
         }`}
         aria-hidden="true"

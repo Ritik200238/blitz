@@ -15,7 +15,7 @@ import { Countdown, TaskTags } from '@/components/task-tags';
 import { TaskResult } from '@/components/task-result';
 import { Blocked, CoinsDenied, PayLineClosed } from '@/components/work-states';
 import { Button } from '@/components/ui/button';
-import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '@/components/ui/icons';
+import { ArrowLeftIcon, CheckIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
@@ -193,12 +193,12 @@ function TasksFlow() {
           <ArrowLeftIcon className="size-4" />
           All tasks
         </Button>
-        <article className="mt-3 rounded-card border border-line bg-card p-5 sm:p-7">
+        <article className="mt-3 rounded-card border-2 border-sunk bg-card p-5 sm:p-7">
           <TaskTags task={task} className="mb-3" countdown={false} />
-          <p className="mb-4 text-sm text-ink-3">
-            {task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]} ·{' '}
-            {task.photo ? 'needs a photo' : `about ${task.estSeconds} s`} ·{' '}
-            {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : 'no time limit'}
+          <p className="mb-4 flex flex-wrap gap-x-4 text-sm text-ink-3">
+            <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
+            <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
+            {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : <span>no time limit</span>}
           </p>
           <Question
             task={task}
@@ -239,7 +239,6 @@ function TasksFlow() {
             </p>
             <Button ref={sendRef} onClick={send} disabled={value === null || (task.photo && photoId === null && !closed)} busy={sending}>
               Send answer
-              {!sending && <ArrowRightIcon />}
             </Button>
           </div>
         </article>
@@ -364,7 +363,7 @@ function TasksFlow() {
 function Frame({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
   return (
     <section aria-labelledby="page-title">
-      <h1 id="page-title" className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
+      <h1 id="page-title" className="text-3xl font-black tracking-tight sm:text-4xl">
         {title}
       </h1>
       {intro && <p className="mt-2 leading-7 text-ink-2">{intro}</p>}

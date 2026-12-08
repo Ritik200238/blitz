@@ -13,7 +13,6 @@ import { type AnswerRes, type PaymentView, type TaskView } from '@/lib/contract'
 import { useSession } from '@/lib/session';
 import { PaidMoment } from './paid-moment';
 import { Button } from './ui/button';
-import { ArrowRightIcon } from './ui/icons';
 import { Money } from './ui/money';
 import { Notice } from './ui/notice';
 import { BusyBar, useElapsed } from './ui/progress';
@@ -51,7 +50,6 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
     <div className="mt-6">
       <Button ref={nextRef} onClick={onNext}>
         Next task
-        <ArrowRightIcon />
       </Button>
     </div>
   );

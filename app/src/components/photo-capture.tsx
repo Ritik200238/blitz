@@ -61,10 +61,10 @@ export function PhotoCapture({ taskId, onPhoto, onClosed, disabled }: PhotoCaptu
       </p>
 
       {preview && (
-        <figure className="mx-auto mt-4 max-w-xs bg-white p-2 pb-3 shadow-[0_10px_26px_rgb(0_0_0/0.14)]">
+        <figure className="mx-auto mt-4 max-w-xs overflow-hidden rounded-card bg-sunk p-2">
           {/* eslint-disable-next-line @next/next/no-img-element -- a local blob preview */}
           <img src={preview} alt="The photo you just took" className="block w-full" />
-          <figcaption className="pt-2 text-center font-mono text-xs text-ink-3" aria-live="polite">
+          <figcaption className="pt-2 text-center tabular-nums text-xs text-ink-3" aria-live="polite">
             {busy ? 'sending…' : sent ? 'ready to send with your answer' : 'not accepted'}
           </figcaption>
         </figure>

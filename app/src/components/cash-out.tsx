@@ -1,9 +1,9 @@
 'use client';
 // Cash out: close the pay line and send everything on it to the worker's own wallet address.
-// This is the least-tested part of Blitz, so the screen says so before the button is pressed, shows
+// Closing a pay line moves money on the chain and takes minutes, so the screen says so before the button is pressed, shows
 // what will move and where, and says clearly if it fails.
 //
-// With the real browser wallet the close takes about 70 seconds, and the wallet marks the pay line
+// With the real browser wallet the close takes about 70 to 110 seconds, and the wallet marks the pay line
 // "closing" for all of that time. So "closing" is always shown as a wait with a clock, never as a
 // finished state: only "closed" (or the wallet handing back the transfer) counts as done.
 
@@ -18,7 +18,7 @@ import { Money } from './ui/money';
 import { Notice } from './ui/notice';
 import { BusyBar, TimedBar, useElapsed, waitNote } from './ui/progress';
 
-// Measured with the real browser wallet: closing the pay line takes about 70 seconds.
+// Measured with the real browser wallet: closing the pay line takes 70 to 110 seconds.
 const CASH_OUT_USUAL_S = 70;
 
 type Step =
@@ -115,12 +115,9 @@ export function CashOut() {
         <div className="mt-4 rounded-control border border-wait/30 bg-wait-soft p-4">
           <p className="text-sm font-semibold">Before you do this</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6 text-ink-2">
-            <li>It takes about 70 seconds. Keep this page open until it says it is done.</li>
+            <li>It takes about two minutes. Keep this page open until it says it is done.</li>
             <li>Your pay line closes. A new one opens by itself a couple of minutes later while this page is open, so you can keep earning.</li>
-            <li>
-              This is the least-tested part of Blitz. If it fails, your money stays on your pay line and we say so
-              here.
-            </li>
+            <li>If it fails, your money stays on your pay line and we say so here.</li>
             <li>It is practice money: the coins have no real value yet.</li>
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -174,7 +171,7 @@ function Clock({ since }: { since: number }) {
     <>
       <div className="flex items-center gap-3">
         <TimedBar since={since} usualSeconds={CASH_OUT_USUAL_S} label="Closing your pay line" tone="wait" />
-        <span className="shrink-0 font-mono text-xs tabular-nums">{Math.floor(elapsed)} s</span>
+        <span className="shrink-0 text-xs tabular-nums">{Math.floor(elapsed)} s</span>
       </div>
       <p className="text-xs">{waitNote(elapsed, CASH_OUT_USUAL_S)}</p>
     </>

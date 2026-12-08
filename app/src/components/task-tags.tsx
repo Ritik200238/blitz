@@ -26,7 +26,7 @@ export function clockText(seconds: number): string {
 export function Countdown({ at, className = '' }: { at: number; className?: string }) {
   const left = useSecondsLeft(at) ?? 0;
   return (
-    <span className={`font-mono tabular-nums ${left < 10 ? 'text-bad' : 'text-wait'} ${className}`}>
+    <span className={`tabular-nums ${left < 10 ? 'text-bad' : 'text-wait'} ${className}`}>
       {left === 0 ? 'time is up' : `${clockText(left)} left`}
     </span>
   );
@@ -45,24 +45,19 @@ export function TaskTags({ task, className = '', countdown = true }: { task: Tas
   return (
     <span className={`flex flex-wrap items-center gap-2 ${className}`}>
       {task.purpose === 'signoff' && (
-        <span className="inline-flex items-center gap-1.5 border-2 border-stamp px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider text-stamp">
+        <span className="inline-flex items-center gap-2 rounded-full bg-bad-soft px-2.5 py-0.5 text-xs font-bold text-bad">
           Sign-off
-          {countdown && task.expiresAt !== null && (
-            <>
-              <span aria-hidden="true">·</span>
-              <Countdown at={task.expiresAt} className="normal-case tracking-normal" />
-            </>
-          )}
+          {countdown && task.expiresAt !== null && <Countdown at={task.expiresAt} />}
         </span>
       )}
-      {task.photo && <span className="border-2 border-ink px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider">Photo</span>}
+      {task.photo && <span className="rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-on-brand">Photo</span>}
       {task.near && (
-        <span className="bg-money-soft px-2 py-0.5 text-xs font-semibold text-money">
-          Near you{task.near.distanceM === null ? '' : ` · ${distanceText(task.near.distanceM)}`}
+        <span className="rounded-full bg-money-soft px-2.5 py-0.5 text-xs font-bold text-money">
+          Near you{task.near.distanceM === null ? '' : `, ${distanceText(task.near.distanceM)}`}
         </span>
       )}
       {lang && (
-        <span className="inline-flex items-center gap-1.5 bg-tape/70 px-2 py-0.5 text-xs font-semibold">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-wait-soft px-2.5 py-0.5 text-xs font-bold">
           <span>{lang.name} speakers</span>
           {lang.native !== lang.name && (
             <span className="font-normal" lang={task.language ?? undefined}>

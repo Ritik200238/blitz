@@ -32,11 +32,11 @@ const optionClass = (on: boolean) =>
   `flex w-full items-center gap-3 rounded-control border px-4 text-left font-semibold ` +
   `transition-[background-color,border-color,color,transform] duration-100 ease-out active:translate-y-px ` +
   `disabled:pointer-events-none disabled:opacity-50 ` +
-  (on ? 'border-ink bg-ink text-paper' : 'border-line-strong bg-card text-ink hover:bg-sunk');
+  (on ? 'border-brand bg-brand text-on-brand' : 'border-transparent bg-sunk text-ink hover:bg-line');
 
 const keyHint = (on: boolean) =>
   `ml-auto hidden rounded border px-1.5 py-0.5 font-mono text-xs font-normal md:inline ` +
-  (on ? 'border-paper/40 text-paper/80' : 'border-line-strong text-ink-3');
+  (on ? 'border-white/40 text-white/80' : 'border-line-strong text-ink-3');
 
 export function AnswerPad({ type, options, value, onChange, disabled = false, sendRef, labelledBy, yesNoLabels = ['Yes', 'No'] }: AnswerPadProps) {
   // The number pad edits digits as text (so "0." and "12" can be built up one tap at a time)
@@ -149,8 +149,8 @@ export function AnswerPad({ type, options, value, onChange, disabled = false, se
 
   const shown = draft;
   const padKey =
-    'grid h-13 place-items-center rounded-control border border-line-strong bg-card font-mono text-xl font-semibold ' +
-    'transition-[background-color,transform] duration-100 ease-out hover:bg-sunk active:translate-y-px ' +
+    'grid h-13 place-items-center rounded-control bg-sunk tabular-nums text-xl font-semibold ' +
+    'transition-[background-color,transform] duration-100 ease-out hover:bg-line active:translate-y-px ' +
     'disabled:pointer-events-none disabled:opacity-50';
   return (
     <div role="group" aria-labelledby={labelledBy} className="mx-auto w-full max-w-xs">
@@ -161,7 +161,7 @@ export function AnswerPad({ type, options, value, onChange, disabled = false, se
         <output
           aria-live="polite"
           aria-label="Your number"
-          className="grid h-13 min-w-0 flex-1 place-items-center rounded-control border border-line bg-sunk px-3 font-mono text-2xl font-semibold tabular-nums"
+          className="grid h-13 min-w-0 flex-1 place-items-center rounded-control border-2 border-line bg-card px-3 text-2xl font-semibold tabular-nums"
         >
           {shown === '' ? <span className="text-base font-normal text-ink-3">Tap a number</span> : shown}
         </output>

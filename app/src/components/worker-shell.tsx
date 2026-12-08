@@ -36,7 +36,7 @@ export default function WorkerShell({ children }: { children: ReactNode }) {
         <div className="flex min-h-dvh flex-col">
           <a
             href="#main"
-            className="sr-only rounded-control bg-ink px-4 py-2 text-paper focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50"
+            className="sr-only rounded-control bg-sun px-4 py-2 font-bold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50"
           >
             Skip to the main part
           </a>

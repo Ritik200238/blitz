@@ -42,15 +42,15 @@ export function PaidToast() {
       {shown && (
         <div
           key={shown.seq}
-          className="anim-toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-card border border-money/30 bg-card p-4 shadow-lg shadow-ink/10"
+          className="anim-toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-card bg-sun p-4 shadow-[0_18px_40px_rgb(5_10_70/0.25)]"
         >
-          <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-money text-on-money">
+          <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-ink text-sun">
             <CheckIcon className="size-4" />
           </span>
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-semibold">
               {single ? 'Paid: ' : `${shown.payments.length} payments arrived: `}
-              <Money units={total} rate={rate} plus className="text-money" usdClassName="text-ink-3" />
+              <Money units={total} rate={rate} plus className="font-black" usdClassName="text-ink-2" />
             </p>
             <p className="mt-0.5 text-ink-2">
               {single
@@ -69,7 +69,7 @@ export function PaidToast() {
           <button
             type="button"
             onClick={() => setShown(null)}
-            className="-m-2 grid size-10 shrink-0 place-items-center rounded-control text-ink-3 hover:bg-sunk hover:text-ink"
+            className="-m-2 grid size-10 shrink-0 place-items-center rounded-control text-ink-2 hover:bg-ink/10 hover:text-ink"
             aria-label="Dismiss"
           >
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

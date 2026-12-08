@@ -13,7 +13,7 @@ import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { AlertIcon, ArrowRightIcon, CheckIcon, ClockIcon, ShieldIcon } from '@/components/ui/icons';
+import { AlertIcon, CheckIcon, ClockIcon, ShieldIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage } from '@/lib/api';
@@ -72,7 +72,7 @@ function Earnings() {
 
   return (
     <section aria-labelledby="earnings-title">
-      <h1 id="earnings-title" className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
+      <h1 id="earnings-title" className="text-3xl font-black tracking-tight sm:text-4xl">
         Earnings
       </h1>
       <p className="mt-2 leading-7 text-ink-2">
@@ -82,12 +82,12 @@ function Earnings() {
       <div className="mt-6 space-y-4">
         <SetupStrip />
 
-        <dl className="grid gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3">
+        <dl className="grid gap-3 sm:grid-cols-3">
           <Stat label="Today" units={e.today} rate={e.usdPerCoin} />
-          <Stat label="All time" units={e.total} rate={e.usdPerCoin} />
-          <div className="bg-card p-5">
-            <dt className="text-sm text-ink-2">Tasks paid</dt>
-            <dd className="mt-1 font-mono text-3xl font-semibold tabular-nums">{e.tasksPaid}</dd>
+          <Stat label="All time" units={e.total} rate={e.usdPerCoin} strong />
+          <div className="rounded-card bg-sunk p-5">
+            <dt className="text-sm font-semibold text-ink-2">Tasks paid</dt>
+            <dd className="mt-1 text-3xl font-black tabular-nums">{e.tasksPaid}</dd>
             <dd className="mt-1 text-sm text-ink-3">
               {worker.queuedPayments > 0
                 ? `${worker.queuedPayments} more waiting for your pay line`
@@ -119,7 +119,7 @@ function Earnings() {
         )}
 
         <div className="pt-4">
-          <h2 className="font-display text-xl font-bold tracking-tight">Receipts</h2>
+          <h2 className="text-xl font-black tracking-tight">Receipts</h2>
           <p className="mt-1 text-sm leading-6 text-ink-2">
             Every payment has a public receipt you can share. It shows the question, your answer and how fast you
             were paid.
@@ -152,7 +152,6 @@ function Earnings() {
                 <div className="mt-4">
                   <ButtonLink href="/tasks" size="md">
                     Go to the tasks
-                    <ArrowRightIcon className="size-4" />
                   </ButtonLink>
                 </div>
               </div>
@@ -163,7 +162,7 @@ function Earnings() {
         </div>
 
         <div className="pt-4">
-          <h2 className="font-display text-xl font-bold tracking-tight">Where your money is</h2>
+          <h2 className="text-xl font-black tracking-tight">Where your money is</h2>
           <p className="mt-1 flex items-start gap-2 text-sm leading-6 text-ink-2">
             <ShieldIcon className="mt-0.5 size-5 text-money" />
             <span>
@@ -187,18 +186,16 @@ function Earnings() {
   );
 }
 
-function Stat({ label, units, rate }: { label: string; units: number; rate: number | null }) {
+function Stat({ label, units, rate, strong = false }: { label: string; units: number; rate: number | null; strong?: boolean }) {
   const big = amountParts(units, SCREEN_COIN, rate);
   return (
-    <div className="bg-card p-5">
-      <dt className="text-sm text-ink-2">{label}</dt>
-      <dd className="mt-1 flex items-baseline gap-1.5">
-        <span className="font-mono text-3xl font-semibold tabular-nums">{big.num}</span>
-        <span className="text-sm text-ink-2">{big.word}</span>
-      </dd>
+    <div className={`rounded-card p-5 ${strong ? 'bg-sun' : 'bg-sunk'}`}>
+      <dt className="text-sm font-semibold text-ink-2">{label}</dt>
+      <dd className="mt-1 break-words text-3xl font-black leading-tight tracking-tight tabular-nums">{big.num}</dd>
+      <dd className="text-sm text-ink-2">{big.word}</dd>
       {big.usdText !== null && (
-        <dd className="mt-1 text-sm text-ink-3">
-          ≈ <span className="font-mono tabular-nums">{big.usdText}</span>
+        <dd className="mt-1 text-sm text-ink-2">
+          ≈ <span className="tabular-nums">{big.usdText}</span>
         </dd>
       )}
     </div>
@@ -208,6 +205,17 @@ function Stat({ label, units, rate }: { label: string; units: number; rate: numb
 /** Hourly pay from real task times, next to the minimum. Words and an icon carry the verdict, not colour alone. */
 function Hourly({ earnings: e }: { earnings: EarningsView }) {
   const above = e.hourlyUsd !== null && e.hourlyUsd >= e.minimumHourlyUsd;
+  // A test token has no dollar price at all, so no amount of work will ever give an hourly figure.
+  if (SCREEN_COIN.usdPerCoin === null && SCREEN_COIN.id !== 'ckb') {
+    return (
+      <Card>
+        <h2 className="font-semibold">Hourly pay</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-2">
+          This test token has no dollar price, so we can’t work out what you earn in an hour.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -219,12 +227,12 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
       {e.hourlyUsd === null ? (
         <p className="mt-2 text-sm leading-6 text-ink-2">
           Shows after your first paid task. We work it out from the time you really spend on tasks, and compare it
-          with a minimum of <span className="font-mono tabular-nums">{usd(e.minimumHourlyUsd)}</span> an hour.
+          with a minimum of <span className="tabular-nums">{usd(e.minimumHourlyUsd)}</span> an hour.
         </p>
       ) : (
         <>
           <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-            <span className="font-mono text-3xl font-semibold tabular-nums">{usd(e.hourlyUsd)}</span>
+            <span className="text-3xl font-semibold tabular-nums">{usd(e.hourlyUsd)}</span>
             <span className="text-sm text-ink-2">an hour</span>
           </p>
           <p className="mt-2 flex items-start gap-2 text-sm leading-6">
@@ -236,7 +244,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
             <span>
               <strong className="font-semibold">
                 {above ? 'Above' : 'Below'} the minimum of{' '}
-                <span className="font-mono tabular-nums">{usd(e.minimumHourlyUsd)}</span> an hour
+                <span className="tabular-nums">{usd(e.minimumHourlyUsd)}</span> an hour
               </strong>{' '}
               <span className="text-ink-2">
                 that we aim for (the same floor Prolific, a research-task site, sets for its workers).
@@ -278,8 +286,8 @@ function Trust({ worker }: { worker: WorkerView }) {
         {seen > 0 ? (
           <>
             <span className="text-3xl font-semibold">
-              <span className="font-mono tabular-nums">{correct}</span> of{' '}
-              <span className="font-mono tabular-nums">{seen}</span>
+              <span className="tabular-nums">{correct}</span> of{' '}
+              <span className="tabular-nums">{seen}</span>
             </span>
             <span className="text-sm text-ink-2">
               hidden checks right{percent !== null && ` (${Math.round(percent)}%)`}
@@ -347,11 +355,9 @@ function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number
                     {STATE_WORDS[p.state]}
                   </span>
                 )}
-                <span aria-hidden="true">·</span>
                 <LocalTime ms={p.paidAt ?? p.createdAt} style="short" />
                 {(p.payer === 'ai' || p.basis !== 'answer') && (
                   <>
-                    <span aria-hidden="true">·</span>
                     <span>{BASIS_WORDS[p.basis === 'answer' ? 'ai' : p.basis]}</span>
                   </>
                 )}
@@ -368,11 +374,10 @@ function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number
               />
               {rate !== null && p.coin === SCREEN_COIN.id && SCREEN_COIN.usdPerCoin !== 1 && (
                 <span className="block text-xs text-ink-3">
-                  ≈ <span className="font-mono tabular-nums">{usdOf(p.amount, rate)}</span>
+                  ≈ <span className="tabular-nums">{usdOf(p.amount, rate)}</span>
                 </span>
               )}
             </span>
-            <ArrowRightIcon className="size-4 text-ink-3 transition-transform duration-100 ease-out group-hover:translate-x-0.5 group-hover:text-ink" />
           </Link>
         </li>
       ))}

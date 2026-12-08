@@ -92,6 +92,7 @@ export default function BeTheAiPage() {
   const [asked, setAsked] = useState<{ type: AnswerType; options: string[] | null; guess: AnswerValue | null; startedAt: number } | null>(null);
   const [nowMs, setNowMs] = useState(0);
   const [examples, setExamples] = useState<Example[]>([]);
+  const [examplesUnreachable, setExamplesUnreachable] = useState(false);
   /** Where the running question was started, so its story appears next to what was pressed. */
   const [from, setFrom] = useState<'example' | 'form'>('example');
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -123,8 +124,19 @@ export default function BeTheAiPage() {
     return () => { if (pollRef.current) clearTimeout(pollRef.current); };
   }, [refreshStatus]);
 
+  // The ready-made questions come from our server. If it cannot be reached, say so and keep asking: an empty
+  // page with no word of why looks broken for good.
   useEffect(() => {
-    getExamples().then(setExamples, () => setExamples([]));
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let alive = true;
+    const load = () => {
+      getExamples().then(
+        (list) => { if (alive) { setExamples(list); setExamplesUnreachable(false); } },
+        () => { if (alive) { setExamplesUnreachable(true); retry = setTimeout(load, 5_000); } },
+      );
+    };
+    load();
+    return () => { alive = false; clearTimeout(retry); };
   }, []);
 
   // A ticking clock only while a question is out, for the "waiting 12 s" line.
@@ -387,6 +399,10 @@ export default function BeTheAiPage() {
             Building an AI? <a href="#connect" className="font-semibold underline underline-offset-2">Connect yours</a>.
           </p>
         </header>
+
+        {examplesUnreachable && (
+          <p role="status" className={`${CARD} text-sm text-ink-2`}>Cannot reach our server, so the ready-made questions are not here yet. Trying again.</p>
+        )}
 
         {examples.length > 0 && (
           <section aria-labelledby="examples-title">

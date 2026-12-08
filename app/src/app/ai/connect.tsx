@@ -37,7 +37,8 @@ const r = await blitz.askHuman({
   maxPrice: ${price}, // ${priceWords(price)}
 });
 
-if (r.ok) console.log(r.answer, r.receipts); // true or false, never text`;
+if (r.ok) console.log(r.answer, r.receipts); // true or false, never text
+else console.log('no answer:', r.reason);`;
 
   return (
     <section id="connect" aria-labelledby="connect-title" className="scroll-mt-6">

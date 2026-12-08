@@ -6,16 +6,16 @@
 // 25-30 s to send that block, so funding failed again and again ("error decoding response body",
 // "error sending request") and a new pay line took minutes or never opened (measured 7 Dec 2026).
 // The genesis block never changes, so serving it locally is safe. Every other call goes to the
-// public endpoints unchanged, with the second endpoint used when the first one cannot be reached.
+// public endpoints unchanged; a slow or unreachable endpoint is covered by the next one (lib/hedge.mjs).
 //
 // Usage: node ckb-rpc-cache.mjs            (started by start-nodes.mjs)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CKB_CACHE_PORT, CKB_UPSTREAMS, nodesDir } from './lib/paths.mjs';
+import { forward, onlyReads } from './lib/hedge.mjs';
 
 const cacheFile = path.join(nodesDir, 'ckb-cache', 'testnet-genesis-block.json');
-const UPSTREAM_TIMEOUT_MS = 30_000;
 const GENESIS_FETCH_TIMEOUT_MS = 180_000;
 const MAX_BODY_BYTES = 1_000_000;
 
@@ -73,21 +73,6 @@ function fromCache(call) {
   return isGenesis ? { jsonrpc: '2.0', id: call.id ?? null, result: genesis } : null;
 }
 
-async function forward(text) {
-  let lastError;
-  for (const url of CKB_UPSTREAMS) {
-    try {
-      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text, signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-      // A reply from the endpoint, even an RPC error, is the answer; only an unreachable endpoint falls through.
-      return { status: res.status, body: Buffer.from(await res.arrayBuffer()) };
-    } catch (e) {
-      lastError = e;
-      log(`upstream ${url} unreachable: ${e.message}`);
-    }
-  }
-  throw lastError;
-}
-
 const server = http.createServer(async (req, res) => {
   if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
   const chunks = [];
@@ -109,7 +94,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
   try {
-    const up = await forward(text);
+    const up = await forward(CKB_UPSTREAMS, text, { hedge: onlyReads(parsed), log });
     res.writeHead(up.status, { 'content-type': 'application/json' });
     res.end(up.body);
   } catch (e) {

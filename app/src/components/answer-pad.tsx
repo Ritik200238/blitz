@@ -22,6 +22,8 @@ interface AnswerPadProps {
   sendRef?: RefObject<HTMLButtonElement | null>;
   /** Names the group for screen readers (the question). */
   labelledBy: string;
+  /** Words on the two yes/no buttons (a sign-off says Approve / Don't approve). The keys stay Y and N. */
+  yesNoLabels?: [string, string];
 }
 
 const MAX_DIGITS = 9;
@@ -36,7 +38,7 @@ const keyHint = (on: boolean) =>
   `ml-auto hidden rounded border px-1.5 py-0.5 font-mono text-xs font-normal md:inline ` +
   (on ? 'border-paper/40 text-paper/80' : 'border-line-strong text-ink-3');
 
-export function AnswerPad({ type, options, value, onChange, disabled = false, sendRef, labelledBy }: AnswerPadProps) {
+export function AnswerPad({ type, options, value, onChange, disabled = false, sendRef, labelledBy, yesNoLabels = ['Yes', 'No'] }: AnswerPadProps) {
   // The number pad edits digits as text (so "0." and "12" can be built up one tap at a time)
   // and reports the result upward as a number. Screens give each question its own pad (a React key),
   // so this starts empty for every question.
@@ -100,8 +102,8 @@ export function AnswerPad({ type, options, value, onChange, disabled = false, se
     return (
       <div role="group" aria-labelledby={labelledBy} className="grid grid-cols-2 gap-3">
         {[
-          { label: 'Yes', v: true, key: 'Y' },
-          { label: 'No', v: false, key: 'N' },
+          { label: yesNoLabels[0], v: true, key: 'Y' },
+          { label: yesNoLabels[1], v: false, key: 'N' },
         ].map((o) => (
           <button
             key={o.label}

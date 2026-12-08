@@ -6,6 +6,7 @@ import type { TaskView } from '@/lib/contract';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdOf } from '@/lib/format';
 import { Money } from './ui/money';
 import { ArrowRightIcon, Spinner } from './ui/icons';
+import { TaskTags } from './task-tags';
 
 interface TaskListProps {
   tasks: TaskView[];
@@ -30,13 +31,14 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
               className="group flex w-full items-center gap-4 px-4 py-4 text-left transition-colors duration-100 ease-out hover:bg-sunk/60 disabled:pointer-events-none sm:px-5"
             >
               <span className="min-w-0 flex-1">
+                <TaskTags task={task} className="mb-1.5" />
                 <span className="line-clamp-2 break-words font-semibold leading-6">{task.question}</span>
                 {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
                 {task.context && (
                   <span className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
                 )}
                 <span className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-3">
-                  <span>{ANSWER_TYPE_LABEL[task.answerType]}</span>
+                  <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
                   <span aria-hidden="true">·</span>
                   <span>about {task.estSeconds} s</span>
                   {task.workersNeeded > 1 && (

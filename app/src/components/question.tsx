@@ -15,11 +15,14 @@ interface QuestionProps {
 
 export function Question({ task, value, onChange, disabled, sendRef }: QuestionProps) {
   const titleId = `question-${task.id}`;
+  const signoff = task.purpose === 'signoff';
   return (
     <div className="space-y-5">
       {task.context && (
         <div className="rounded-control bg-sunk p-4">
-          <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-3">About this</p>
+          <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-ink-3">
+            {signoff ? 'What the AI is about to do' : 'About this'}
+          </p>
           <p className="mt-1 whitespace-pre-line break-words text-lg leading-8">{task.context}</p>
         </div>
       )}
@@ -36,7 +39,13 @@ export function Question({ task, value, onChange, disabled, sendRef }: QuestionP
         disabled={disabled}
         sendRef={sendRef}
         labelledBy={titleId}
+        {...(signoff ? { yesNoLabels: ['Approve', 'Don’t approve'] as [string, string] } : {})}
       />
+      {signoff && (
+        <p className="text-sm leading-6 text-ink-3">
+          An AI is waiting for a person’s yes before it acts. Approve only if you would be happy to have it done this way.
+        </p>
+      )}
     </div>
   );
 }

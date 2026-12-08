@@ -18,7 +18,7 @@
 //   - hidden checks and platform tasks use the same question wordings, so they look alike.
 //
 // `key` never changes once used: the task id is made from it, which is what makes seeding repeatable.
-import type { AnswerType, AnswerValue } from '../contract.ts';
+import type { AnswerType, AnswerValue, LanguageCode } from '../contract.ts';
 
 export interface SeedItem {
   key: string;
@@ -30,6 +30,8 @@ export interface SeedItem {
   answer?: AnswerValue;
   /** Platform tasks only: 3 = paid when most of 3 workers agree. Default 1. */
   workers?: 1 | 3;
+  /** Only speakers of this language see it. Set by languageOf() below, not by hand. */
+  language?: LanguageCode;
 }
 
 // The same wordings are reused on purpose (see the last rule above).
@@ -221,3 +223,17 @@ export const PLATFORM_SEED: SeedItem[] = [
 
 /** Platform items removed because an AI could do them itself (counting, sums, spelling). Their open tasks are cancelled. */
 export const RETIRED_PLATFORM_KEYS: string[] = ['platform-22', 'platform-23', 'platform-24', 'platform-25', 'platform-26', 'platform-27', 'platform-28', 'platform-29', 'platform-30', 'platform-36', 'platform-37', 'platform-38', 'platform-40', 'platform-42'];
+
+/**
+ * Which language an item needs, worked out from its wording so no item can be forgotten: Hindi or Hinglish
+ * questions, and anything written in Tamil, Bengali or Marathi script. English needs no tag: the whole site is
+ * in English. Marathi and Hindi share a script, so Marathi is named in its question.
+ */
+export function languageOf(item: SeedItem): LanguageCode | undefined {
+  const text = [item.question, item.context ?? '', ...(item.options ?? [])].join('\n');
+  if (/Marathi/.test(item.question)) return 'mr';
+  if (/[஀-௿]/.test(text) || /Tamil/.test(item.question)) return 'ta';
+  if (/[ঀ-৿]/.test(text) || /Bengali/.test(item.question)) return 'bn';
+  if (/[ऀ-ॿ]/.test(text) || /Hindi|Hinglish/.test(item.question)) return 'hi';
+  return undefined;
+}

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { PAY } from '../coin.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { getDb, now } from '../db.ts';
-import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem, RETIRED_PLATFORM_KEYS } from './data.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem, RETIRED_PLATFORM_KEYS, languageOf } from './data.ts';
 
 type SeedKind = 'test' | 'golden' | 'platform';
 
@@ -62,10 +62,11 @@ export function seedAll(): SeedSummary {
 
   const exists = db.prepare('SELECT 1 FROM tasks WHERE id = ?');
   const upsertTask = db.prepare(
-    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin)
-     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}')
+    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin, language)
+     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}', @language)
      ON CONFLICT(id) DO UPDATE SET question = excluded.question, context = excluded.context, answer_type = excluded.answer_type,
-       options = excluded.options, price = excluded.price, workers_needed = excluded.workers_needed, coin = excluded.coin`,
+       options = excluded.options, price = excluded.price, workers_needed = excluded.workers_needed, coin = excluded.coin,
+       language = excluded.language`,
   );
   const upsertKnown = db.prepare(
     `INSERT INTO known_answers (task_id, answer, use) VALUES (?, ?, ?)
@@ -90,6 +91,8 @@ export function seedAll(): SeedSummary {
           price: kind === 'test' ? 0 : PAY.prices[item.type],
           workers_needed: kind === 'platform' ? (item.workers ?? 1) : 1,
           created_at: at,
+          // The test is for everyone, so it never needs a language.
+          language: kind === 'test' ? null : (languageOf(item) ?? null),
         });
         if (kind !== 'platform') upsertKnown.run(id, JSON.stringify(item.answer), kind === 'test' ? 'test' : 'hidden');
       }

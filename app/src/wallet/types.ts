@@ -6,6 +6,10 @@ import type { InvoiceRequest, LastHop } from '@/lib/contract';
 
 export type WalletStatus = 'idle' | 'unsupported' | 'second_tab' | 'starting' | 'running' | 'error';
 
+/** Why a browser cannot run the wallet. not_secure: the page is not https (or localhost); not_isolated: the
+ * page lacks the two isolation headers; missing_feature: the browser is too old or limits these features. */
+export type UnsupportedWhy = 'not_secure' | 'not_isolated' | 'missing_feature';
+
 export interface WalletInfo {
   /** Wallet id: 66 hex chars, no 0x. */
   pubkey: string;
@@ -35,6 +39,13 @@ export interface WalletState {
   error: string | null;
   /** How long the last start took (ms). */
   startMs: number | null;
+  /** Set when status is 'unsupported'. */
+  unsupportedWhy: UnsupportedWhy | null;
+  /**
+   * Did the browser promise to keep the wallet's saved data (navigator.storage.persist)? Without it a phone
+   * low on space may delete it, keys included. null: not asked yet, or the browser cannot say.
+   */
+  storageKept: boolean | null;
 }
 
 export interface WalletConfig {

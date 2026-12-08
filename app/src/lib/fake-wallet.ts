@@ -33,6 +33,8 @@ export function createFakeWallet(mode: FakeWalletMode): BlitzWallet {
     payLine: NO_PAY_LINE,
     error: null,
     startMs: null,
+    unsupportedWhy: null,
+    storageKept: null,
   };
   const listeners = new Set<(s: WalletState) => void>();
   const set = (patch: Partial<WalletState>) => {

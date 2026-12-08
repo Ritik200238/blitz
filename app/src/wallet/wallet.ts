@@ -14,7 +14,7 @@ import type { Script } from '@fiber-pay/sdk/browser';
 import { CallQueue, type Priority } from './queue';
 import { lockAnswer } from './swap';
 import { acquireTabLock, type TabLock } from './tabLock';
-import type { BlitzWallet, WalletConfig, WalletInfo, WalletState } from './types';
+import type { BlitzWallet, UnsupportedWhy, WalletConfig, WalletInfo, WalletState } from './types';
 
 // ---- Timings (each one comes from a test or a doc; see the comment) ----
 
@@ -108,9 +108,11 @@ interface Session {
   requests: Map<string, { firstSeen: number; tries: number; lastTryAt: number }>;
   acceptFallbacks: WalletDebug['acceptFallbacks'];
   failedChecks: number;
+  /** True while check() runs, so a wake-up never starts a second check loop. */
+  checking: boolean;
 }
 
-const INITIAL: WalletState = { status: 'idle', info: null, hubConnected: false, payLine: NO_PAY_LINE, error: null, startMs: null };
+const INITIAL: WalletState = { status: 'idle', info: null, hubConnected: false, payLine: NO_PAY_LINE, error: null, startMs: null, unsupportedWhy: null, storageKept: null };
 
 // Kept on the wallet object itself (not in a module-level map) so it survives the dev server reloading this file.
 const DEBUG = Symbol.for('blitz.wallet.debug');
@@ -126,6 +128,27 @@ function warn(what: string, error: unknown): void {
   // Error texts from the node never contain keys. Keep them short anyway.
   const text = error instanceof Error ? error.message : String(error);
   console.warn(`[wallet] ${what}: ${text.slice(0, 300)}`);
+}
+
+/** Why this browser cannot run the wallet, or null when it can. The order matters: the first cause is the real one. */
+export function unsupportedWhy(): UnsupportedWhy | null {
+  if (typeof window === 'undefined') return 'missing_feature';
+  // Isolation, and so the wallet, needs a secure page: https, or localhost while developing.
+  if (window.isSecureContext !== true) return 'not_secure';
+  if (window.crossOriginIsolated !== true) return 'not_isolated';
+  return browserCanRunWallet() ? null : 'missing_feature';
+}
+
+/** Ask the browser to keep our saved data even when the device is low on space. Never throws. */
+async function keepStorage(): Promise<boolean | null> {
+  try {
+    const storage = navigator.storage;
+    if (!storage?.persist) return null;
+    if (storage.persisted && (await storage.persisted())) return true;
+    return await storage.persist();
+  } catch {
+    return null;
+  }
 }
 
 function browserCanRunWallet(): boolean {
@@ -216,7 +239,7 @@ class Wallet implements BlitzWallet {
     // 1. The node needs a "cross-origin isolated" page. Check before creating it: creating it on a page
     //    that is not isolated fails at once (fiber-docs build/sdk/wasm-node.mdx).
     if (!browserCanRunWallet()) {
-      this.set({ status: 'unsupported', error: PLAIN.unsupported });
+      this.set({ status: 'unsupported', error: PLAIN.unsupported, unsupportedWhy: unsupportedWhy() ?? 'missing_feature' });
       throw new WalletError(PLAIN.unsupported, 'unsupported');
     }
 
@@ -289,13 +312,18 @@ class Wallet implements BlitzWallet {
         requests: new Map(),
         acceptFallbacks: [],
         failedChecks: 0,
+        checking: false,
       };
       this.session = session;
       booted.node.on('error', (error) => warn('node error', error));
       this.hookPage();
-      this.set({ status: 'running', info, error: null, hubConnected: false, payLine: NO_PAY_LINE, startMs: Math.round(performance.now() - t0) });
+      this.set({ status: 'running', info, error: null, unsupportedWhy: null, hubConnected: false, payLine: NO_PAY_LINE, startMs: Math.round(performance.now() - t0) });
       // First look right away: this is what connects to our server.
       void this.check(session);
+      // Asked once the wallet exists: on a phone low on space the browser may otherwise delete it, keys included.
+      void keepStorage().then((kept) => {
+        if (this.session === session) this.set({ storageKept: kept });
+      });
       return info;
     } catch (error) {
       if (booted) await booted.node.stop().catch(() => undefined);
@@ -366,11 +394,32 @@ class Wallet implements BlitzWallet {
       this.restartOnShow = true;
       void this.stop();
     });
+    // Phones freeze a tab in the background and its timers with it. When the person comes back, look at
+    // the connection and pay line at once instead of waiting for a timer that may be long overdue.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.wake();
+    });
     window.addEventListener('pageshow', (event) => {
       if (!event.persisted || !this.restartOnShow || !this.lastConfig) return;
       this.restartOnShow = false;
       void this.start(this.lastConfig).catch(() => undefined);
     });
+  }
+
+  /** The page is in view again. A running wallet checks now; one that stopped while frozen starts again. */
+  private wake(): void {
+    const session = this.session;
+    if (session && !session.stopped && this.state.status === 'running') {
+      if (session.checking) return; // a check is running; it schedules the next one itself
+      if (session.timer) clearTimeout(session.timer);
+      session.timer = null;
+      void this.check(session);
+      return;
+    }
+    // Stopped while frozen (the node stopped answering): start again with the same settings. start() cleans up first.
+    if (this.state.status === 'error' && this.state.error === PLAIN.stopped && this.lastConfig && !this.starting) {
+      void this.start(this.lastConfig).catch(() => undefined);
+    }
   }
 
   // ---- node calls: always through the one queue ----
@@ -397,7 +446,8 @@ class Wallet implements BlitzWallet {
   // ---- the regular check: connection, pay line, invoices ----
 
   private async check(session: Session): Promise<void> {
-    if (session.stopped) return;
+    if (session.stopped || session.checking) return;
+    session.checking = true;
     try {
       if (session.hub) {
         await this.checkConnection(session);
@@ -413,9 +463,11 @@ class Wallet implements BlitzWallet {
         // The node does not answer any more. Say so plainly; start() can be called again (it cleans up first).
         this.set({ status: 'error', error: PLAIN.stopped, hubConnected: false });
         session.stopped = true;
+        session.checking = false;
         return;
       }
     }
+    session.checking = false;
     if (session.stopped) return;
     const wait = session.book.openCount > 0 ? CHECK_EVERY_WAITING_MS : CHECK_EVERY_MS;
     session.timer = setTimeout(() => void this.check(session), wait);

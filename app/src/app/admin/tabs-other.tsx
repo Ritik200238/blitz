@@ -66,7 +66,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
     <div className="flex flex-col gap-5">
       <form className={`${CARD} flex flex-col gap-4`} onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <h2 className="text-xl font-black">Make a judge code</h2>
-        <p className="text-sm text-ink-2">A code gives one judge a reserved budget of practice money and the read-only Inside view. It does not make them an admin.</p>
+        <p className="text-sm text-ink-2">A code gives one judge a reserved budget of test money and the read-only Inside view. It does not make them an admin.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className={LABEL} htmlFor="c-label">Who is it for?</label><input id="c-label" className={INPUT} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="Judge 1" /></div>
           <div><label className={LABEL} htmlFor="c-budget">Budget, in {SCREEN_COIN.screen.short}</label><input id="c-budget" className={INPUT} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} /></div>

@@ -89,7 +89,7 @@ export default function JudgePage() {
               {phase.check.left <= 0 && (
                 <p className="rounded-control bg-wait-soft px-3 py-2 text-sm text-wait">This code&apos;s budget is used up. You can still do tasks and look inside; asking as the AI needs budget. Tell us and we will add more.</p>
               )}
-              <p className="text-sm text-ink-3">All money here is practice money. Use a computer with Chrome: your wallet is made inside this browser.</p>
+              <p className="text-sm text-ink-3">All money here is test money. Use a computer with Chrome: your wallet is made inside this browser.</p>
             </section>
             <Link href="/start" className={`${BTN_PRIMARY} h-13 text-base`}>Start</Link>
             <nav className="flex gap-3" aria-label="Other things to try">

@@ -118,7 +118,7 @@ export function CashOut() {
             <li>It takes about two minutes. Keep this page open until it says it is done.</li>
             <li>Your pay line closes. A new one opens by itself a couple of minutes later while this page is open, so you can keep earning.</li>
             <li>If it fails, your money stays on your pay line and we say so here.</li>
-            <li>It is practice money: the coins have no real value yet.</li>
+            <li>It is test money: the coins have no real value yet.</li>
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="md" onClick={run} disabled={!state.hubConnected}>

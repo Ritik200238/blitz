@@ -46,7 +46,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
           }
         >
           <span className="block text-xs font-semibold text-white/80">
-            Earned, practice money
+            Earned, test money
           </span>
           {worker ? (
             // Re-keyed on change so the new total flashes green once: money just arrived.

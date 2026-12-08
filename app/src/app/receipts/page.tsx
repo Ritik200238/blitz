@@ -5,7 +5,7 @@ import { ReceiptsList } from '@/components/receipts-list';
 
 export const metadata: Metadata = {
   title: 'Every paid task',
-  description: 'Every task Blitz has paid, newest first, each with its receipt. Practice money.',
+  description: 'Every task Blitz has paid, newest first, each with its receipt. Test money.',
 };
 
 export default function ReceiptsPage() {

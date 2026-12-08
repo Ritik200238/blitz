@@ -47,7 +47,7 @@ export default function WorkerShell({ children }: { children: ReactNode }) {
           </main>
           <footer className="border-t border-line">
             <p className="mx-auto max-w-5xl px-4 py-4 text-xs leading-5 text-ink-3 sm:px-6">
-              Practice money only: the coins here have no real value yet. Keep this page open to be paid. Your
+              Test money only: the coins here have no real value yet. Keep this page open to be paid. Your
               wallet lives in this browser.
             </p>
           </footer>

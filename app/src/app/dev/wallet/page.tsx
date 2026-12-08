@@ -86,7 +86,7 @@ function DevWallet() {
   return (
     <main style={{ maxWidth: 820, margin: '32px auto', padding: '0 16px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.5 }}>
       <h1 style={{ fontSize: 22 }}>Wallet (dev page)</h1>
-      <p>Practice money only. This page is for testing the wallet.</p>
+      <p>Test money only. This page is for testing the wallet.</p>
 
       <h2 style={{ fontSize: 16, marginTop: 24 }}>Wallet</h2>
       <table>

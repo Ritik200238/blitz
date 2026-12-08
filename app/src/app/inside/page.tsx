@@ -312,7 +312,7 @@ export default function InsidePage() {
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-3xl font-black text-ink">What is happening right now</h1>
-            <p className="mt-1 max-w-2xl text-ink-2">Everything here is live and uses practice money. This page can only look: nothing on it can pay, pause or change anything.</p>
+            <p className="mt-1 max-w-2xl text-ink-2">Everything here is live and uses test money. This page can only look: nothing on it can pay, pause or change anything.</p>
           </div>
           <nav className="flex gap-4 text-sm font-medium text-ink-2" aria-label="Other pages">
             <Link href="/tasks" className="underline underline-offset-2 hover:text-ink">Do tasks</Link>

@@ -101,6 +101,14 @@ describe('earnings in the worker view', () => {
     expect((await me(w)).earnings).toMatchObject({ today: 500_000_000, total: 500_000_000, tasksPaid: 1, workMs: 10_000 });
   });
 
+  it('a tap in a fraction of a second counts as 5 seconds in the hourly figure', async () => {
+    const w = await readyWorker(app, { payLine: 'ready' });
+    markPaid(await doTask(w, { price: 500_000_000, durationMs: 100 }), Date.now());
+    const e = (await me(w)).earnings;
+    expect(e.workMs).toBe(100); // the real time is still what is shown as time worked
+    expect(e.hourlyUsd).toBe(hourlyUsd(500_000_000, 5_000, config.USD_PER_CKB));
+  });
+
   it('total, today, tasks paid, time worked and hourly pay add up from the real durations', async () => {
     const w = await readyWorker(app, { payLine: 'ready' });
     const yesterday = NOON_IST - 86_400_000;

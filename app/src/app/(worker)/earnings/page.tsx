@@ -81,6 +81,7 @@ function Earnings() {
       </p>
 
       <div className="mt-6 space-y-4">
+        <RecoverLine />
         <SetupStrip />
 
         <dl className="grid gap-3 sm:grid-cols-3">
@@ -99,7 +100,6 @@ function Earnings() {
           </div>
         </dl>
 
-        <RecoverLine />
         <Hourly earnings={e} />
         <Trust worker={worker} />
         {worker.inviteCode && (
@@ -240,7 +240,8 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
         )}
         <p className="mt-2 text-sm leading-6 text-ink-3">
           Test points are not money. This is what your real task times would earn if each task paid our dollar price (a yes
-          or no is 3 cents). It counts only time spent on tasks, not waiting for new ones.
+          or no is 3 cents). It counts only time spent on tasks (at least 5 seconds each), not waiting for new
+          ones.
         </p>
       </Card>
     );
@@ -283,7 +284,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
           </p>
           <p className="mt-2 text-sm leading-6 text-ink-3">
             Worked out from {e.tasksPaid} paid {e.tasksPaid === 1 ? 'task' : 'tasks'} and{' '}
-            {workTime(e.workMs)} of real task time. Practice coins have no real price, so this is an illustration,
+            {workTime(e.workMs)} of real task time (a task counts as at least 5 seconds). Practice coins have no real price, so this is an illustration,
             not income.
           </p>
         </>

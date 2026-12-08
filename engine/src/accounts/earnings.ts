@@ -7,6 +7,9 @@ import { getDb, now } from '../db.ts';
 
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
+/** In per-hour figures a task counts as at least this long: a tap in half a second would read as hundreds of
+ *  dollars an hour. */
+export const MIN_WORK_MS_FOR_HOURLY = 5_000;
 /** The moment the current day started, for a clock that is `offsetMs` ahead of UTC. Pure. */
 export function startOfDay(atMs: number, offsetMs = 0): number {
   return Math.floor((atMs + offsetMs) / MS_PER_DAY) * MS_PER_DAY - offsetMs;
@@ -31,18 +34,19 @@ export function earningsFor(workerId: string, atMs: number = now()): EarningsVie
       `SELECT COUNT(*) AS n,
               COALESCE(SUM(p.amount), 0) AS total,
               COALESCE(SUM(CASE WHEN p.paid_at >= ? THEN p.amount ELSE 0 END), 0) AS today,
-              COALESCE(SUM(a.duration_ms), 0) AS work_ms
+              COALESCE(SUM(a.duration_ms), 0) AS work_ms,
+              COALESCE(SUM(MAX(a.duration_ms, ${MIN_WORK_MS_FOR_HOURLY})), 0) AS counted_ms
        FROM payments p JOIN answers a ON a.id = p.answer_id
        WHERE p.worker_id = ? AND p.state = 'paid' AND p.coin = ?`,
     )
-    .get(startOfDay(atMs, offset * 60_000), workerId, PAY.id) as { n: number; total: number; today: number; work_ms: number };
+    .get(startOfDay(atMs, offset * 60_000), workerId, PAY.id) as { n: number; total: number; today: number; work_ms: number; counted_ms: number };
   return {
     today: r.today,
     total: r.total,
     tasksPaid: r.n,
     workMs: r.work_ms,
-    hourlyUsd: r.n > 0 ? hourlyUsd(r.total, r.work_ms, PAY_USD) : null,
-    hourlyAtDollarPricesUsd: r.n > 0 ? hourlyUsd(r.total, r.work_ms, PAY.asDollarsPerCoin ?? null) : null,
+    hourlyUsd: r.n > 0 ? hourlyUsd(r.total, r.counted_ms, PAY_USD) : null,
+    hourlyAtDollarPricesUsd: r.n > 0 ? hourlyUsd(r.total, r.counted_ms, PAY.asDollarsPerCoin ?? null) : null,
     usdPerCoin: PAY_USD,
     minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
   };

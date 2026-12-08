@@ -29,12 +29,9 @@ import { getDb, now } from '../db.ts';
 import { spareRoom } from '../flows/payline-room.ts';
 import type { WorkerRow } from '../session.ts';
 import { parseJson } from '../util.ts';
-import { earningsFor, hourlyUsd } from './earnings.ts';
+import { MIN_WORK_MS_FOR_HOURLY, earningsFor, hourlyUsd } from './earnings.ts';
 import { config } from '../config.ts';
 import { placeOf } from './position.ts';
-
-/** A single task shorter than this gets no per-hour figure on its receipt. */
-export const MIN_WORK_MS_FOR_HOURLY = 5_000;
 
 /** Dollars per whole coin: fixed for a dollar coin, the market figure in the settings for CKB, else null. */
 const usdPerCoin = (coin: CoinId): number | null => COINS[coin]?.usdPerCoin ?? (coin === 'ckb' ? config.USD_PER_CKB : null);

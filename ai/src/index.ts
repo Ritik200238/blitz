@@ -93,12 +93,12 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
         } catch {
           // The wallet is down: say so with null instead of failing the whole status.
         }
-      } else {
-        try {
-          prepaid = await api.prepaid();
-        } catch {
-          // The server is down: null.
-        }
+      }
+      // The server decides how a key pays, not our settings: ask it even when we have a node.
+      try {
+        prepaid = await api.prepaid();
+      } catch {
+        // The server is down: null.
       }
       let estimate: Estimate | null = null;
       try {
@@ -106,7 +106,8 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
       } catch {
         // The server is down: null.
       }
-      return { limit: limit.status(), payWith: node ? 'node' : 'prepaid', payLine, prepaid, estimate };
+      const payWith = prepaid?.prepaid === true || !node ? 'prepaid' : 'node';
+      return { limit: limit.status(), payWith, payLine, prepaid: prepaid?.prepaid === true ? prepaid : null, estimate };
     },
   };
 }

@@ -66,10 +66,16 @@ async function openStep(proof: SwapProof, p: PaymentView): Promise<Step> {
   try {
     const key = await crypto.subtle.importKey('raw', buf(proof.preimage), { name: 'AES-GCM' }, false, ['decrypt']);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(proof.iv) }, key, buf(proof.ciphertext));
-    const locked = JSON.parse(new TextDecoder().decode(plain)) as { taskId?: string; type?: AnswerType; value?: AnswerValue };
+    const locked = JSON.parse(new TextDecoder().decode(plain)) as { taskId?: string; type?: AnswerType; value?: AnswerValue; photo?: string };
     const opened = answerText(locked.value ?? null, p.answerType, p.options);
     return locked.taskId === p.taskId && locked.type === p.answerType && locked.value === p.answer
-      ? { title, ok: true, detail: `It opened to "${opened}", the same answer shown above, for this same question.` }
+      ? {
+          title,
+          ok: true,
+          detail: `It opened to "${opened}", the same answer shown above, for this same question.${
+            locked.photo ? ' It also holds the fingerprint of the photo sent with it; the photo itself goes only to the payer.' : ''
+          }`,
+        }
       : { title, ok: false, detail: `It opened to "${opened}", which is not the answer shown above.` };
   } catch {
     return { title, ok: false, detail: 'The key did not open the locked answer.' };
@@ -158,7 +164,8 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
         <p className="mt-3 text-xs leading-5 text-ink-3">
           Step 1: any Fiber node’s parse_invoice shows the payment hash and amount; the signature recovers the
           worker’s wallet. Step 2: SHA-256 of the key equals the payment hash. Step 3: AES-256-GCM decrypt of the
-          locked answer with the key and nonce gives {'{ taskId, answerId, type, value }'}.
+          locked answer with the key and nonce gives {'{ taskId, answerId, type, value }'} (a photo answer adds the
+          photo’s SHA-256).
         </p>
       </details>
     </section>

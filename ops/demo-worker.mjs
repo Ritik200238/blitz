@@ -4,12 +4,13 @@
 // It is a normal worker as far as the money goes: its own Fiber node (ops/nodes/demo), signed in
 // with that node's key, paid over its own pay line through our server, fair swap and all. What it
 // is NOT is a person: it answers only questions asked by an AI, only after nobody else took them
-// for DEMO_DELAY_S seconds, and it picks an answer at random. The engine marks it is_demo, so every
-// receipt and the Inside view say "demo".
+// (DEMO_DELAY_S seconds, or DEMO_DELAY_PEOPLE_S while a person is online), and it does not read them:
+// for the ready-made examples it gives the answer written in advance, for anything else it picks one
+// at random. The engine marks it is_demo, so the answer screen, every receipt and the Inside view say so.
 //
 //   node demo-worker.mjs           (needs: start-nodes.mjs, the engine on ENGINE_URL)
 //
-// Env: ENGINE_URL (default http://127.0.0.1:8460), DEMO_DELAY_S (default 20).
+// Env: ENGINE_URL (default http://127.0.0.1:8460), DEMO_DELAY_S (default 8), DEMO_DELAY_PEOPLE_S (default 60).
 // Reads ADMIN_PASSWORD from engine/.env once, to mark itself as the demo worker.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,7 +24,9 @@ import { addressOfLock } from './lib/wallet.mjs';
 import { channelInCoin, COINS } from './lib/coins.mjs';
 
 const ENGINE = (process.env.ENGINE_URL || 'http://127.0.0.1:8460').replace(/\/$/, '');
-const DELAY_MS = Number(process.env.DEMO_DELAY_S || 20) * 1000;
+const DELAY_MS = Number(process.env.DEMO_DELAY_S || 8) * 1000;
+// While a person is online they get the first chance, also someone who asked and now wants to answer it themselves.
+const PEOPLE_DELAY_MS = Number(process.env.DEMO_DELAY_PEOPLE_S || 60) * 1000;
 const NODE = rpcUrl('demo');
 const INVOICE_EXPIRY_S = 3600;
 
@@ -117,17 +120,36 @@ function randomAnswer(task) {
   return Math.floor(Math.random() * 11);
 }
 
+/** The ready-made questions and their written answers (engine judge/examples.ts), read once. */
+let examples = null;
+async function writtenAnswer(task) {
+  examples ??= (await engine('GET', '/be-the-ai/examples', undefined, { auth: 'none' })).examples;
+  return examples.find((e) => e.question === task.question && e.context === (task.context ?? null))?.robot;
+}
+
+async function waitFor() {
+  try {
+    const { peopleOnline } = await engine('GET', '/ask/estimate', undefined, { auth: 'none' });
+    return peopleOnline > 0 ? PEOPLE_DELAY_MS : DELAY_MS;
+  } catch {
+    return PEOPLE_DELAY_MS; // not known: give people the longer chance
+  }
+}
+
 async function answerWaitingAiTasks() {
   const { tasks } = await engine('GET', '/worker/tasks');
   const now = Date.now();
   const listed = new Set(tasks.map((t) => t.id));
   for (const id of firstSeen.keys()) if (!listed.has(id)) firstSeen.delete(id);
-  for (const task of tasks.filter((t) => t.fromAi)) {
+  const waiting = tasks.filter((t) => t.fromAi);
+  if (waiting.length === 0) return;
+  const delay = await waitFor();
+  for (const task of waiting) {
     if (!firstSeen.has(task.id)) firstSeen.set(task.id, now);
-    if (now - firstSeen.get(task.id) < DELAY_MS) continue;
+    if (now - firstSeen.get(task.id) < delay) continue;
     try {
+      const value = (await writtenAnswer(task)) ?? randomAnswer(task);
       await engine('POST', `/worker/tasks/${task.id}/start`, {});
-      const value = randomAnswer(task);
       const res = await engine('POST', `/worker/tasks/${task.id}/answer`, { value });
       log('answered', { task: task.id, type: task.answerType, value, check: res.check });
     } catch (e) {

@@ -57,7 +57,7 @@ both peer lists instead of trusting the call (a wrong address gives no error).
 | `open-ai-channel.mjs` | Opens the AI -> hub pay line (`--amount=500`), waits for ready on both sides. Never opens a second one |
 | `watch-door.mjs` | The door itself (started by `start-nodes.mjs`) |
 | `ckb-rpc-cache.mjs` | The CKB RPC cache (started by `start-nodes.mjs`) |
-| `demo-worker.mjs` | The demo worker. Signs in with the demo node's key, is marked demo by the admin route, gets coins and a pay line like anyone, then answers only AI questions that no person took within 20 s (`DEMO_DELAY_S`), at random. Never sees our own tasks, tests or hidden checks |
+| `demo-worker.mjs` | The demo worker. Signs in with the demo node's key, is marked demo by the admin route, gets coins and a pay line like anyone, then answers only the demo AI's questions that no person took within 8 s (`DEMO_DELAY_S`; 60 s, `DEMO_DELAY_PEOPLE_S`, while a person is online): the written answer for a ready-made example, a random guess for anything else. Never sees our own tasks, tests or hidden checks |
 | `write-env.mjs` | Writes `engine/.env` and `ops/nodes/state.json` |
 | `pay-test.mjs` | AI pays the hub (`--count=20 --amount=0.05`), with times |
 | `door-test.mjs` | Door checks over WebSocket and HTTP |

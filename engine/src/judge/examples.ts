@@ -1,5 +1,6 @@
 // The ready-made questions on "Be the AI": one press, no typing and no judge code. They are fixed on purpose:
-// anyone can press them, so nobody can put words of their own in front of the people who answer.
+// anyone can press them, so nobody can put words of their own in front of the people who answer. Their wording
+// differs from every starter task (judge tests check this), so a person never sees what looks like the same task twice.
 //
 // `robot` is the answer our demo robot gives when no person takes the question. It is written in advance and the
 // page says so. (To any other question of the demo AI the robot guesses at random, and the page says that too.)
@@ -26,7 +27,7 @@ export const ASK_EXAMPLES: AskExample[] = [
     id: 'support-signoff',
     who: 'A support AI, before it sends a reply',
     question: 'An AI support agent wants to send this to an upset customer. OK to send?',
-    context: 'As per policy, nothing can be done. Please read the terms.',
+    context: 'Your complaint has been noted. We will not be replying again.',
     answerType: 'yes_no',
     options: null,
     guess: true,
@@ -49,10 +50,10 @@ export const ASK_EXAMPLES: AskExample[] = [
   {
     id: 'name-taste',
     who: 'A naming AI, choosing a brand',
-    question: 'Which name would make you trust a new home-food delivery service more?',
+    question: 'Which name would make you trust a new pharmacy delivery service more?',
     context: null,
     answerType: 'choice',
-    options: ['Home Kitchen', 'FoodCorp Solutions', 'Meals X99'],
+    options: ['Corner Pharmacy', 'PharmaCorp Global', 'MedZ 247'],
     guess: 0,
     language: null,
     purpose: 'question',

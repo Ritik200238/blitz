@@ -7,6 +7,7 @@ import { LANGUAGE_CODES } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { isValidAnswerValue } from '../../src/flows/ask.ts';
 import { ASK_EXAMPLES, robotAnswers } from '../../src/judge/examples.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED } from '../../src/seed/data.ts';
 import { examplesAll, examplesByIp } from '../../src/routes/be-the-ai.ts';
 import { addAnswer, app, ask, newClient, YES } from './helpers.ts';
 
@@ -59,6 +60,14 @@ describe('the ready-made questions', () => {
       expect(isValidAnswerValue(e.answerType, e.robot, options), e.id).toBe(true);
       if (e.language !== null) expect(LANGUAGE_CODES).toContain(e.language);
       if (e.purpose === 'signoff') expect(e.answerType).toBe('yes_no');
+    }
+  });
+
+  it('no example reads like one of the starter tasks a person already has in their list', () => {
+    const seeds = [...TEST_SEED, ...HIDDEN_SEED, ...PLATFORM_SEED];
+    for (const e of ASK_EXAMPLES) {
+      const twin = seeds.find((s) => (e.context !== null && s.context === e.context) || (e.context === null && s.question === e.question));
+      expect(twin?.key, e.id).toBeUndefined();
     }
   });
 

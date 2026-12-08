@@ -85,6 +85,22 @@ export interface SessionValue {
   isClaimed(payment: PaymentView): boolean;
   /** Start again after a refused sign-in. */
   restart(options?: { dropJudgeCode?: boolean }): void;
+  /** True while a low-memory phone waits for the person to agree before the wallet starts. */
+  lowMemoryAsk: boolean;
+  /** The person chose to start the wallet anyway on a low-memory phone (remembered in this browser). */
+  startAnyway(): void;
+}
+
+const LOW_MEMORY_OK_KEY = 'blitz.lowMemoryOk';
+/** Chrome's navigator.deviceMemory rounds down, so under 2 means 1 GB or less. */
+function lowMemoryDevice(): boolean {
+  const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (!(typeof memory === 'number' && memory < 2)) return false;
+  try {
+    return window.localStorage.getItem(LOW_MEMORY_OK_KEY) !== '1';
+  } catch {
+    return true;
+  }
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -146,6 +162,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const claims = useRef<Set<string>>(new Set());
   const fastUntil = useRef(0);
   const wake = useRef<(() => void) | null>(null);
+  const [lowMemoryAsk, setLowMemoryAsk] = useState(false);
+  const agreed = useRef<(() => void) | null>(null);
+  const startAnyway = useCallback(() => {
+    try {
+      window.localStorage.setItem(LOW_MEMORY_OK_KEY, '1');
+    } catch {
+      // not kept: asked again next time
+    }
+    setLowMemoryAsk(false);
+    agreed.current?.();
+    agreed.current = null;
+  }, []);
 
   // ---- sign in (one at a time, shared by start-up and by "session expired") ----
   const signIn = useCallback(
@@ -375,6 +403,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setPaused(cfg.paused);
 
       setStep('wallet');
+      // A phone with 1 GB of memory or less may freeze running the wallet: say so first, start only if they agree.
+      if (lowMemoryDevice()) {
+        setLowMemoryAsk(true);
+        await new Promise<void>((resolve) => {
+          agreed.current = resolve;
+        });
+        if (!alive) return;
+      }
       let info: WalletInfo;
       try {
         info = await wallet.start({
@@ -507,8 +543,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       release,
       isClaimed,
       restart,
+      lowMemoryAsk,
+      startAnyway,
     }),
     [
+      lowMemoryAsk,
+      startAnyway,
       step,
       blocker,
       config,

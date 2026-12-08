@@ -35,7 +35,7 @@ export function Gate({ children }: { children: ReactNode }) {
 const ORDER: BootStep[] = ['server', 'wallet', 'signin', 'ready'];
 
 function StartProgress() {
-  const { step, serverOnline, paused, walletState } = useSession();
+  const { step, serverOnline, paused, walletState, lowMemoryAsk } = useSession();
   const at = ORDER.indexOf(step);
 
   // When the current step began, to show how long the person has been waiting.
@@ -125,7 +125,7 @@ function StartProgress() {
           </Notice>
         )}
         {step === 'wallet' && <LowMemoryNotice />}
-        {serverOnline && !paused && step === 'wallet' && elapsed > 25 && (
+        {serverOnline && !paused && step === 'wallet' && !lowMemoryAsk && elapsed > 25 && (
           <Notice tone="wait" title="The wallet is taking longer than usual">
             <p>
               A slow connection can do this the first time. If nothing changes in a minute, reload the page: it
@@ -139,19 +139,26 @@ function StartProgress() {
 }
 
 /**
- * Phones with little memory may struggle to run the wallet. The wallet still starts: this only says what to
- * expect and what helps. navigator.deviceMemory exists in Chrome; it rounds down, so under 2 means 1 GB or less.
+ * Phones with 1 GB of memory or less may freeze running the wallet. The wallet waits here until the person
+ * chooses to start it (session.tsx asks before starting; the choice is remembered in this browser).
  */
 function LowMemoryNotice() {
-  const [low, setLow] = useState(false);
-  useEffect(() => {
-    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-    setLow(typeof memory === 'number' && memory < 2);
-  }, []);
-  if (!low) return null;
+  const { lowMemoryAsk, startAnyway } = useSession();
+  if (!lowMemoryAsk) return null;
   return (
-    <Notice tone="wait" title="This device has little memory">
-      <p>The wallet may start slowly or stop. Closing other apps and tabs helps. If it stops, reload the page.</p>
+    <Notice
+      tone="wait"
+      title="This phone has little memory"
+      actions={
+        <Button size="md" onClick={startAnyway}>
+          Start anyway
+        </Button>
+      }
+    >
+      <p>
+        The wallet may start slowly, freeze or stop on this phone. Closing other apps and tabs first helps. A phone
+        with more memory, or a computer, works better.
+      </p>
     </Notice>
   );
 }
@@ -233,10 +240,10 @@ function UnsupportedView() {
     why === 'not_secure'
       ? 'This page was opened over a plain (not secure) link. The wallet only runs on a secure link, one that starts with https.'
       : why === 'not_isolated'
-        ? 'This page was opened without the safety settings the wallet needs. That is our mistake, not yours.'
+        ? 'This page did not get the safety settings the wallet needs. If you opened it from inside another app (a chat or social app), open it in Chrome itself. If it still does not work, it is our mistake, not yours.'
         : device === 'iphone'
-          ? 'Browsers on iPhone and iPad do not give the page what the wallet needs yet.'
-          : 'This browser is too old, or it turns off what the wallet needs.';
+          ? 'We have not yet got the wallet working on iPhone and iPad.'
+          : 'This browser is too old, or it turns off what the wallet needs. Apps that open links inside themselves often do this.';
   const instead =
     device === 'iphone'
       ? 'Open this link in Chrome on an Android phone or on a computer'

@@ -12,7 +12,7 @@ export function setLanguages(w: WorkerRow, body: Record<string, unknown>): Worke
   if (!Array.isArray(raw)) return fail(400, 'bad_languages', 'Send languages as a list, for example ["hi", "ta"].');
   const list: LanguageCode[] = [];
   for (const x of raw) {
-    if (typeof x !== 'string' || !(x in LANGUAGES)) return fail(400, 'bad_languages', 'One of these is not a language we list.');
+    if (typeof x !== 'string' || !Object.hasOwn(LANGUAGES, x)) return fail(400, 'bad_languages', 'One of these is not a language we list.');
     if (!list.includes(x as LanguageCode)) list.push(x as LanguageCode);
   }
   if (list.length > MAX_WORKER_LANGUAGES) return fail(400, 'bad_languages', `Pick at most ${MAX_WORKER_LANGUAGES} languages.`);

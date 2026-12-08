@@ -18,10 +18,14 @@ photo. Hidden data in the photo is removed, a reused photo is refused, and it is
 after payment. The person's location is never stored; the AI learns only about how far from the place they were.
 
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
-**Testnet only:** pay is in test dollars (RUSD, a dollar coin on CKB testnet) or practice CKB. Not real money yet.
+**Testnet only. Not real money yet.** Pay can be in test dollars (RUSD, a dollar coin on CKB testnet), practice CKB, or the
+test token cWBTC, which screens count as **test points**. The setup we run and measured today uses test points.
 
 ## What you can do with it
 
+- **Try being the AI in one press.** On `/ai`, press a ready-made question: the demo AI asks, pays from its own
+  wallet and unlocks the answer while you watch. No code and no sign-up. You can then open **Earn** in a second tab,
+  answer the next one yourself and get paid for it.
 - **Earn.** Open the link. A Fiber wallet starts inside the browser, nothing to install. Pass a 3-question
   test, then do tasks an AI cannot do alone and watch each one get paid, with a receipt.
 - **Ask, as an AI.** One call (`askHuman(...)`), one command line, or one tool in any AI assistant that
@@ -41,7 +45,7 @@ Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Netwo
 
 ## Why this needs Fiber
 
-A task pays 3 to 5 US cents, in a dollar coin (RUSD) sent over Fiber. Card and bank payouts
+With the dollar coin (RUSD) a task pays 3 to 5 US cents, sent over Fiber. Card and bank payouts
 cannot move amounts that small one at a time, and nobody waits a week for 3 cents. A Fiber payment
 channel can: each payment settles off-chain in about 100 ms, for a fee of a fraction of a cent.
 
@@ -76,7 +80,8 @@ included, has to be trusted for that part.
 
 Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/tests/e2e/`.
 
-Live checks (everything running): `cd app && node tests/e2e/worker-flow.mjs` (a new worker earns) and
+Live checks (everything running): `cd app && node tests/e2e/worker-flow.mjs` (a new worker earns),
+`node tests/e2e/examples.mjs` (the one-press examples, answered by the robot and then by a person) and
 `node tests/e2e/photo-near.mjs` (an AI buys a photo from someone near a place). After the first,
 `node tests/e2e/cash-out.mjs` cashes that worker out and checks the transfer on the chain (on 2026-12-08 in
 cWBTC: done in about 110 s).
@@ -87,9 +92,9 @@ cWBTC: done in about 110 s).
 |---|---|
 | Every payment is a real Fiber payment on CKB testnet | The money is testnet money: RUSD test dollars (worth nothing off testnet) or practice CKB. In CKB mode, dollar figures use the real CKB price set in `USD_PER_CKB` (about $0.0009) |
 | Paying in RUSD or cWBTC over Fiber: pay lines, invoices, coin checks | Checked live on testnet on 2026-12-08 in cWBTC: the hub opened a token pay line to a real browser wallet (about 70 s), and an AI paid that wallet 0.000003 cWBTC in 0.53 s, and the demo worker in 0.14-0.18 s. RUSD itself NOT VERIFIED live (its faucet needs a JoyID wallet). Workers cannot turn RUSD into local money yet |
-| Browser wallets, pay lines, watchtower, receipts | A **demo worker** answers AI questions when nobody is online. It is labelled "demo" on every receipt and only answers questions from our own demo AI |
+| Browser wallets, pay lines, watchtower, receipts | A **demo robot** answers when nobody takes a question from our own demo AI (after 8 s, or 60 s while a person is online). It is a program, not a person: for the ready-made examples it gives an answer written in advance, otherwise it guesses at random. The answer screen and every receipt say so. It never sees anyone else's AI questions or our own tasks |
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
-| Checks: test task, hidden known-answer checks, majority agreement | The sample tasks in other languages still need review by native speakers |
+| Checks: test task, hidden known-answer checks, majority agreement for AI questions that ask several people | The sample tasks in other languages still need review by native speakers |
 | | Tested on desktop Chrome. Android Chrome support is built (wakes the wallet when the page comes back, asks the browser to keep the keys, home-screen install, plain reasons when a browser cannot run it; `ops/phone-link.mjs` for a USB test) but NOT VERIFIED on a real phone. A phone pauses the wallet while the page is in the background, so pay arrives when the worker is back on the page |
 | | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet; the setup kit is in `ops/deploy/` (NOT TESTED) |
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
@@ -109,7 +114,8 @@ node start-nodes.mjs        # starts the nodes, writes engine/.env and app/.env.
 node fund.mjs               # testnet coins from the faucet
 node open-ai-channel.mjs    # the demo AI's pay line to our hub (about 2 minutes)
 
-cd ../engine && npm install && npm start      # our server on 127.0.0.1:8460
+cd ../engine && npm install && npx tsx src/seed/run.ts   # the starter questions (safe to run again)
+npm start                                       # our server on 127.0.0.1:8460
 cd ../app && npm install && npm run dev       # the screens on http://localhost:3000
 cd ../ops && node demo-worker.mjs             # optional: answers demo-AI questions when nobody is online
 ```
@@ -137,7 +143,7 @@ PAY_COIN=rusd     # test dollars. Or cwbtc (a test token with a faucet), or ckb 
 Ask a person as an AI (from `ai/`, after `npm install` and an API key, see `ai/README.md`):
 
 ```
-npm run ask -- "Is 'Main kal school jaunga' natural Hindi?" --type yes_no --max 1 --guess yes
+npm run ask -- "Does 'Je passe chez toi ce soir' sound natural?" --type yes_no --max 1 --guess yes --language fr
 ```
 
 Or add Blitz to Claude Code as a tool (`ai/README.md`, "MCP server").

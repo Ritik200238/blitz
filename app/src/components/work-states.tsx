@@ -33,7 +33,7 @@ export function CoinsDenied({ worker }: { worker: WorkerView }) {
         </p>
       ) : (
         <p>
-          Every new wallet needs starting coins from us to open a pay line, and we only have enough practice
+          Every new wallet needs starting coins from us to open a pay line, and we only have enough test
           money to set up a limited number of new workers each day. Today&apos;s are used up. Please try again
           tomorrow: your passed test is saved with this wallet.
         </p>
@@ -75,7 +75,10 @@ export function Blocked({ worker }: { worker: WorkerView }) {
   );
 }
 
-/** After a cash out the pay line is gone; say so instead of showing tasks that could not be paid. */
+/**
+ * No pay line, so no paid work for now. It can close for more than one reason (a cash out, a wallet restore, the other
+ * side), and our server opens a new one afterwards: so say neither "you cashed out" nor "closed for good".
+ */
 export function PayLineClosed({ worker }: { worker: WorkerView }) {
   const closing = worker.payLineState === 'closing';
   return (
@@ -90,10 +93,14 @@ export function PayLineClosed({ worker }: { worker: WorkerView }) {
     >
       <p>
         {closing
-          ? 'You cashed out. The money on your pay line is on its way to your own wallet address.'
-          : 'You cashed out. The money that was on your pay line was sent to your own wallet address.'}
+          ? 'The money on it is on its way to your own wallet address.'
+          : 'The money that was on it went to your own wallet address.'}
       </p>
-      <p>Tasks are closed for this wallet, because there is no pay line to pay you through.</p>
+      <p>
+        Tasks wait until there is a pay line to pay you through. A new one opens by itself while this page is open
+        (after three closes in one day, the next day).
+      </p>
+      {worker.payLineError && <p>{worker.payLineError}</p>}
       <QueuedLine worker={worker} />
     </Notice>
   );

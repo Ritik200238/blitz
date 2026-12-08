@@ -1,0 +1,172 @@
+// Prepaid AI keys (flows/prepaid.ts): ask with just a key, our hub pays the workers, the balance pays for it.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createPayment } from '../../src/accounts/pay.ts';
+import { UNITS_PER_COIN } from '../../src/contract.ts';
+import { getDb, resetDbForTests } from '../../src/db.ts';
+import { setHubForTests, type Hub, type InvoiceStatus } from '../../src/fiber/hub.ts';
+import { grantBalance, prepaidBalance, setPrepaid, topupStep } from '../../src/flows/prepaid.ts';
+import { addAnswer, ask, call, events, newClient, paid, setTaskState, status, taskRow, YES, type Client } from './helpers.ts';
+
+const Q = { question: 'Is this sentence natural English?', answerType: 'yes_no', maxPrice: YES };
+
+function prepaidClient(coins = 0): Client {
+  const c = newClient('Prepaid AI');
+  setPrepaid(c.id, true);
+  if (coins > 0) grantBalance(c.id, coins, null);
+  return c;
+}
+
+/** The accounts part: an answer passes, and its payment row is made as the real code makes it. */
+function pass(taskId: string, value: unknown): string {
+  const a = addAnswer(taskId, value, 'passed');
+  return createPayment({ answerId: a.answerId, workerId: a.workerId, taskId, taskKind: 'ai', price: taskRow(taskId).price }).paymentId;
+}
+
+/** A hub that makes invoices and reports their status from a table the test controls. */
+function fakeHub(statuses: Map<string, InvoiceStatus>) {
+  const made: { amount: number; udt: unknown }[] = [];
+  let n = 0;
+  const hub = {
+    newInvoice: async (p: { amount: number | bigint; udtTypeScript?: unknown }) => {
+      n += 1;
+      const hash = `0x${n.toString(16).padStart(64, '0')}`;
+      statuses.set(hash, 'Open');
+      made.push({ amount: Number(p.amount), udt: p.udtTypeScript ?? null });
+      return { invoice_address: `fibt${n}test`, invoice: { currency: 'Fibt', data: { timestamp: '0x0', payment_hash: hash, attrs: [] } } };
+    },
+    getInvoice: async (hash: string) => ({ invoice_address: 'x', status: statuses.get(hash) ?? 'Open' }),
+  } as unknown as Hub;
+  return { hub, made };
+}
+
+beforeEach(() => {
+  resetDbForTests();
+  setHubForTests(null);
+});
+
+describe('prepaid keys', () => {
+  it('a question needs enough free balance, held for every worker it could pay', async () => {
+    const c = prepaidClient();
+    const refused = await ask(c, Q);
+    expect(refused.status).toBe(402);
+    expect(refused.json.error).toBe('balance_low');
+
+    grantBalance(c.id, YES / UNITS_PER_COIN, 'test');
+    const ok = await ask(c, Q);
+    expect(ok.status).toBe(202);
+    expect(ok.json.prepaid).toBe(true);
+    expect(prepaidBalance(c.id)).toMatchObject({ balance: YES, held: YES, available: 0 });
+    // A second question cannot use the same balance.
+    expect((await ask(c, Q)).status).toBe(402);
+  });
+
+  it('a passed answer: our hub pays the worker, the balance is charged, the answer comes back directly', async () => {
+    const c = prepaidClient(1);
+    const { json } = await ask(c, Q);
+    const taskId = json.taskId as string;
+    expect((await status(c, taskId)).status).toBe(202);
+
+    const paymentId = pass(taskId, true);
+    const p = getDb().prepare('SELECT payer, amount FROM payments WHERE id = ?').get(paymentId);
+    expect(p).toEqual({ payer: 'server', amount: YES });
+
+    const done = await status(c, taskId);
+    expect(done.status).toBe(200);
+    expect(done.json).toMatchObject({ status: 'settled', paid: YES, receipts: [paymentId], answers: [true], prepaid: true });
+    expect(done.header).toBeNull(); // no 402, no invoice
+    expect(prepaidBalance(c.id)).toMatchObject({ balance: UNITS_PER_COIN - YES, held: 0, available: UNITS_PER_COIN - YES });
+    // Asking again gives the same answer and charges nothing more.
+    expect((await status(c, taskId)).json.paid).toBe(YES);
+    expect(prepaidBalance(c.id).balance).toBe(UNITS_PER_COIN - YES);
+  });
+
+  it('three workers: every passed answer is charged once and all come back', async () => {
+    const c = prepaidClient(2);
+    const taskId = (await ask(c, { ...Q, workers: 3 })).json.taskId as string;
+    expect(prepaidBalance(c.id).held).toBe(YES * 5); // up to 5 people if they disagree
+    pass(taskId, true);
+    pass(taskId, true);
+    expect((await status(c, taskId)).status).toBe(202);
+    pass(taskId, false);
+    setTaskState(taskId, 'answered');
+    const done = await status(c, taskId);
+    expect(done.json).toMatchObject({ status: 'settled', paid: 3 * YES, answers: [true, true, false] });
+    expect(prepaidBalance(c.id)).toMatchObject({ balance: 2 * UNITS_PER_COIN - 3 * YES, held: 0 });
+  });
+
+  it('there is no proof step for a prepaid question', async () => {
+    const c = prepaidClient(1);
+    const taskId = (await ask(c, Q)).json.taskId as string;
+    const res = await paid(c, taskId, [{ paymentHash: `0x${'a'.repeat(64)}`, preimage: `0x${'b'.repeat(64)}` }]);
+    expect(res.status).toBe(409);
+  });
+
+  it('a question nobody answers in time ends and lets go of its hold', async () => {
+    const c = prepaidClient(1);
+    const taskId = (await ask(c, Q)).json.taskId as string;
+    expect(prepaidBalance(c.id).held).toBe(YES);
+    getDb().prepare('UPDATE tasks SET expires_at = 1 WHERE id = ?').run(taskId);
+    expect((await status(c, taskId)).status).toBe(410);
+    expect(prepaidBalance(c.id)).toMatchObject({ balance: UNITS_PER_COIN, held: 0 });
+  });
+
+  it('a key with its own node is not touched: the AI still pays each invoice', async () => {
+    const own = newClient('Own node');
+    const taskId = (await ask(own, Q)).json.taskId as string;
+    const paymentId = pass(taskId, true);
+    expect(getDb().prepare('SELECT payer FROM payments WHERE id = ?').get(paymentId)).toEqual({ payer: 'ai' });
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM prepaid_moves').get()).toEqual({ n: 0 });
+    expect((await call('POST', '/prepaid/topup', own.headers, { amount: 1 })).status).toBe(409);
+  });
+
+  it('top-up: one hub invoice in the pay coin; paid -> credited once; expired -> never', async () => {
+    const statuses = new Map<string, InvoiceStatus>();
+    const { hub, made } = fakeHub(statuses);
+    setHubForTests(hub);
+    const c = prepaidClient();
+
+    const bad = await call('POST', '/prepaid/topup', c.headers, { amount: -1 });
+    expect(bad.status).toBe(422);
+
+    const res = await call('POST', '/prepaid/topup', c.headers, { amount: 2 });
+    expect(res.status).toBe(201);
+    const { topup } = (await res.json()) as { topup: { id: string; paymentHash: string; amount: number; state: string } };
+    expect(topup).toMatchObject({ amount: 2 * UNITS_PER_COIN, state: 'open' });
+    expect(made).toEqual([{ amount: 2 * UNITS_PER_COIN, udt: null }]); // CKB in tests: no token script
+
+    await topupStep();
+    expect(prepaidBalance(c.id).balance).toBe(0);
+    statuses.set(topup.paymentHash, 'Received');
+    await topupStep();
+    expect(prepaidBalance(c.id).balance).toBe(0);
+    statuses.set(topup.paymentHash, 'Paid');
+    await topupStep();
+    await topupStep();
+    expect(prepaidBalance(c.id).balance).toBe(2 * UNITS_PER_COIN);
+    expect(events('prepaid.topped_up')).toHaveLength(1);
+
+    const second = (await (await call('POST', '/prepaid/topup', c.headers, { amount: 1 })).json()) as { topup: { paymentHash: string } };
+    statuses.set(second.topup.paymentHash, 'Expired');
+    await topupStep();
+    expect(prepaidBalance(c.id).balance).toBe(2 * UNITS_PER_COIN);
+
+    const view = (await (await call('GET', '/prepaid', c.headers)).json()) as { prepaid: boolean; available: number; topups: { state: string }[] };
+    expect(view.prepaid).toBe(true);
+    expect(view.available).toBe(2 * UNITS_PER_COIN);
+    expect(view.topups.map((t) => t.state)).toEqual(['expired', 'paid']);
+  });
+
+  it('the admin makes a prepaid key and adds test balance', async () => {
+    const admin = { authorization: 'Bearer test-admin', 'content-type': 'application/json' };
+    const { config } = await import('../../src/config.ts');
+    config.ADMIN_PASSWORD = 'test-admin';
+    const made = await call('POST', '/admin/ai-clients', admin, { name: 'Builder', prepaid: true });
+    expect(made.status).toBe(201);
+    const key = (await made.json()) as { id: string; apiKey: string; prepaid: boolean };
+    expect(key.prepaid).toBe(true);
+    const granted = await call('POST', `/admin/ai-clients/${key.id}/grant`, admin, { amount: 3 });
+    expect(((await granted.json()) as { available: number }).available).toBe(3 * UNITS_PER_COIN);
+    const res = await ask({ id: key.id, apiKey: key.apiKey, headers: { authorization: `Bearer ${key.apiKey}`, 'content-type': 'application/json' } }, Q);
+    expect(res.status).toBe(202);
+  });
+});

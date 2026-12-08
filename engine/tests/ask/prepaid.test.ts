@@ -1,6 +1,7 @@
 // Prepaid AI keys (flows/prepaid.ts): ask with just a key, our hub pays the workers, the balance pays for it.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createPayment } from '../../src/accounts/pay.ts';
+import { expireOverdueAsks } from '../../src/flows/ask.ts';
 import { paymentView } from '../../src/accounts/views.ts';
 import { UNITS_PER_COIN } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
@@ -112,6 +113,22 @@ describe('prepaid keys', () => {
     getDb().prepare('UPDATE tasks SET expires_at = 1 WHERE id = ?').run(taskId);
     expect((await status(c, taskId)).status).toBe(410);
     expect(prepaidBalance(c.id)).toMatchObject({ balance: UNITS_PER_COIN, held: 0 });
+  });
+
+  it('charged answers are never lost when the time runs out before the AI looks (sweep or status)', async () => {
+    const c = prepaidClient(1);
+    // The sweep another AI's request runs: it must settle, not expire, a question with a charged answer.
+    const t1 = (await ask(c, Q)).json.taskId as string;
+    pass(t1, true);
+    getDb().prepare('UPDATE tasks SET expires_at = 1 WHERE id = ?').run(t1);
+    expireOverdueAsks();
+    expect((getDb().prepare('SELECT state FROM tasks WHERE id = ?').get(t1) as { state: string }).state).toBe('settled');
+    expect((await status(c, t1)).json).toMatchObject({ status: 'settled', answers: [true], paid: YES });
+    // Safety net: one already marked expired (by older code) still hands over what was charged.
+    const t2 = (await ask(c, Q)).json.taskId as string;
+    pass(t2, false);
+    setTaskState(t2, 'expired');
+    expect((await status(c, t2)).json).toMatchObject({ status: 'settled', answers: [false], paid: YES });
   });
 
   it('a key with its own node is not touched: the AI still pays each invoice', async () => {

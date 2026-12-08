@@ -363,7 +363,23 @@ function payDeadline(task: AskTaskRow): number {
   return r.last === null ? base : Math.max(base, r.last + ASK_LIMITS.payWindowMs);
 }
 
+/**
+ * A prepaid question whose time ran out after some answers were already charged to the AI's balance: the AI paid
+ * for those, so it gets them (settled), never "expired". Returns true when it did that.
+ */
+function settleChargedPrepaid(task: AskTaskRow): boolean {
+  if (task.prepaid !== 1) return false;
+  const done = prepaidAnswers(task.id);
+  if (done.values.length === 0) return false;
+  const moved = getDb()
+    .prepare("UPDATE tasks SET state = 'settled', settled_at = ? WHERE id = ? AND state IN ('open', 'answered', 'expired')")
+    .run(now(), task.id);
+  if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged, late: true });
+  return true;
+}
+
 function markExpired(task: AskTaskRow): void {
+  if (settleChargedPrepaid(task)) return;
   const done = getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ? AND state IN ('open', 'answered')").run(task.id);
   if (done.changes === 0) return;
   logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id });
@@ -479,6 +495,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
     return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, prepaid: true } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
+    if (settleChargedPrepaid(task)) return settledStatus(task.id);
     const moved = getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ? AND state IN ('open', 'answered')").run(task.id);
     if (moved.changes > 0) logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true });
     return { http: 410, body: { status: 'expired' } };
@@ -492,6 +509,8 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
   if (!task) return null;
   if (task.state === 'settled') return settledStatus(task.id);
   if (task.state === 'no_agreement') return { http: 422, body: { status: 'no_agreement' } };
+  // Safety net: a prepaid question marked expired that has charged answers still hands them over.
+  if (task.state === 'expired' && settleChargedPrepaid(task)) return settledStatus(task.id);
   if (task.state === 'expired' || task.state === 'cancelled') return { http: 410, body: { status: 'expired' } };
 
   if (task.prepaid === 1) return prepaidStatus(task);

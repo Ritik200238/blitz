@@ -26,9 +26,16 @@ export function LanguagePicker() {
       setAnswered(false);
     }
   }, []);
+  // The languages this browser is set to come first, so most people find theirs without looking.
+  const [own, setOwn] = useState<string[]>([]);
+  useEffect(() => {
+    setOwn(navigator.languages.map((l) => l.slice(0, 2).toLowerCase()));
+  }, []);
   if (!worker) return null;
 
   const showing = open || (saved.length === 0 && !answered);
+  const rank = (code: LanguageCode) => (own.indexOf(code) === -1 ? own.length : own.indexOf(code));
+  const ordered = [...LANGUAGE_CODES].sort((a, b) => rank(a) - rank(b));
   const chosen = picked ?? saved;
   const toggle = (code: LanguageCode) => {
     setError(null);
@@ -76,8 +83,8 @@ export function LanguagePicker() {
         speak the language. Pick up to {MAX_WORKER_LANGUAGES}. Be honest: we mix in checks, and people who fail them are
         stopped.
       </p>
-      <div role="group" aria-labelledby="langs-title" className="mt-4 flex flex-wrap gap-2">
-        {LANGUAGE_CODES.map((code) => {
+      <div role="group" aria-labelledby="langs-title" className="mt-4 flex max-h-56 flex-wrap gap-2 overflow-y-auto">
+        {ordered.map((code) => {
           const on = chosen.includes(code);
           const lang = LANGUAGES[code];
           return (

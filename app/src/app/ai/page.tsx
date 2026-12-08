@@ -44,6 +44,9 @@ function parsePoint(text: string): { lat: number; lng: number } | null {
   return Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
+/** A long answer (a chosen name) is set smaller on a phone, so no word is cut in half in its column. */
+const answerSize = (text: string) => (text.split(' ').some((word) => word.length > 6) ? 'text-xl sm:text-3xl' : 'text-3xl');
+
 const TONE_DOT: Record<Tone, string> = { plain: 'bg-ink-3', wait: 'bg-wait', money: 'bg-money', bad: 'bg-bad' };
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -323,12 +326,12 @@ export default function BeTheAiPage() {
                 <div className="mt-4 grid grid-cols-2 gap-4">
                   <div>
                     <p className="text-sm text-ink-2">{allRobot ? 'The robot said' : 'The human said'}</p>
-                    <p className="mt-1 break-words text-3xl font-black text-ink">{answerWords(asked.type, result.answer, asked.options)}</p>
+                    <p className={`mt-1 break-words font-black text-ink ${answerSize(answerWords(asked.type, result.answer, asked.options))}`}>{answerWords(asked.type, result.answer, asked.options)}</p>
                     {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-2">{result.votes} of {result.workers} people agreed</p>}
                   </div>
                   <div>
                     <p className="text-sm text-ink-2">The AI guessed</p>
-                    <p className={`mt-1 break-words text-3xl font-black ${asked.guess === null ? 'text-ink-2' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
+                    <p className={`mt-1 break-words font-black ${answerSize(answerWords(asked.type, asked.guess, asked.options))} ${asked.guess === null ? 'text-ink-2' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
                     {asked.guess !== null && !robot && <p className="text-sm text-ink-2">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
                   </div>
                 </div>

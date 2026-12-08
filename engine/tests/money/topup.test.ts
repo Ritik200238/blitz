@@ -10,8 +10,8 @@ vi.mock('../../src/fiber/chain-balance.ts', () => ({
   },
 }));
 
-process.env.PAY_COIN = 'cwbtc';
-process.env.START_COINS_CKB = '';
+vi.stubEnv('PAY_COIN', 'cwbtc');
+vi.stubEnv('START_COINS_CKB', '');
 
 let h: typeof import('./helpers.ts');
 let ob: typeof import('../../src/flows/onboarding.ts');

@@ -1,6 +1,6 @@
 // Getting a new worker ready to be paid (BUILD-PLAN phase 3). Driven by the ticker.
 //
-//   test passed -> starting coins (on-chain, ~35 s) -> pay line from the hub (~50-80 s) -> queued pay released
+//   test passed (judges: signed in) -> starting coins (on-chain, ~20 s) -> pay line from the hub (~50-170 s) -> queued pay released
 //
 // Two lanes, each a function the ticker calls again and again and never runs twice at once:
 //   coinsStep()   coins_state:   none -> sending -> sent -> confirmed | failed | denied
@@ -102,6 +102,12 @@ function lostLongEnough(tx: string, st: TxStatus): boolean {
   unknownStreak.set(tx, n);
   return n >= LOST_ANSWERS;
 }
+
+/**
+ * Whose wallet we set up now: everyone who passed the test, and judges from the moment they sign in, so their setup
+ * runs while they take the test (PRD 4.3). Judge codes are ours to hand out, so nobody else gets coins unearned.
+ */
+const MAY_SET_UP = "(test_state = 'passed' OR (judge_code IS NOT NULL AND test_state != 'failed'))";
 
 const workersWhere = (where: string, ...args: unknown[]): WorkerRow[] =>
   getDb().prepare(`SELECT * FROM workers WHERE ${where} ORDER BY created_at, rowid`).all(...args) as WorkerRow[];
@@ -281,7 +287,7 @@ async function sendToWaiting(): Promise<void> {
   const db = getDb();
   // A daily-cap "no" is looked at again on every pass: tomorrow there is room again.
   const waiting = workersWhere(
-    "test_state = 'passed' AND blocked = 0 AND (coins_state = 'none' OR (coins_state = 'denied' AND coins_denied_reason = 'daily_cap'))",
+    `${MAY_SET_UP} AND blocked = 0 AND (coins_state = 'none' OR (coins_state = 'denied' AND coins_denied_reason = 'daily_cap'))`,
   );
   if (waiting.length === 0) return;
 
@@ -362,7 +368,7 @@ async function topUpForCoin(): Promise<void> {
   if (!PAY.udt || sendHeldBecause()) return;
   const db = getDb();
   const due = workersWhere(
-    "test_state = 'passed' AND blocked = 0 AND coins_state = 'confirmed' AND COALESCE(coins_coin, 'ckb') != ? AND channel_state IN ('none','failed','closed')",
+    `${MAY_SET_UP} AND blocked = 0 AND coins_state = 'confirmed' AND COALESCE(coins_coin, 'ckb') != ? AND channel_state IN ('none','failed','closed')`,
     PAY.id,
   ).slice(0, MAX_COIN_OUTPUTS);
   if (due.length === 0) return;
@@ -521,7 +527,7 @@ async function openNext(): Promise<void> {
   const candidates = workersWhere(
     // For a token pay line, only once the worker's CKB was sized for it (starting coins or a top-up, see
     // topUpForCoin): with too little the worker's wallet aborts the funding, try after try.
-    "test_state = 'passed' AND coins_state = 'confirmed' AND blocked = 0 AND channel_state IN ('none','failed','closed') AND hub_connected = 1 AND (? = 'ckb' OR coins_coin = ?)",
+    `${MAY_SET_UP} AND coins_state = 'confirmed' AND blocked = 0 AND channel_state IN ('none','failed','closed') AND hub_connected = 1 AND (? = 'ckb' OR coins_coin = ?)`,
     PAY.id,
     PAY.id,
   ).filter((w) => syncedRecently(w.id, at) && dueForOpen(w, at));

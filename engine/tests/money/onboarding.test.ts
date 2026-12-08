@@ -64,6 +64,13 @@ describe('starting coins', () => {
     expect(funder.sends).toHaveLength(0);
   });
 
+  it('a judge is set up while still taking the test; a judge who failed it is left alone', async () => {
+    const taking = addWorker({ test_state: 'none', judge_code: 'J1' });
+    const failed = addWorker({ test_state: 'failed', judge_code: 'J1' });
+    await coinsStep();
+    expect([taking, failed].map((w) => worker(w.id).coins_state)).toEqual(['sent', 'none']);
+  });
+
   it('several workers at the same moment are paid by ONE transaction', async () => {
     const ws = [addWorker(), addWorker(), addWorker()];
     await coinsStep();

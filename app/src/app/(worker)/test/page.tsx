@@ -90,10 +90,17 @@ function TestFlow() {
           </Fact>
           <Fact term="Why">It keeps bots out, so the pay goes to real people.</Fact>
           <Fact term="Pay">The test itself is not paid. The tasks after it are.</Fact>
-          <Fact term="After you pass">
-            We send your wallet its starting coins and open your pay line. That usually takes 1 to 4 minutes,
-            and you can do tasks while it happens.
-          </Fact>
+          {worker.isJudge ? (
+            <Fact term="Meanwhile">
+              You came with a judge link, so we are already sending your starting coins and opening your pay line
+              while you take the test.
+            </Fact>
+          ) : (
+            <Fact term="After you pass">
+              We send your wallet its starting coins and open your pay line. That usually takes 1 to 4 minutes,
+              and you can do tasks while it happens.
+            </Fact>
+          )}
         </dl>
 
         <div className="mt-8">

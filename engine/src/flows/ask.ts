@@ -29,6 +29,7 @@ import { findJudgeCode } from '../judge/access.ts';
 import { fail } from '../session.ts';
 import { newId, newToken, normHash, sha256Hex } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
+import { screenOutWaitingAnswers } from '../accounts/tasks.ts';
 import { askEstimate } from './estimate.ts';
 import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
 
@@ -418,6 +419,7 @@ function markExpired(task: AskTaskRow): void {
   const done = getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ? AND state IN ('open', 'answered')").run(task.id);
   if (done.changes === 0) return;
   logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id });
+  screenOutWaitingAnswers(task.id);
   handOverUnoffered(task, 'the AI did not pay in time');
   flagUnproved(task);
 }

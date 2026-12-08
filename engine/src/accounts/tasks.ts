@@ -305,6 +305,36 @@ function answerAfterClose(w: WorkerRow, taskId: string, body: Record<string, unk
   };
 }
 
+/**
+ * A several-person question ran out of time before enough people agreed (common with a short sign-off). The
+ * answers that were waiting were honest work that can no longer be used, so they are treated like a screen-out:
+ * not passed, not used, and our server pays the small screen-out fee (same daily cap). Answers over the cap just
+ * fail with the plain reason. Called by the ask part when it marks the question expired.
+ */
+export function screenOutWaitingAnswers(taskId: string): void {
+  const db = getDb();
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as TaskRow | undefined;
+  if (!task) return;
+  const waiting = db
+    .prepare("SELECT id, worker_id FROM answers WHERE task_id = ? AND check_state = 'pending'")
+    .all(taskId) as { id: string; worker_id: string }[];
+  const at = now();
+  const usedToday = db.prepare("SELECT COUNT(*) AS n FROM answers WHERE worker_id = ? AND check_reason = ? AND submitted_at > ?");
+  const mark = db.prepare("UPDATE answers SET check_state = 'failed', check_reason = ? WHERE id = ? AND check_state = 'pending'");
+  db.transaction(() => {
+    for (const a of waiting) {
+      const n = (usedToday.get(a.worker_id, SCREENED_OUT, at - 24 * 60 * 60_000) as { n: number }).n;
+      if (n >= SCREEN_OUT_MAX_PER_DAY) {
+        if (mark.run('no_agreement', a.id).changes === 1) logEvent('answer.failed', { workerId: a.worker_id, taskId }, { reason: 'no_agreement' });
+        continue;
+      }
+      if (mark.run(SCREENED_OUT, a.id).changes !== 1) continue;
+      logEvent('answer.screened_out', { workerId: a.worker_id, taskId }, { taskState: 'expired', waiting: true });
+      createPayment({ answerId: a.id, workerId: a.worker_id, taskId, taskKind: task.kind, price: COINS[task.coin as CoinId].screenOutFee, payer: 'server' });
+    }
+  })();
+}
+
 function pass(task: TaskRow, answerId: string, workerId: string): void {
   logEvent('answer.passed', { workerId, taskId: task.id });
   createPayment({ answerId, workerId, taskId: task.id, taskKind: task.kind, price: task.price });

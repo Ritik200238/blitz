@@ -1,10 +1,11 @@
 // Native-speaker questions (language) and sign-offs (purpose: 'signoff'): what an AI may send, who sees the task,
 // and what the worker is told.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MAX_WORKER_LANGUAGES, SIGNOFF_DEADLINE, type TasksRes, type WorkerView } from '../../src/contract.ts';
+import { COINS, MAX_WORKER_LANGUAGES, SIGNOFF_DEADLINE, type TasksRes, type WorkerView } from '../../src/contract.ts';
+import { expireOverdueAsks } from '../../src/flows/ask.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { auth, readyWorker } from '../accounts/helpers.ts';
-import { app, ask, newClient, taskRow, YES, CHOICE } from './helpers.ts';
+import { addAnswer, app, ask, newClient, taskRow, YES, CHOICE } from './helpers.ts';
 
 beforeEach(() => {
   resetDbForTests();
@@ -75,6 +76,12 @@ describe('PUT /api/worker/languages', () => {
     expect((await setLanguages(w.token, many)).status).toBe(400);
     expect((await setLanguages(w.token, [])).status).toBe(200);
   });
+
+  it('refuses names that only look like languages to JavaScript', async () => {
+    const w = await readyWorker(app);
+    expect((await setLanguages(w.token, ['constructor'])).status).toBe(400);
+    expect((await setLanguages(w.token, ['toString', 'hi'])).status).toBe(400);
+  });
 });
 
 describe('sign-offs', () => {
@@ -126,6 +133,22 @@ describe('sign-offs', () => {
     expect(plain.json.error).toBe('bad_deadline');
     const odd = await ask(ai, { ...base, purpose: 'vote' });
     expect(odd.status).toBe(400);
+  });
+
+  it('a 3-person sign-off that runs out of time pays the answers left waiting a screen-out fee', async () => {
+    const ai = newClient();
+    const { json } = await ask(ai, { ...signoff, workers: 3, deadlineSeconds: 30 });
+    const taskId = json.taskId as string;
+    const a = addAnswer(taskId, true, 'pending');
+    const b = addAnswer(taskId, true, 'pending');
+    getDb().prepare('UPDATE tasks SET expires_at = ? WHERE id = ?').run(Date.now() - 1, taskId);
+    expireOverdueAsks();
+    expect(taskRow(taskId).state).toBe('expired');
+    for (const x of [a, b]) {
+      expect(getDb().prepare('SELECT check_state, check_reason FROM answers WHERE id = ?').get(x.answerId)).toEqual({ check_state: 'failed', check_reason: 'screened_out' });
+      const p = getDb().prepare('SELECT amount, payer FROM payments WHERE answer_id = ?').get(x.answerId);
+      expect(p).toEqual({ amount: COINS.ckb.screenOutFee, payer: 'server' });
+    }
   });
 
   it('a sign-off for one language goes only to its speakers', async () => {

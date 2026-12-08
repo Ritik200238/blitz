@@ -6,6 +6,7 @@ import { getDb } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { checkSwap, type SwapProblem } from '../fiber/swap.ts';
 import { parseJson } from '../util.ts';
+import { lockedPayload } from '../accounts/views.ts';
 
 export const SWAP_BLOCK_REASON =
   'Your wallet locked a different answer from the one you gave, so new tasks are stopped for this wallet. Our team will look at it.';
@@ -25,11 +26,14 @@ export interface PaidRow {
 /** The answer this payment is for, as the wallet was asked to lock it. */
 function lockedAnswerOf(p: PaidRow): LockedAnswerPayload | null {
   const r = getDb()
-    .prepare('SELECT t.answer_type AS type, a.value AS value FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?')
-    .get(p.answer_id) as { type: string; value: string | null } | undefined;
+    .prepare(
+      `SELECT t.answer_type AS type, a.value AS value, (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo
+       FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.id = ?`,
+    )
+    .get(p.answer_id) as { type: string; value: string | null; photo: string | null } | undefined;
   const value = r ? parseJson<AnswerValue>(r.value) : null;
   if (!r || value == null) return null;
-  return { taskId: p.task_id, answerId: p.answer_id, type: r.type as AnswerType, value };
+  return lockedPayload(p.task_id, p.answer_id, r.type as AnswerType, value, r.photo);
 }
 
 /** Problems only the worker's wallet can cause. A missing or wrong proof from the hub is not the worker's doing. */

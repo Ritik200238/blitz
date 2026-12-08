@@ -3,6 +3,7 @@
 //   POST /api/be-the-ai/ask           ask through the demo AI program   -> { taskId, state, timeline, result }
 //   GET  /api/be-the-ai/ask/:taskId   live timeline and result
 //   GET  /api/be-the-ai/status        the AI's spending limit, its pay line, the judge's budget
+//   GET  /api/be-the-ai/ask/:taskId/photo/:receiptId   a paid answer's photo (only once the AI has paid)
 //
 // This is the only way a web page can make the demo AI spend. Every call needs either
 //   - a judge code (header X-Judge-Code) whose reserved budget still covers the question, or
@@ -16,7 +17,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { config } from '../config.ts';
 import type { AnswerType, AnswerValue } from '../contract.ts';
-import { expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
+import { askPhoto, expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
 import { findJudgeCode } from '../judge/access.ts';
 import { clientIp, fail, isPaused, requireAdmin } from '../session.ts';
 import { logEvent } from '../events.ts';
@@ -43,6 +44,9 @@ export interface BeTheAiResult {
   receipts: string[];
   votes?: number;
   workers?: number;
+  /** Photo questions: SHA-256 of each paid answer's photo as the AI found it inside the unlocked answer
+   *  (same order as receipts; null when none). The page checks the photo it downloads against it. */
+  photos?: (string | null)[];
 }
 export interface BeTheAiAskRes {
   taskId: string | null;
@@ -147,6 +151,7 @@ function cleanResult(raw: unknown, answerType: AnswerType, optionCount: number):
     fee: isCount(r.fee) ? r.fee : 0,
     payMs: isCount(r.payMs) ? r.payMs : null,
     receipts: Array.isArray(r.receipts) ? r.receipts.filter(isId).slice(0, 10) : [],
+    ...(Array.isArray(r.photos) ? { photos: r.photos.slice(0, 10).map((p) => (typeof p === 'string' && /^[0-9a-f]{64}$/.test(p) ? p : null)) } : {}),
   };
   // Rule 6 once more: an answer leaves here only as a valid value for the question that was asked.
   if (r.ok === true && isValidAnswerValue(answerType, r.answer, optionCount)) {
@@ -197,8 +202,8 @@ beTheAiRoutes.post('/ask', async (c) => {
   }
   // The same checks as /api/ask, done here first so the judge gets a plain reason at once.
   const input = parseAskReq(body);
-  if (input.maxPrice < priceFor(input.answerType)) refusePrice(input);
-  const cost = priceFor(input.answerType) * input.workers;
+  if (input.maxPrice < priceFor(input.answerType, input.photo)) refusePrice(input);
+  const cost = priceFor(input.answerType, input.photo) * input.workers;
   const forward = {
     question: input.question,
     answerType: input.answerType,
@@ -209,6 +214,8 @@ beTheAiRoutes.post('/ask', async (c) => {
     ...(input.guess === null ? {} : { guess: input.guess }),
     ...(input.language === null ? {} : { language: input.language }),
     ...(input.purpose === 'signoff' ? { purpose: 'signoff', deadlineSeconds: Math.round(input.ttlMs / 1000) } : {}),
+    ...(input.photo ? { photo: true } : {}),
+    ...(input.near === null ? {} : { near: input.near }),
   };
 
   const start = async (): Promise<BeTheAiAskRes> => {
@@ -259,6 +266,21 @@ beTheAiRoutes.get('/ask/:taskId', async (c) => {
     // Broken stored JSON: show the result without the extras.
   }
   return c.json<BeTheAiAskRes>(cleanView(reply.json, { answerType: task.answer_type as AnswerType, options, guess }));
+});
+
+// The photo comes from our database, not through the demo AI program, and only for an answer the AI paid.
+beTheAiRoutes.get('/ask/:taskId/photo/:receiptId', (c) => {
+  const asker = whoIsAsking(c);
+  const task = findDemoAsk(c.req.param('taskId'));
+  if (!task || task.ai_client_id === null || (asker.kind === 'judge' && task.judge_code !== asker.code)) return fail(404, 'not_found', 'No such question.');
+  const r = askPhoto(task.id, c.req.param('receiptId'), task.ai_client_id);
+  if (r === null) return fail(404, 'not_found', 'No photo for that answer.');
+  if (r === 'not_paid') return fail(402, 'not_paid', 'The AI has not paid for this answer, so its photo stays locked.');
+  if (r === 'gone') return fail(410, 'photo_deleted', 'This photo was deleted: we keep photos for a few days after they are paid.');
+  return new Response(new Uint8Array(r.bytes), {
+    status: 200,
+    headers: { 'content-type': 'image/jpeg', 'x-photo-sha256': r.sha256, 'cache-control': 'private, no-store' },
+  });
 });
 
 beTheAiRoutes.get('/status', async (c) => {

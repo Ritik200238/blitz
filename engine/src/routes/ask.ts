@@ -4,6 +4,7 @@
 //   GET    /api/ask/:id        where it stands                     -> 202 waiting | 402 offers | 200 settled | 410 expired | 422 no_agreement
 //   POST   /api/ask/:id/paid   proof of payment for the offers     -> 200 settled (or the same answer GET would give)
 //   DELETE /api/ask/:id        take back a question nobody started -> 200 { status: 'cancelled' }
+//   GET    /api/ask/:id/photo/:receiptId   a paid answer's photo   -> 200 image/jpeg
 //
 // Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
 // The answer itself never passes through here: it travels locked inside each offer and only the
@@ -11,7 +12,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { AskEstimate, AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
-import { askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
+import { askPhoto, askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
 import { fail, isPaused, requireAiClient } from '../session.ts';
 import { cachedAskEstimate, isAnswerTypeParam } from '../flows/estimate.ts';
 
@@ -53,6 +54,18 @@ askRoutes.get('/:id', (c) => {
   const status = askStatus(c.req.param('id'), client.id);
   if (!status) return fail(404, 'not_found', 'No such question.');
   return sendStatus(c, status);
+});
+
+askRoutes.get('/:id/photo/:receiptId', (c) => {
+  const client = requireAiClient(c);
+  const r = askPhoto(c.req.param('id'), c.req.param('receiptId'), client.id);
+  if (r === null) return fail(404, 'not_found', 'No photo for that answer.');
+  if (r === 'not_paid') return fail(402, 'not_paid', 'Pay for this answer first; its photo unlocks with the payment.');
+  if (r === 'gone') return fail(410, 'photo_deleted', 'This photo was deleted: we keep photos for a few days after they are paid.');
+  return new Response(new Uint8Array(r.bytes), {
+    status: 200,
+    headers: { 'content-type': 'image/jpeg', 'x-photo-sha256': r.sha256, 'cache-control': 'private, no-store' },
+  });
 });
 
 askRoutes.post('/:id/paid', async (c) => {

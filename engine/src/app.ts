@@ -1,5 +1,6 @@
 // Builds the HTTP app. Tests import this and call app.request(...) without opening a port.
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { PHOTO_RULES } from './contract.ts';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { publicRoutes } from './routes/public.ts';
@@ -11,14 +12,18 @@ import { adminRoutes } from './routes/admin.ts';
 import { insideRoutes } from './routes/inside.ts';
 import { beTheAiRoutes } from './routes/be-the-ai.ts';
 
+/** The only route that takes a big body: POST /api/worker/tasks/:id/photo. */
+const PHOTO_ROUTE = /^\/api\/worker\/tasks\/[^/]+\/photo$/;
+
 export function buildApp() {
   const app = new Hono().basePath('/api');
   // One size limit for every call, read before any route: none needs more than a few KB (the biggest are an
-  // invoice upload and a sync with 200 settled hashes, both under 14 KB).
-  app.use(
-    '*',
-    bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'too_large', message: 'That request is too big.' }, 413) }),
-  );
+  // invoice upload and a sync with 200 settled hashes, both under 14 KB). The one exception is a photo for a
+  // photo task (PHOTO_RULES.maxBytes), and only on that one route.
+  const tooLarge = (c: Context) => c.json({ error: 'too_large', message: 'That request is too big.' }, 413);
+  const small = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
+  const photo = bodyLimit({ maxSize: PHOTO_RULES.maxBytes, onError: tooLarge });
+  app.use('*', (c, next) => (c.req.method === 'POST' && PHOTO_ROUTE.test(c.req.path) ? photo(c, next) : small(c, next)));
   app.get('/health', (c) => c.json({ ok: true }));
   app.route('/', publicRoutes);    // /config, /receipts/:id
   app.route('/worker', workerRoutes); // /worker/challenge, register, me, test, tasks, payments

@@ -262,6 +262,8 @@ export async function topupStep(): Promise<void> {
 export interface PrepaidAnswers {
   values: AnswerValue[];
   receipts: string[];
+  /** SHA-256 of each answer's photo, same order; null for an answer without one. */
+  photos: (string | null)[];
   charged: number;
 }
 
@@ -270,16 +272,17 @@ export function prepaidAnswers(taskId: string): PrepaidAnswers {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT a.value, p.id AS payment_id, p.amount FROM answers a
+      `SELECT a.value, p.id AS payment_id, p.amount, (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo FROM answers a
        JOIN payments p ON p.answer_id = a.id AND p.task_id = a.task_id AND p.payer = 'server'
        WHERE a.task_id = ? AND a.check_state = 'passed' AND a.value IS NOT NULL
          AND p.id IN (SELECT payment_id FROM prepaid_moves WHERE task_id = ? AND kind = 'spend')
        ORDER BY a.submitted_at, a.rowid`,
     )
-    .all(taskId, taskId) as { value: string; payment_id: string; amount: number }[];
+    .all(taskId, taskId) as { value: string; payment_id: string; amount: number; photo: string | null }[];
   return {
     values: rows.map((r) => JSON.parse(r.value) as AnswerValue),
     receipts: rows.map((r) => r.payment_id),
+    photos: rows.map((r) => r.photo),
     charged: rows.reduce((sum, r) => sum + r.amount, 0),
   };
 }

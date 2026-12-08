@@ -1,12 +1,14 @@
 // Worker routes, mounted at /api/worker. Thin on purpose: each handler finds out who is calling,
 // reads the body, and hands over to ../accounts. All rules live there and in ../checks.
 import { Hono } from 'hono';
-import type { ChallengeRes, OnChainRes, PaymentsRes } from '../contract.ts';
+import { PHOTO_RULES, type ChallengeRes, type OnChainRes, type PaymentsRes, type PhotoRes, type PositionRes } from '../contract.ts';
 import { readJsonObject } from '../accounts/http.ts';
 import { createChallenge, register } from '../accounts/login.ts';
 import { listTasks, startTask, submitAnswer } from '../accounts/tasks.ts';
 import { getTest, submitTest } from '../accounts/test-task.ts';
 import { setLanguages } from '../accounts/languages.ts';
+import { savePhoto } from '../accounts/photos.ts';
+import { setPosition } from '../accounts/position.ts';
 import { paymentViewsForWorker, workerView } from '../accounts/views.ts';
 import { fail, requireWorker } from '../session.ts';
 import { onChainBalance } from '../fiber/chain-balance.ts';
@@ -42,6 +44,24 @@ workerRoutes.post('/tasks/:id/start', (c) => c.json(startTask(requireWorker(c), 
 workerRoutes.post('/tasks/:id/answer', async (c) => {
   const w = requireWorker(c);
   return c.json(submitAnswer(w, c.req.param('id'), await readJsonObject(c)));
+});
+
+// The photo for a photo task, as raw JPEG bytes (app.ts lets this one route be bigger than 16 KB).
+workerRoutes.post('/tasks/:id/photo', async (c) => {
+  const w = requireWorker(c);
+  const type = (c.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+  if (type !== 'image/jpeg') return fail(400, 'not_a_photo', 'Send the photo as image/jpeg.');
+  const body = new Uint8Array(await c.req.arrayBuffer());
+  if (body.byteLength > PHOTO_RULES.maxBytes) return fail(400, 'photo_too_big', 'That photo is too big. Please take it again.');
+  const t = Number(c.req.header('x-photo-taken-at'));
+  const takenAt = Number.isSafeInteger(t) && t > 0 ? t : null;
+  return c.json<PhotoRes>(savePhoto(w, c.req.param('id'), body, takenAt));
+});
+
+// Kept in memory only, for a short while (accounts/position.ts).
+workerRoutes.put('/position', async (c) => {
+  const w = requireWorker(c);
+  return c.json<PositionRes>(setPosition(w.id, await readJsonObject(c)));
 });
 
 workerRoutes.get('/payments', (c) => c.json<PaymentsRes>({ payments: paymentViewsForWorker(requireWorker(c).id) }));

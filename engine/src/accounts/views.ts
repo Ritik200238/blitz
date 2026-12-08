@@ -16,6 +16,7 @@ import {
   type AnswerValue,
   type CoinsState,
   type InvoiceRequest,
+  type LockedAnswerPayload,
   type PayLineState,
   type PaymentState,
   type PaymentView,
@@ -29,6 +30,7 @@ import type { WorkerRow } from '../session.ts';
 import { parseJson } from '../util.ts';
 import { earningsFor, hourlyUsd } from './earnings.ts';
 import { config } from '../config.ts';
+import { placeOf } from './position.ts';
 
 /** A single task shorter than this gets no per-hour figure on its receipt. */
 export const MIN_WORK_MS_FOR_HOURLY = 5_000;
@@ -62,6 +64,10 @@ export interface TaskRow {
   settled_at: number | null;
   language: string | null;
   purpose: string;
+  photo: number;
+  near_lat: number | null;
+  near_lng: number | null;
+  near_radius_m: number | null;
 }
 
 /** A worker's languages as stored (JSON list); anything unknown is dropped. */
@@ -100,8 +106,10 @@ export function workerView(w: WorkerRow): WorkerView {
   };
 }
 
-export function taskView(t: TaskRow): TaskView {
+/** distanceM: from the worker's last shared position to the task's place, rounded; null when unknown. */
+export function taskView(t: TaskRow, distanceM: number | null = null): TaskView {
   const answerType = t.answer_type as AnswerType;
+  const place = placeOf(t);
   return {
     id: t.id,
     question: t.question,
@@ -116,6 +124,8 @@ export function taskView(t: TaskRow): TaskView {
     purpose: t.purpose === 'signoff' ? 'signoff' : 'question',
     // Only AI questions have a real deadline a person should see; our own tasks never end on their own.
     expiresAt: t.kind === 'ai' ? t.expires_at : null,
+    photo: t.photo === 1,
+    near: place ? { ...place, distanceM } : null,
   };
 }
 
@@ -232,12 +242,13 @@ export function paymentViewsForWorker(workerId: string, limit = 200): PaymentVie
 export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
   const r = getDb()
     .prepare(
-      `SELECT p.id, p.amount, p.coin, p.state, p.task_id, p.answer_id, t.answer_type, a.value
+      `SELECT p.id, p.amount, p.coin, p.state, p.task_id, p.answer_id, t.answer_type, a.value,
+              (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo
        FROM payments p JOIN tasks t ON t.id = p.task_id JOIN answers a ON a.id = p.answer_id
        WHERE p.id = ?`,
     )
     .get(paymentId) as
-    | { id: string; amount: number; coin: string; state: string; task_id: string; answer_id: string; answer_type: string; value: string | null }
+    | { id: string; amount: number; coin: string; state: string; task_id: string; answer_id: string; answer_type: string; value: string | null; photo: string | null }
     | undefined;
   if (!r || r.state !== 'awaiting_invoice') return null;
   const value = parseJson<AnswerValue>(r.value);
@@ -246,6 +257,14 @@ export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
     paymentId: r.id,
     amount: r.amount,
     coin: r.coin as CoinId,
-    payload: { taskId: r.task_id, answerId: r.answer_id, type: r.answer_type as AnswerType, value },
+    payload: lockedPayload(r.task_id, r.answer_id, r.answer_type as AnswerType, value, r.photo),
   };
+}
+
+/**
+ * What the worker's wallet locks. The photo's SHA-256 is added only for an answer that has a photo, so every
+ * other answer locks exactly the four fields it always did.
+ */
+export function lockedPayload(taskId: string, answerId: string, type: AnswerType, value: AnswerValue, photo: string | null): LockedAnswerPayload {
+  return photo === null ? { taskId, answerId, type, value } : { taskId, answerId, type, value, photo };
 }

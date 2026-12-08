@@ -29,12 +29,17 @@ export function unlock(preimage: string, iv: string, ciphertext: string): string
   return Buffer.concat([d.update(data.subarray(0, data.length - TAG)), d.final()]).toString('utf8');
 }
 
-/** Exactly the four fields of LockedAnswerPayload with exactly these values. Nothing more, nothing less. */
+/**
+ * Exactly the fields of LockedAnswerPayload with exactly these values. Nothing more, nothing less: the four
+ * usual fields, plus `photo` exactly when the answer has a photo.
+ */
 export function sameLockedAnswer(got: unknown, want: LockedAnswerPayload): boolean {
   if (got === null || typeof got !== 'object' || Array.isArray(got)) return false;
   const g = got as Record<string, unknown>;
-  const keys = Object.keys(g).sort();
-  if (keys.length !== 4 || keys.join(',') !== 'answerId,taskId,type,value') return false;
+  const keys = Object.keys(g).sort().join(',');
+  const expected = want.photo === undefined ? 'answerId,taskId,type,value' : 'answerId,photo,taskId,type,value';
+  if (keys !== expected) return false;
+  if (want.photo !== undefined && g.photo !== want.photo) return false;
   return g.taskId === want.taskId && g.answerId === want.answerId && g.type === want.type && g.value === want.value;
 }
 

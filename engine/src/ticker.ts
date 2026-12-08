@@ -9,6 +9,7 @@ import { coinsStep, payLineStep } from './flows/onboarding.ts';
 import { paymentsStep } from './flows/payout.ts';
 import { reconcileStep } from './flows/reconcile.ts';
 import { topupStep } from './flows/prepaid.ts';
+import { deleteOldPhotos } from './accounts/photos.ts';
 
 export interface LaneDef {
   name: string;
@@ -130,6 +131,8 @@ const engineTicker = createTicker(
     { name: 'reconcile', everyMs: 30_000, step: reconcileStep, afterBefore: true },
     // Credit prepaid AI keys whose top-up invoice the hub was paid (flows/prepaid.ts).
     { name: 'topups', everyMs: 3_000, step: topupStep, afterBefore: true },
+    // Delete photos we no longer need to keep (accounts/photos.ts). Needs no node.
+    { name: 'photos', everyMs: 10 * 60_000, step: async () => void deleteOldPhotos() },
   ],
   checkHubFirst,
 );

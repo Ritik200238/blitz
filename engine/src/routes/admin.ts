@@ -13,6 +13,7 @@ import type {
   AdminStatusRes, AdminTasksRes, AdminWorkerRes,
 } from '../judge/judge-api.ts';
 import { addTask, cancelTask, listTasks } from '../judge/tasks.ts';
+import { deletePhotoByTeam } from '../accounts/photos.ts';
 import { Refusal, retryFailedPayment } from '../flows/payout.ts';
 import { createAiClient, listAiClients } from '../flows/ask.ts';
 import { grantBalance, isPrepaid, prepaidBalance, setPrepaid } from '../flows/prepaid.ts';
@@ -72,6 +73,28 @@ adminRoutes.get('/tasks', (c) => {
   return c.json<AdminTasksRes>(listTasks(c.req.query('kind'), c.req.query('state'), limit));
 });
 adminRoutes.post('/tasks', async (c) => c.json<AdminAddTaskRes>({ task: addTask(await jsonBody(c)) }, 201));
+// Photos people sent with photo tasks: our team can look at recent ones and delete one (a face, a number
+// plate, the inside of a home). The answer and its pay stay as they are.
+adminRoutes.get('/photos', (c) => {
+  const rows = getDb()
+    .prepare(
+      `SELECT ph.id, ph.task_id, ph.worker_id, ph.answer_id, ph.sha256, ph.bytes, ph.width, ph.height, ph.created_at, ph.deleted_at, ph.delete_reason,
+              t.question
+       FROM photos ph JOIN tasks t ON t.id = ph.task_id ORDER BY ph.created_at DESC LIMIT 100`,
+    )
+    .all();
+  return c.json({ photos: rows });
+});
+adminRoutes.get('/photos/:id', (c) => {
+  const r = getDb().prepare('SELECT data FROM photos WHERE id = ? AND data IS NOT NULL').get(c.req.param('id')) as { data: Buffer } | undefined;
+  if (!r) return fail(404, 'not_found', 'No such photo, or it was deleted.');
+  return new Response(new Uint8Array(r.data), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store' } });
+});
+adminRoutes.post('/photos/:id/delete', (c) => {
+  if (!deletePhotoByTeam(c.req.param('id'))) return fail(404, 'not_found', 'No such photo, or it was already deleted.');
+  return c.json({ deleted: true });
+});
+
 adminRoutes.post('/tasks/:id/cancel', (c) => c.json<AdminCancelTaskRes>({ task: cancelTask(c.req.param('id')) }));
 
 // ---- judge codes ----

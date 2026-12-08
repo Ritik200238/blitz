@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { COINS, SCREEN_OUT_MAX_PER_DAY, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
@@ -15,6 +15,8 @@ import { syncedRecently } from './presence.ts';
 import { spareRoom } from '../flows/payline-room.ts';
 import { PAY } from '../coin.ts';
 import { invoiceRequestFor, SCREENED_OUT, taskView, workerLanguages, type TaskRow } from './views.ts';
+import { photoForAnswer } from './photos.ts';
+import { distanceM, isInside, placeOf, positionOf, requireNear, roundDistance } from './position.ts';
 
 /**
  * Starting a task holds a place on it for this long. It is not a deadline for the worker (there
@@ -70,7 +72,8 @@ const FROM_DEMO_AI = 'ai_client_id IN (SELECT id FROM ai_clients WHERE is_demo =
  * client: a paying AI must never be sold a random answer, and our own tasks need real people.
  */
 function scopeFor(w: WorkerRow): string {
-  if (w.is_demo === 1) return canBePaidByAi(w) ? `t.kind = 'ai' AND t.${FROM_DEMO_AI}` : '0';
+  // A program cannot take a photo or be near a place: those questions wait for a real person.
+  if (w.is_demo === 1) return canBePaidByAi(w) ? `t.kind = 'ai' AND t.${FROM_DEMO_AI} AND t.photo = 0 AND t.near_lat IS NULL` : '0';
   return canBePaidByAi(w) ? "t.kind IN ('platform', 'ai')" : "t.kind = 'platform'";
 }
 
@@ -81,6 +84,17 @@ function scopeFor(w: WorkerRow): string {
 function speaks(w: WorkerRow): string {
   return w.is_demo === 1 ? '1' : '(t.language IS NULL OR t.language IN (SELECT value FROM json_each(@langs)))';
 }
+
+/** Passed answers to real work (our own tasks, AI questions, hidden checks); the test does not count. */
+export function passedTaskCount(workerId: string): number {
+  const r = getDb()
+    .prepare("SELECT COUNT(*) AS n FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.worker_id = ? AND a.check_state = 'passed' AND t.kind != 'test'")
+    .get(workerId) as { n: number };
+  return r.n;
+}
+
+/** Photo tasks need some track record (judges trying the product are let in). */
+const mayTakePhotoTasks = (w: WorkerRow, passed: number) => w.judge_code != null || passed >= PHOTO_RULES.minPassedTasks;
 
 const isFromDemoAi = (taskId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
@@ -129,8 +143,36 @@ export function listTasks(w: WorkerRow): TasksRes {
   // Only work we can still pay for over this pay line (flows/payline-room.ts).
   const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
   const payable = <T extends { price: number }>(t: T) => spare === null || t.price <= spare;
+
+  // Photo tasks need a track record; near-a-place tasks need a recent position inside the radius.
+  const passedTasks = passedTaskCount(w.id);
+  const photoOk = mayTakePhotoTasks(w, passedTasks);
+  const pos = positionOf(w.id, at);
+  const distance = new Map<string, number>();
+  let nearHidden = 0;
+  let photoHidden = 0;
+  const reachable = real.filter((t) => {
+    if (t.photo === 1 && !photoOk) {
+      photoHidden += 1;
+      return false;
+    }
+    const place = placeOf(t);
+    if (!place) return true;
+    if (!pos) {
+      nearHidden += 1;
+      return false;
+    }
+    if (!isInside(pos, place)) return false;
+    distance.set(t.id, roundDistance(distanceM(pos, place)));
+    return true;
+  });
   return {
-    tasks: mixTaskList(mixSeed(w.id), real.filter(payable), hidden.filter(payable), normalAnswersSinceLastHiddenCheck(w.id)).map(taskView),
+    tasks: mixTaskList(mixSeed(w.id), reachable.filter(payable), hidden.filter(payable), normalAnswersSinceLastHiddenCheck(w.id)).map((t) =>
+      taskView(t, distance.get(t.id) ?? null),
+    ),
+    nearHidden,
+    photoHidden,
+    passedTasks,
   };
 }
 
@@ -184,6 +226,11 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   if (w.is_demo !== 1 && task.language !== null && !workerLanguages(w).includes(task.language as never)) {
     return fail(409, 'not_your_language', 'This task is for speakers of another language. Add the language on your tasks page if you speak it.');
   }
+  if (task.photo === 1 && !mayTakePhotoTasks(w, passedTaskCount(w.id))) {
+    return fail(409, 'photo_locked', `Photo tasks open after ${PHOTO_RULES.minPassedTasks} passed tasks.`);
+  }
+  const place = placeOf(task);
+  if (place) requireNear(w.id, place);
   if (task.kind === 'ai' && !canBePaidByAi(w)) {
     return fail(409, 'cannot_pay_you_yet', 'This task is paid straight to your wallet, so it needs your pay line ready and this page open. Please pick another one.');
   }
@@ -235,13 +282,23 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
   const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
   if (!v.ok) return fail(400, 'bad_answer', v.reason);
   const value = v.value;
+  // A photo task needs this worker's own photo for it; any other task takes none.
+  if (task.photo !== 1 && body.photoId !== undefined) return fail(400, 'no_photo_needed', 'This task does not take a photo.');
+  const photo = task.photo === 1 ? photoForAnswer(body.photoId, w.id, task.id) : null;
+  // Near a place: still there when answering, not only when opening it.
+  const place = placeOf(task);
+  const distance = place ? requireNear(w.id, place) : null;
 
   db.transaction(() => {
     const at = now();
+    if (photo) {
+      const used = db.prepare('UPDATE photos SET answer_id = ? WHERE id = ? AND answer_id IS NULL AND data IS NOT NULL').run(mine.id, photo.id);
+      if (used.changes !== 1) fail(409, 'photo_used', 'That photo was already used for an answer.');
+    }
     const store = (state: 'passed' | 'failed' | 'pending', reason: string | null) =>
       db
-        .prepare('UPDATE answers SET value = ?, check_state = ?, check_reason = ?, submitted_at = ?, duration_ms = ? WHERE id = ?')
-        .run(JSON.stringify(value), state, reason, at, Math.max(0, at - mine.started_at), mine.id);
+        .prepare('UPDATE answers SET value = ?, check_state = ?, check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = ?, distance_m = ? WHERE id = ?')
+        .run(JSON.stringify(value), state, reason, at, Math.max(0, at - mine.started_at), photo?.id ?? null, distance, mine.id);
 
     if (task.kind === 'golden') checkHidden(w, task, mine.id, value, store);
     else if (task.workers_needed <= 1) {

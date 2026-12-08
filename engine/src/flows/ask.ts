@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
   LANGUAGE_CODES,
+  NEAR_RULES,
   SIGNOFF_DEADLINE,
   UNITS_PER_COIN,
   type AnswerType,
@@ -20,6 +21,7 @@ import {
   type AskRes,
   type AskStatusRes,
   type LastHop,
+  type NearPlace,
   type Offer,
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
@@ -56,7 +58,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -76,6 +78,7 @@ export interface AskTaskRow {
   prepaid: number;
   language: string | null;
   purpose: string;
+  photo: number;
   state: string;
   result: string | null;
   created_at: number;
@@ -101,6 +104,9 @@ interface AskPaymentRow {
   pay_started_at: number | null;
   created_at: number;
   invoiced_at: number | null;
+  /** From the answer: its photo's SHA-256 and the rounded distance from the place. */
+  photo: string | null;
+  distance_m: number | null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -131,6 +137,8 @@ export interface AskInput {
   purpose: AskPurpose;
   /** How long people have to answer: the usual 30 minutes, or a sign-off's deadline. */
   ttlMs: number;
+  photo: boolean;
+  near: NearPlace | null;
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -228,15 +236,33 @@ export function parseAskReq(body: unknown): AskInput {
     fail(400, 'bad_deadline', 'Only a sign-off has deadlineSeconds.');
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs };
+  if (b.photo !== undefined && typeof b.photo !== 'boolean') fail(400, 'bad_photo', 'photo must be true or false.');
+  const photo = b.photo === true;
+  if (photo && purpose === 'signoff') fail(400, 'bad_photo', 'A sign-off is approve or reject; it takes no photo.');
+
+  let near: NearPlace | null = null;
+  if (b.near !== undefined) {
+    const n = b.near as Record<string, unknown> | null;
+    if (n === null || typeof n !== 'object' || Array.isArray(n)) fail(400, 'bad_near', 'near must be { lat, lng, radiusM }.');
+    for (const key of Object.keys(n!)) if (!['lat', 'lng', 'radiusM'].includes(key)) fail(400, 'bad_near', `Unknown field "near.${key.slice(0, 40)}".`);
+    const { lat, lng, radiusM } = n!;
+    if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) fail(400, 'bad_near', 'near.lat must be -90 to 90.');
+    if (typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) fail(400, 'bad_near', 'near.lng must be -180 to 180.');
+    if (typeof radiusM !== 'number' || !Number.isSafeInteger(radiusM) || radiusM < NEAR_RULES.minRadiusM || radiusM > NEAR_RULES.maxRadiusM) {
+      fail(400, 'bad_near', `near.radiusM must be a whole number of metres from ${NEAR_RULES.minRadiusM} to ${NEAR_RULES.maxRadiusM}.`);
+    }
+    near = { lat: lat as number, lng: lng as number, radiusM: radiusM as number };
+  }
+
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near };
 }
 
-/** Our price per person for this kind of answer. */
-export const priceFor = (answerType: AnswerType) => PAY.prices[answerType];
+/** Our price per person for this kind of answer: a photo costs more, as the person may have to go somewhere. */
+export const priceFor = (answerType: AnswerType, photo = false) => PAY.prices[answerType] + (photo ? PAY.photoFee : 0);
 
 /** 422 with the price we need, so the AI can decide again without guessing. */
 export function refusePrice(input: AskInput): never {
-  const price = priceFor(input.answerType);
+  const price = priceFor(input.answerType, input.photo);
   throw new HTTPException(422, {
     res: Response.json(
       {
@@ -263,7 +289,7 @@ export function openAskCount(aiClientId: string): number {
 
 /** Stores the question as an open task. The accounts part shows it to people and checks their answers. */
 export function createAsk(aiClientId: string, input: AskInput): AskRes {
-  const price = priceFor(input.answerType);
+  const price = priceFor(input.answerType, input.photo);
   if (input.maxPrice < price) refusePrice(input);
   if (openAskCount(aiClientId) >= ASK_LIMITS.maxOpenPerClient) {
     fail(429, 'too_many_open', `You already have ${ASK_LIMITS.maxOpenPerClient} questions waiting. Let some finish first.`);
@@ -277,8 +303,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   if (prepaid) requireBalanceFor(aiClientId, price, input.workers);
   db
     .prepare(
-      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0}, ?, ?)`,
+      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0}, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -295,9 +321,13 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       at + input.ttlMs,
       input.language,
       input.purpose,
+      input.photo ? 1 : 0,
+      input.near?.lat ?? null,
+      input.near?.lng ?? null,
+      input.near?.radiusM ?? null,
     );
   })();
-  logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid, language: input.language, purpose: input.purpose });
+  logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid, language: input.language, purpose: input.purpose, photo: input.photo, near: input.near !== null });
   return { taskId: id, price, workers: input.workers, coin: PAY.id, ...(prepaid ? { prepaid: true } : {}), estimate: askEstimate(input.answerType, at) };
 }
 
@@ -316,8 +346,11 @@ const HEX_32 = /^(0x)?[0-9a-fA-F]{64}$/;
 function paymentsOf(taskId: string): AskPaymentRow[] {
   return getDb()
     .prepare(
-      `SELECT id, answer_id, worker_id, task_id, payer, amount, state, invoice, payment_hash, ciphertext, iv, last_hop, preimage, pay_started_at, created_at, invoiced_at
-       FROM payments WHERE task_id = ? AND payer = 'ai' ORDER BY created_at, rowid`,
+      `SELECT p.id, p.answer_id, p.worker_id, p.task_id, p.payer, p.amount, p.state, p.invoice, p.payment_hash, p.ciphertext, p.iv, p.last_hop,
+              p.preimage, p.pay_started_at, p.created_at, p.invoiced_at,
+              (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo, a.distance_m
+       FROM payments p JOIN answers a ON a.id = p.answer_id
+       WHERE p.task_id = ? AND p.payer = 'ai' ORDER BY p.created_at, p.rowid`,
     )
     .all(taskId) as AskPaymentRow[];
 }
@@ -340,7 +373,17 @@ function offerOf(p: AskPaymentRow): Offer | null {
   if (p.state !== 'invoiced' || !p.invoice || !p.payment_hash || !p.ciphertext || !p.iv) return null;
   const lastHop = parseLastHop(p.last_hop);
   if (!lastHop) return null;
-  return { paymentId: p.id, invoice: p.invoice, paymentHash: p.payment_hash, amount: p.amount, ciphertext: p.ciphertext, iv: p.iv, lastHop };
+  return {
+    paymentId: p.id,
+    invoice: p.invoice,
+    paymentHash: p.payment_hash,
+    amount: p.amount,
+    ciphertext: p.ciphertext,
+    iv: p.iv,
+    lastHop,
+    photo: p.photo,
+    distanceM: p.distance_m,
+  };
 }
 
 interface Progress {
@@ -471,7 +514,7 @@ function settledStatus(taskId: string): AskStatus {
   const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
   if (task?.prepaid === 1) {
     const done = prepaidAnswers(taskId);
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, prepaid: true } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, prepaid: true } };
   }
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
   return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id) } };
@@ -529,7 +572,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
         .run(now(), task.id);
       if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
     }
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, prepaid: true } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, prepaid: true } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
     if (settleChargedPrepaid(task)) return settledStatus(task.id);
@@ -654,6 +697,35 @@ export function recordProofs(taskId: string, aiClientId: string, proofs: Proof[]
     if (after.ready && after.offers.length === 0) settle(task);
   })();
   return askStatus(taskId, aiClientId);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The photo of a paid answer
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The photo of one answer, for the AI that asked, once that answer is paid by the AI (with a proof), or
+ * charged to its prepaid balance. The SHA-256 inside the locked answer lets the AI check it is the very photo
+ * the person sent. null when the AI may not have it (yet), or it was deleted (PHOTO_RULES.keepDays).
+ */
+export function askPhoto(taskId: string, receiptId: string, aiClientId: string): { bytes: Buffer; sha256: string } | 'not_paid' | 'gone' | null {
+  const task = findAsk(taskId, aiClientId);
+  if (!task) return null;
+  const db = getDb();
+  const p = db
+    .prepare(
+      `SELECT p.id, p.payer, p.state, p.answer_id,
+              EXISTS (SELECT 1 FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS charged
+       FROM payments p WHERE p.id = ? AND p.task_id = ?`,
+    )
+    .get(receiptId, task.id) as { id: string; payer: string; state: string; answer_id: string; charged: number } | undefined;
+  if (!p) return null;
+  const paidByThisAi = (p.payer === 'ai' && p.state === 'paid') || (task.prepaid === 1 && p.charged === 1);
+  if (!paidByThisAi) return 'not_paid';
+  const ph = db.prepare('SELECT sha256, data FROM photos WHERE answer_id = ?').get(p.answer_id) as { sha256: string; data: Buffer | null } | undefined;
+  if (!ph) return null;
+  if (ph.data === null) return 'gone';
+  return { bytes: ph.data, sha256: ph.sha256 };
 }
 
 // ---------------------------------------------------------------------------------------------

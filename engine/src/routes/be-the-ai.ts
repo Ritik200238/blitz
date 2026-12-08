@@ -207,6 +207,8 @@ beTheAiRoutes.post('/ask', async (c) => {
     ...(input.context === null ? {} : { context: input.context }),
     ...(input.options === null ? {} : { options: input.options }),
     ...(input.guess === null ? {} : { guess: input.guess }),
+    ...(input.language === null ? {} : { language: input.language }),
+    ...(input.purpose === 'signoff' ? { purpose: 'signoff', deadlineSeconds: Math.round(input.ttlMs / 1000) } : {}),
   };
 
   const start = async (): Promise<BeTheAiAskRes> => {

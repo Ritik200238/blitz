@@ -10,8 +10,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
+  LANGUAGE_CODES,
+  SIGNOFF_DEADLINE,
   UNITS_PER_COIN,
   type AnswerType,
+  type AskPurpose,
+  type LanguageCode,
   type AnswerValue,
   type AskRes,
   type AskStatusRes,
@@ -51,7 +55,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -69,6 +73,8 @@ export interface AskTaskRow {
   judge_code: string | null;
   /** 1 when asked by a prepaid key (flows/prepaid.ts). */
   prepaid: number;
+  language: string | null;
+  purpose: string;
   state: string;
   result: string | null;
   created_at: number;
@@ -120,6 +126,10 @@ export interface AskInput {
   maxPrice: number;
   workers: 1 | 3;
   guess: AnswerValue | null;
+  language: LanguageCode | null;
+  purpose: AskPurpose;
+  /** How long people have to answer: the usual 30 minutes, or a sign-off's deadline. */
+  ttlMs: number;
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -194,7 +204,30 @@ export function parseAskReq(body: unknown): AskInput {
     guess = b.guess as AnswerValue;
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess };
+  let language: LanguageCode | null = null;
+  if (b.language !== undefined) {
+    if (typeof b.language !== 'string' || !LANGUAGE_CODES.includes(b.language as LanguageCode)) {
+      fail(400, 'bad_language', `language must be one of: ${LANGUAGE_CODES.join(', ')}.`);
+    }
+    language = b.language as LanguageCode;
+  }
+
+  if (b.purpose !== undefined && b.purpose !== 'question' && b.purpose !== 'signoff') fail(400, 'bad_purpose', 'purpose must be question or signoff.');
+  const purpose: AskPurpose = b.purpose === 'signoff' ? 'signoff' : 'question';
+  let ttlMs: number = ASK_LIMITS.ttlMs;
+  if (purpose === 'signoff') {
+    // A sign-off is "OK to do this?": approve (true) or reject (false), nothing else.
+    if (answerType !== 'yes_no') fail(400, 'bad_purpose', 'A sign-off is answered approve or reject: use answerType yes_no.');
+    const d = b.deadlineSeconds === undefined ? SIGNOFF_DEADLINE.defaultSeconds : b.deadlineSeconds;
+    if (typeof d !== 'number' || !Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > SIGNOFF_DEADLINE.maxSeconds) {
+      fail(400, 'bad_deadline', `deadlineSeconds must be a whole number from ${SIGNOFF_DEADLINE.minSeconds} to ${SIGNOFF_DEADLINE.maxSeconds}.`);
+    }
+    ttlMs = (d as number) * 1000;
+  } else if (b.deadlineSeconds !== undefined) {
+    fail(400, 'bad_deadline', 'Only a sign-off has deadlineSeconds.');
+  }
+
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs };
 }
 
 /** Our price per person for this kind of answer. */
@@ -243,8 +276,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   if (prepaid) requireBalanceFor(aiClientId, price, input.workers);
   db
     .prepare(
-      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0})`,
+      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0}, ?, ?)`,
     )
     .run(
       id,
@@ -258,10 +291,12 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.guess === null ? null : JSON.stringify(input.guess),
       input.maxPrice,
       at,
-      at + ASK_LIMITS.ttlMs,
+      at + input.ttlMs,
+      input.language,
+      input.purpose,
     );
   })();
-  logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid });
+  logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid, language: input.language, purpose: input.purpose });
   return { taskId: id, price, workers: input.workers, coin: PAY.id, ...(prepaid ? { prepaid: true } : {}), estimate: askEstimate(input.answerType, at) };
 }
 

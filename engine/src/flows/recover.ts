@@ -1,7 +1,9 @@
 // A wallet restored from a backup has its keys but not its pay line: a pay line's data lives only in the browser
 // that opened it, and old copies of it must never be reused (fiber-docs operate/backup.mdx). The money on that
-// line is still the worker's. Closing the line from our side sends it to the wallet's own address on the chain,
-// after the chain's waiting time (one epoch, about 4 hours on testnet); then a new pay line opens.
+// line is still the worker's.
+// WARNING, seen on testnet 2026-12-09: closing from our side does NOT send it to the wallet's own address. After
+// the waiting time (one epoch, about 4 hours) the safety watcher collects the worker's share into its own wallet.
+// So the web pages no longer offer this; it stays for the day we send the money on to the worker.
 import { noPayLineSince } from '../accounts/presence.ts';
 import { workerView } from '../accounts/views.ts';
 import type { WorkerView } from '../contract.ts';

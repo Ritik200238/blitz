@@ -216,7 +216,8 @@ export function makeHub(call: RpcCall): Hub {
 /** A channel that is being closed or is closed can never carry a payment again. */
 export const isChannelEnding = (c: FiberChannel): boolean => /^(shutting_?down|closed)$/i.test(c.state.state_name);
 export const isChannelClosed = (c: FiberChannel): boolean => /^closed$/i.test(c.state.state_name);
-/** Closed without both sides agreeing: each side's money stays on the chain until a waiting time passes. */
+/** Closed without both sides agreeing: each side's money stays locked on the chain for a waiting time, then each
+ *  side's watchtower collects it. For a worker that watchtower is our safety watcher, so it lands with us. */
 export const isForcedClose = (c: FiberChannel): boolean => /UNCOOPERATIVE|WAITING_COMMITMENT_CONFIRMATION/i.test(String(c.state.state_flags ?? ''));
 
 /** Channels that are usable or still on their way to being usable. */

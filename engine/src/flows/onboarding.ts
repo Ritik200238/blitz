@@ -8,7 +8,7 @@
 //                                closed -> opening again (a new pay line, so pay still owed and new work can be paid)
 // All state lives in the database, so a restart continues where it stopped.
 import { inPayCoin, PAY } from '../coin.ts';
-import { MONEY_COMING_BACK_MESSAGE, UNITS_PER_COIN } from '../contract.ts';
+import { FORCED_CLOSE_MESSAGE, UNITS_PER_COIN } from '../contract.ts';
 import { config, TOKEN_START_MIN_CKB } from '../config.ts';
 import { onChainBalance } from '../fiber/chain-balance.ts';
 import { getDb, now } from '../db.ts';
@@ -533,11 +533,13 @@ function dueForReopen(workerId: string, at: number): boolean {
 
 /** CKB a wallet must hold to join a new pay line (what a pay line locks on its side). */
 const REOPEN_NEEDS_CKB = PAY.udt ? 186 : 100;
-export { MONEY_COMING_BACK_MESSAGE };
+export { FORCED_CLOSE_MESSAGE };
 
 /**
  * After a close, the CKB that held the old line must be back before a new one can be joined. A cash-out returns it
- * at once; a forced close only after the chain's waiting time. Trying earlier would just use up the tries.
+ * to the wallet's address at once. A forced close does not: the safety watcher settles the wallet's share with the
+ * key the wallet gave it, to the watcher's OWN address (fnn v0.10.1 watchtower, seen on testnet 2026-12-09), and
+ * nothing sends it on yet. Trying to open a line without that CKB would just use up the tries.
  */
 async function moneyIsBack(w: WorkerRow): Promise<boolean> {
   const lock = parseJson<FiberScript>(w.lock_script);
@@ -548,9 +550,8 @@ async function moneyIsBack(w: WorkerRow): Promise<boolean> {
   } catch {
     return false; // the chain cannot be asked: look again on the next pass
   }
-  if (ckb >= REOPEN_NEEDS_CKB) return true;
-  getDb().prepare("UPDATE workers SET channel_error = ? WHERE id = ? AND channel_state = 'closed'").run(MONEY_COMING_BACK_MESSAGE, w.id);
-  return false;
+  // The message stays as markEnding() set it: only it knows whether the close was forced or agreed.
+  return ckb >= REOPEN_NEEDS_CKB;
 }
 
 /**
@@ -660,7 +661,7 @@ function markEnding(w: WorkerRow, ch: FiberChannel): void {
   const moved = db.transaction(() => {
     const set = db
       .prepare('UPDATE workers SET channel_state = ?, channel_error = ? WHERE id = ? AND channel_state = ?')
-      .run(state, isForcedClose(ch) ? MONEY_COMING_BACK_MESSAGE : PAY_LINE_REOPENING_MESSAGE, w.id, w.channel_state);
+      .run(state, isForcedClose(ch) ? FORCED_CLOSE_MESSAGE : PAY_LINE_REOPENING_MESSAGE, w.id, w.channel_state);
     if (set.changes !== 1) return null;
     const queued = db
       .prepare(

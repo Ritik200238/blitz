@@ -259,8 +259,8 @@ export type CoinsState = 'none' | 'sending' | 'sent' | 'confirmed' | 'failed' | 
 export type PayLineState = 'none' | 'opening' | 'ready' | 'closing' | 'closed' | 'failed';
 
 /** WorkerView.payLineError when the old line was closed the slow way: the screens must not say the money arrived. */
-export const MONEY_COMING_BACK_MESSAGE =
-  'Your money from the old pay line is still on its way back to your address (on testnet this can take about 4 hours). A new pay line opens when it arrives.';
+export const FORCED_CLOSE_MESSAGE =
+  'Your old pay line was closed by force. The test money on it goes to our safety watcher, not back to your address, and sending it on to you is not built yet. So no new pay line can open for this wallet for now.';
 
 export interface WorkerView {
   id: string;

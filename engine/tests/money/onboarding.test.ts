@@ -19,7 +19,7 @@ import { getDb, resetDbForTests } from '../../src/db.ts';
 import { FundingError, lockScriptProblem, setFunderForTests } from '../../src/fiber/funding.ts';
 import { setHubForTests } from '../../src/fiber/hub.ts';
 import { noteSync, resetPresenceForTests } from '../../src/accounts/presence.ts';
-import { coinsStep, payLineStep, MONEY_COMING_BACK_MESSAGE, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
+import { coinsStep, payLineStep, FORCED_CLOSE_MESSAGE, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
 import { addPayment, addWorker, CKB, events, FakeFiber, FakeFunder, lockFor, payment, setWorker, worker } from './helpers.ts';
 
 let funder: FakeFunder;
@@ -574,19 +574,33 @@ describe('pay line closing (the worker cashed out)', () => {
     expect(payment(own.paymentId).state).toBe('awaiting_channel');
   });
 
-  it('a forced close says at once that the money is still on its way; an agreed close does not', async () => {
+  it('a forced close says at once that the money does not come straight back; an agreed close does not', async () => {
     const { w, ch } = readyWorker();
     ch.state = { state_name: 'ShuttingDown', state_flags: 'WAITING_COMMITMENT_CONFIRMATION' };
     await payLineStep();
-    expect(worker(w.id)).toMatchObject({ channel_state: 'closing', channel_error: MONEY_COMING_BACK_MESSAGE });
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closing', channel_error: FORCED_CLOSE_MESSAGE });
     ch.state = { state_name: 'Closed', state_flags: 'UNCOOPERATIVE_LOCAL|WAITING_ONCHAIN_SETTLEMENT' };
     await payLineStep();
-    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: MONEY_COMING_BACK_MESSAGE });
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: FORCED_CLOSE_MESSAGE });
 
     getDb().prepare("UPDATE workers SET channel_state = 'ready', channel_error = NULL WHERE id = ?").run(w.id);
     ch.state = { state_name: 'Closed', state_flags: 'COOPERATIVE' };
     await payLineStep();
     expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: PAY_LINE_REOPENING_MESSAGE });
+  });
+
+  it('after a forced close no new pay line is tried while the money is not on the address, and it still says why', async () => {
+    const { w, ch } = readyWorker();
+    setWorker(w.id, { hub_connected: 1 });
+    fiber.peers.add(w.pubkey);
+    ch.state = { state_name: 'Closed', state_flags: 'UNCOOPERATIVE_LOCAL|WAITING_ONCHAIN_SETTLEMENT' };
+    await payLineStep();
+    onChain.ckb = 65; // what a wallet has left: the rest went to the safety watcher
+    later(5 * 3_600_000);
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(0);
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: FORCED_CLOSE_MESSAGE });
   });
 
   it('a pay line our server does not list at all is left alone', async () => {
@@ -630,14 +644,15 @@ describe('pay line closing (the worker cashed out)', () => {
     expect(payment(owed.paymentId).state).toBe('awaiting_invoice');
   });
 
-  it('after a forced close the new pay line waits until the money is back on the address', async () => {
+  it('a new pay line waits until the money is back on the address, and the message stays as the close set it', async () => {
     const { w } = await closedWithPayOwed();
     onChain.ckb = 40;
     later(121_000);
     noteSync(w.id);
     await payLineStep();
     expect(fiber.count('open_channel')).toBe(0);
-    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: MONEY_COMING_BACK_MESSAGE });
+    // This close was agreed: a slow chain answer must not turn its message into the forced-close one.
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: PAY_LINE_REOPENING_MESSAGE });
     onChain.ckb = 150;
     noteSync(w.id);
     await payLineStep();

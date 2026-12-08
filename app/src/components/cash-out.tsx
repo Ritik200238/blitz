@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { useWallet } from '@/wallet/react';
 import { OnChainBalance } from './on-chain-balance';
 import { useSession } from '@/lib/session';
-import { MONEY_COMING_BACK_MESSAGE } from '@/lib/contract';
+import { FORCED_CLOSE_MESSAGE } from '@/lib/contract';
 import { shortId } from '@/lib/format';
 import { Button } from './ui/button';
 import { ExternalIcon } from './ui/icons';
@@ -59,7 +59,7 @@ export function CashOut() {
   };
 
   // A line closed the slow way: nothing has reached the address yet, whatever the wallet's own view says.
-  if (worker.payLineError === MONEY_COMING_BACK_MESSAGE) return <OnItsWay address={address} />;
+  if (worker.payLineError === FORCED_CLOSE_MESSAGE) return <ClosedByForce address={address} />;
 
   if (line.state === 'closed' || step.name === 'done') {
     return <Finished closed={line.state === 'closed'} txHash={step.name === 'done' ? step.txHash : null} address={address} />;
@@ -149,14 +149,15 @@ export function CashOut() {
   );
 }
 
-function OnItsWay({ address }: { address: string }) {
+function ClosedByForce({ address }: { address: string }) {
   return (
-    <Notice tone="wait" title="Your money is on its way">
+    <Notice tone="wait" title="Your pay line was closed by force">
       <p>
-        Your pay line was closed the slow way, for example because the page was shut in the middle of a payment.
-        Nothing is lost: the money on it reaches your own wallet address after a waiting time, about 4 hours on this
-        test network.
+        This can happen when the page is shut in the middle of a payment. The money on that line goes to our safety
+        watcher, not to your wallet address. Sending it on to you is not built yet, and until it is, this wallet cannot
+        get a new pay line. This is a test network: no real money is involved.
       </p>
+      <p>Your wallet address:</p>
       <p className="break-all font-mono text-xs">{address}</p>
     </Notice>
   );

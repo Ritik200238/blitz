@@ -173,8 +173,10 @@ try {
   await shot(admin, '7-admin-photos');
   admin.once('dialog', (d) => d.accept());
   await admin.getByRole('button', { name: 'Delete picture' }).first().click();
-  await admin.getByText(/^Deleted \(/).first().waitFor({ timeout: 20_000 });
-  check(db.prepare(`SELECT deleted_at FROM photos WHERE id = ?`).get(answer.photo_id).deleted_at !== null, 'the team deleted the picture');
+  // Ask the database until it changes: pictures deleted in earlier runs already read "Deleted" on screen.
+  const deletedAt = () => db.prepare(`SELECT deleted_at FROM photos WHERE id = ?`).get(answer.photo_id).deleted_at;
+  for (let i = 0; i < 40 && deletedAt() === null; i++) await new Promise((r) => setTimeout(r, 500));
+  check(deletedAt() !== null, 'the team deleted the picture');
 } catch (e) {
   log('error', { message: String(e.message).slice(0, 600) });
   for (const [i, p] of ctx.pages().entries()) await shot(p, `error-${i}`).catch(() => {});

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { PAY } from '../coin.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { getDb, now } from '../db.ts';
-import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem } from './data.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem, RETIRED_PLATFORM_KEYS } from './data.ts';
 
 type SeedKind = 'test' | 'golden' | 'platform';
 
@@ -94,6 +94,11 @@ export function seedAll(): SeedSummary {
         if (kind !== 'platform') upsertKnown.run(id, JSON.stringify(item.answer), kind === 'test' ? 'test' : 'hidden');
       }
     }
+    // Retired items: cancel them while nobody has answered them yet. Answered ones keep their history.
+    const retire = db.prepare(
+      "UPDATE tasks SET state = 'cancelled' WHERE id = ? AND state = 'open' AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = tasks.id)",
+    );
+    for (const key of RETIRED_PLATFORM_KEYS) retire.run(seedTaskId(key));
   })();
   return { test: TEST_SEED.length, hidden: HIDDEN_SEED.length, platform: PLATFORM_SEED.length, added };
 }

@@ -7,8 +7,11 @@
 //
 // Rules for every item:
 //   - answered with a tap: yes/no, one option, or a number. Never typed text.
-//   - small things a person does at a glance and software gets wrong or is unsure about: does a
-//     sentence sound natural (Hindi, Hinglish, English), everyday common sense in India, counting.
+//   - TEST and HIDDEN items are easy checks with one clear answer (counting and plain sense are fine there).
+//   - PLATFORM items (what an AI pays for) must be things an AI cannot reliably do alone: a native
+//     speaker's ear, local culture, what is true where the person is right now, a human sign-off before
+//     an AI acts, or human taste. If another AI could answer it, it is not a platform task
+//     (docs/plan-reconcept.md section 3). Items that broke this rule are in RETIRED_PLATFORM_KEYS.
 //   - test and hidden items have ONE answer nobody could argue with. "Natural or not" items there
 //     are either an ordinary sentence or the same words in scrambled order, never a borderline case.
 //   - respectful: no politics, religion, caste, insults or personal data.
@@ -154,15 +157,6 @@ export const PLATFORM_SEED: SeedItem[] = [
   { key: 'platform-19', type: 'yes_no', question: Q.hinglish, context: 'Mujhe lagta hai ki yeh wala colour zyada accha lagega.' },
   { key: 'platform-20', type: 'yes_no', question: Q.hindi, context: 'बारिश की वजह से आज मैच रद्द हो गया।' },
   { key: 'platform-21', type: 'yes_no', question: Q.hindi, context: 'यह दुकान रविवार को बंद रहती है।' },
-  { key: 'platform-22', type: 'number', question: 'How many oranges are in this line?', context: '🍊 🍎 🍊 🍊 🍌 🍊' },
-  { key: 'platform-23', type: 'number', question: 'How many elephants are in this line?', context: '🐘 🐄 🐘 🐕 🐘 🐘 🐄' },
-  { key: 'platform-24', type: 'number', question: 'How many times does the word "paani" appear in this line?', context: 'paani, chai, paani, doodh, paani' },
-  { key: 'platform-25', type: 'number', question: 'A packet of biscuits costs 20 rupees. How many rupees do 4 packets cost?' },
-  { key: 'platform-26', type: 'number', question: 'How many words are in this sentence?', context: 'Aaj mausam bahut accha hai.' },
-  { key: 'platform-27', type: 'number', question: 'How many cricket bats are in this line?', context: '🏏 ⚽ 🏏 🏏 ⚽ 🏏 ⚽' },
-  { key: 'platform-28', type: 'choice', question: Q.oddOne, options: ['Delhi', 'Mumbai', 'Chennai', 'Carrot'] },
-  { key: 'platform-29', type: 'choice', question: 'Which of these is often eaten for breakfast in Indian homes?', options: ['Poha', 'Ice cream', 'Popcorn', 'Chewing gum'] },
-  { key: 'platform-30', type: 'choice', question: 'It is a very hot afternoon. Which drink would most people prefer?', options: ['Cold lassi', 'Hot soup', 'Hot milk', 'Boiling water'] },
   {
     key: 'platform-31',
     type: 'choice',
@@ -178,16 +172,52 @@ export const PLATFORM_SEED: SeedItem[] = [
   { key: 'platform-33', type: 'choice', question: Q.mostPolite, options: ['Okay, noted. Thank you for telling me.', 'Whatever.', 'I do not care.', 'Stop messaging me.'] },
   { key: 'platform-34', type: 'yes_no', question: Q.polite, context: 'Aap thoda wait kijiye, main abhi dekh kar batata hoon.' },
   { key: 'platform-35', type: 'yes_no', question: Q.polite, context: 'I already told you once. Read the message again.' },
-  { key: 'platform-36', type: 'yes_no', question: Q.same, context: lines('Train 12951, Coach S4, Berth 32', 'Train 12951, Coach S4, Berth 32') },
-  { key: 'platform-37', type: 'yes_no', question: Q.same, context: lines('Anita Sharma, 14 MG Road, Pune', 'Anita Sharma, 41 MG Road, Pune') },
-  { key: 'platform-38', type: 'yes_no', question: 'A notice says "Water supply 6 am to 8 am". It is 7 am. Should water be coming now?' },
   { key: 'platform-39', type: 'choice', question: Q.feeling, context: 'Great work on the presentation today!', options: FEELINGS },
-  {
-    key: 'platform-40',
-    type: 'choice',
-    question: 'Which sentence sounds more natural in English?',
-    options: ['I have been living here since five years.', 'I have been living here for five years.'],
-  },
   { key: 'platform-41', type: 'yes_no', question: 'Does this look like a normal delivery update?', context: 'Aapka parcel aaj shaam 6 baje tak deliver ho jayega.' },
-  { key: 'platform-42', type: 'choice', question: 'Which word is spelled correctly?', options: ['Recieve', 'Receive', 'Receeve', 'Receve'] },
+
+  // ---- added 8 Dec 2026: what an AI cannot do alone ----
+  // Eyes on the real world: true where the person is, right now.
+  { key: 'platform-43', type: 'yes_no', question: 'Look outside: is it raining where you are right now?' },
+  { key: 'platform-44', type: 'number', question: 'In your area today, what does 1 litre of milk cost, in rupees?' },
+  { key: 'platform-45', type: 'yes_no', question: 'In your area, are most small shops open on Sunday?' },
+  // Native speaker: AI judges are least reliable in these languages.
+  { key: 'platform-46', workers: 3, type: 'yes_no', question: 'Does this Tamil sentence sound natural?', context: 'நான் நாளை காலை கடைக்கு போகிறேன்.' },
+  { key: 'platform-47', workers: 3, type: 'yes_no', question: 'Does this Marathi sentence sound natural?', context: 'मी उद्या सकाळी बाजारात जाणार आहे.' },
+  { key: 'platform-48', workers: 3, type: 'yes_no', question: 'Does this Bengali sentence sound natural?', context: 'আমি কাল সকালে বাজারে যাব।' },
+  // Local culture.
+  { key: 'platform-49', workers: 3, type: 'yes_no', question: 'Would this ad line put off people where you live?', context: 'Diwali sale: buy 1, get 1 free on all sweets!' },
+  { key: 'platform-50', workers: 3, type: 'yes_no', question: 'Is a box of sweets a good gift when you visit a family for the first time?' },
+  // A human sign-off before an AI acts.
+  {
+    key: 'platform-51',
+    workers: 3,
+    type: 'yes_no',
+    question: 'An AI support agent wants to send this reply to an upset customer. Is it OK to send as it is?',
+    context: 'Sorry your order is late. A refund of ₹250 is on its way to you today.',
+  },
+  {
+    key: 'platform-52',
+    workers: 3,
+    type: 'yes_no',
+    question: 'An AI support agent wants to send this reply to an upset customer. Is it OK to send as it is?',
+    context: 'As per policy, nothing can be done. Please read the terms.',
+  },
+  // Human taste: a fact about people, not something another AI can judge.
+  {
+    key: 'platform-53',
+    workers: 3,
+    type: 'choice',
+    question: 'Which name would make you trust a new home-food delivery service more?',
+    options: ['Ghar Ka Khana', 'FoodCorp Solutions', 'Tiffin X99'],
+  },
+  {
+    key: 'platform-54',
+    workers: 3,
+    type: 'choice',
+    question: 'Which message would you be more likely to open?',
+    options: ['Your order is on its way 🚚', 'ORDER UPDATE: STATUS CHANGED'],
+  },
 ];
+
+/** Platform items removed because an AI could do them itself (counting, sums, spelling). Their open tasks are cancelled. */
+export const RETIRED_PLATFORM_KEYS: string[] = ['platform-22', 'platform-23', 'platform-24', 'platform-25', 'platform-26', 'platform-27', 'platform-28', 'platform-29', 'platform-30', 'platform-36', 'platform-37', 'platform-38', 'platform-40', 'platform-42'];

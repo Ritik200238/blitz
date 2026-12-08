@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
 import { COINS, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem } from '../../src/seed/data.ts';
+import { HIDDEN_SEED, PLATFORM_SEED, RETIRED_PLATFORM_KEYS, TEST_SEED, type SeedItem } from '../../src/seed/data.ts';
 import { checkSeedItem, seedAll, seedTaskId } from '../../src/seed/seed.ts';
 import { auth, json, readyWorker, registerWorker, row, rows } from './helpers.ts';
 
@@ -134,6 +134,26 @@ describe('seed data', () => {
     for (const [, items] of ALL) {
       for (const item of items) expect(`${item.question} ${item.context ?? ''}`, item.key).not.toMatch(/\b(type|write|explain|describe|translate)\b/i);
     }
+  });
+});
+
+describe('retired platform items', () => {
+  it('are no longer seeded, and are never reused as keys', () => {
+    const keys = new Set([...TEST_SEED, ...HIDDEN_SEED, ...PLATFORM_SEED].map((i) => i.key));
+    for (const key of RETIRED_PLATFORM_KEYS) expect(keys.has(key), key).toBe(false);
+  });
+
+  it('an open unanswered one is cancelled; one with an answer keeps its state', () => {
+    const insert = getDb().prepare(
+      "INSERT INTO tasks (id, kind, question, answer_type, price, workers_needed, state, created_at, coin) VALUES (?, 'platform', 'Old item, retired?', 'number', 1, 1, 'open', 1, 'ckb')",
+    );
+    const [first, second] = RETIRED_PLATFORM_KEYS.map(seedTaskId);
+    insert.run(first);
+    insert.run(second);
+    getDb().prepare("UPDATE tasks SET state = 'answered' WHERE id = ?").run(second);
+    seedAll();
+    expect(row<{ state: string }>('SELECT state FROM tasks WHERE id = ?', first)?.state).toBe('cancelled');
+    expect(row<{ state: string }>('SELECT state FROM tasks WHERE id = ?', second)?.state).toBe('answered');
   });
 });
 

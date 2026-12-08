@@ -26,8 +26,8 @@ import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, ty
 
 export interface AskDeps {
   api: BlitzApi;
-  /** The AI's own Fiber node. */
-  node: FiberNode;
+  /** The AI's own Fiber node; null for a prepaid key, which needs none. */
+  node: FiberNode | null;
   limit: SpendingLimit;
   /** The most one payment may cost in routing fees (shannons). */
   maxFee: number;
@@ -143,11 +143,13 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (q.workers !== undefined) req.workers = q.workers;
   if (q.guess !== undefined) req.guess = q.guess;
   let price: number;
+  let prepaid = false;
   try {
     const reply = await api.ask(req);
     if (reply.kind === 'refused') return no(reply.reason, reply.requiredPrice === null ? {} : { requiredPrice: reply.requiredPrice });
     taskId = reply.taskId;
     price = reply.price;
+    prepaid = reply.prepaid;
     emit('asked', { taskId, price, workers: reply.workers });
     // The price is a number of units: in another coin it would be a different amount of money.
     if (reply.workers !== workers || reply.coin !== coin) {
@@ -168,6 +170,11 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (quoteRefusal) {
     await takeBack();
     return no(quoteRefusal);
+  }
+  if (prepaid) return prepaidRest();
+  if (node === null) {
+    await takeBack();
+    return no('needs_node');
   }
   try {
     const line = await node.payLine(coin);
@@ -233,6 +240,65 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     return no('aborted');
   }
 
+  return nodeRest(node, rawOffers, offersTotal);
+
+  /**
+   * A prepaid question: our hub pays the workers from this key's balance, so there is nothing to pay here.
+   * The answers come back with 'settled'; each is still checked, and the majority rule is the same.
+   */
+  async function prepaidRest(): Promise<AskResult> {
+    let lastAnswers = -1;
+    let failuresInARow = 0;
+    for (;;) {
+      if (opts.signal?.aborted) {
+        await takeBack();
+        return no('aborted');
+      }
+      let reply: StatusReply | null = null;
+      try {
+        reply = await api.status(taskId as string);
+      } catch (e) {
+        if (!(e instanceof ServerUnreachableError)) throw e;
+      }
+      if (reply === null || reply.kind === 'server_error') {
+        failuresInARow += 1;
+        if (failuresInARow >= MAX_SERVER_FAILURES_IN_A_ROW) return no(reply === null ? 'server_unreachable' : 'server_error');
+      } else {
+        failuresInARow = 0;
+        if (reply.kind === 'settled') {
+          if (reply.answers === null) return no('server_error');
+          const valid = reply.answers.filter((v): v is AnswerValue => isValidAnswer(q.answerType, v, optionCount));
+          // What was charged counts against this program's own limit too, as a payment would.
+          if (reply.paid > 0) limit.record(reply.paid);
+          // The server reports the total; it is booked on the first receipt so the sums are right.
+          reply.receipts.forEach((id, i) => payments.push({ paymentId: id, amount: i === 0 ? reply.paid : 0, fee: 0, payMs: 0 }));
+          emit('charged', { count: reply.receipts.length, total: reply.paid });
+          const agreed = agreedAnswer(valid, workers);
+          if (!agreed) return no(valid.length < reply.answers.length ? 'answer_discarded' : 'no_majority');
+          if (!isSafeId(taskId)) return no('server_error');
+          emit('done', { ok: true });
+          const sums = totals();
+          return { ok: true, ...sums, payMs: 0, taskId: taskId as string, answer: agreed.value, answerType: q.answerType, votes: agreed.votes, workers };
+        }
+        if (reply.kind === 'waiting') {
+          if (reply.answers !== lastAnswers) {
+            lastAnswers = reply.answers;
+            emit('waiting', { answers: reply.answers, needed: reply.needed });
+          }
+        } else if (reply.kind === 'expired') return no('expired');
+        else if (reply.kind === 'no_agreement') return no('no_agreement');
+        else if (reply.kind === 'unauthorized') return no('unauthorized');
+        else return no('server_error'); // offers for a prepaid question, or not_found
+      }
+      if (Date.now() - startedAt > waitTimeoutMs) {
+        await takeBack();
+        return no('wait_timeout');
+      }
+      await sleep(pollMs);
+    }
+  }
+
+  async function nodeRest(node: FiberNode, rawOffers: unknown[], offersTotal: number): Promise<AskResult> {
   /** Polls for the offers still unpaid after a failed payment. null when there are none to retry. */
   const unpaidOffers = async (): Promise<unknown[] | null> => {
     const until = Date.now() + RETRY_WAIT_MS;
@@ -410,6 +476,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     workers,
     payMs: sums.payMs ?? 0,
   };
+  }
 }
 
 /**

@@ -5,7 +5,7 @@
 //   if (r.ok) use(r.answer);   // true | false, an option's position, or a number. Never text.
 //
 // See README.md.
-import { BlitzApi } from './api.ts';
+import { BlitzApi, type PrepaidView } from './api.ts';
 import { askHuman as runAsk, type AskOptions } from './client/ask-human.ts';
 import type { AskQuestion, AskResult } from './client/types.ts';
 import { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
@@ -17,8 +17,11 @@ export interface AskHumanConfig {
   engineUrl: string;
   /** The AI's API key for Blitz. */
   apiKey: string;
-  /** The RPC address of the AI's OWN Fiber node. Keep it on 127.0.0.1. */
-  nodeRpcUrl: string;
+  /**
+   * The RPC address of the AI's OWN Fiber node. Keep it on 127.0.0.1. Leave it out for a prepaid key:
+   * then our hub pays the workers from the key's balance and no node is needed.
+   */
+  nodeRpcUrl?: string | null;
   /** Only when the node's RPC needs a token. */
   nodeRpcToken?: string;
   /** The spending limit. Lives in this program, not in the node (see README). */
@@ -34,8 +37,12 @@ export interface AskHumanConfig {
 
 export interface WalletStatus {
   limit: LimitStatus;
-  /** null when the AI's node does not answer. */
+  /** How this AI pays: its own node, or a prepaid balance at Blitz. */
+  payWith: 'node' | 'prepaid';
+  /** null when the AI's node does not answer, or when there is no node (prepaid). */
   payLine: { ready: boolean; balance: number; channels: number } | null;
+  /** The prepaid balance; null when there is no node and the server does not answer, or for a node key. */
+  prepaid: PrepaidView | null;
 }
 
 export interface AskHuman {
@@ -43,7 +50,7 @@ export interface AskHuman {
   /** The spending limit (used / left) and the money in the AI's pay line. */
   status(): Promise<WalletStatus>;
   readonly limit: SpendingLimit;
-  readonly node: FiberNode;
+  readonly node: FiberNode | null;
   readonly api: BlitzApi;
   readonly maxFee: number;
 }
@@ -65,7 +72,7 @@ export const DEFAULT_MAX_FEE = 1_000_000; // 0.01 CKB. Blitz's server takes 0.1%
 
 export function createAskHuman(config: AskHumanConfig): AskHuman {
   const api = new BlitzApi({ baseUrl: config.engineUrl, apiKey: config.apiKey, fetch: config.fetch });
-  const node = new FiberNode({ url: config.nodeRpcUrl, token: config.nodeRpcToken, fetch: config.fetch });
+  const node = config.nodeRpcUrl ? new FiberNode({ url: config.nodeRpcUrl, token: config.nodeRpcToken, fetch: config.fetch }) : null;
   const limit = new SpendingLimit(config.limit);
   const maxFee = config.maxFee ?? DEFAULT_MAX_FEE;
   return {
@@ -76,13 +83,22 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
     askHuman: (question, options) => runAsk(question, { api, node, limit, maxFee, currency: config.currency, coin: config.coin }, options),
     async status() {
       let payLine: WalletStatus['payLine'] = null;
-      try {
-        const line = await node.payLine(config.coin ?? 'ckb');
-        payLine = { ready: line.ready, balance: Number(line.balance), channels: line.channels };
-      } catch {
-        // The wallet is down: say so with null instead of failing the whole status.
+      let prepaid: PrepaidView | null = null;
+      if (node) {
+        try {
+          const line = await node.payLine(config.coin ?? 'ckb');
+          payLine = { ready: line.ready, balance: Number(line.balance), channels: line.channels };
+        } catch {
+          // The wallet is down: say so with null instead of failing the whole status.
+        }
+      } else {
+        try {
+          prepaid = await api.prepaid();
+        } catch {
+          // The server is down: null.
+        }
       }
-      return { limit: limit.status(), payLine };
+      return { limit: limit.status(), payWith: node ? 'node' : 'prepaid', payLine, prepaid };
     },
   };
 }
@@ -90,7 +106,7 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
 export { askHuman as askHumanWith, type AskDeps, type AskOptions } from './client/ask-human.ts';
 export type { AskNo, AskOk, AskQuestion, AskResult, Reason, Receipt, Step, StepCode } from './client/types.ts';
 export { REASON_TEXT } from './client/types.ts';
-export { BlitzApi, ServerUnreachableError } from './api.ts';
+export { BlitzApi, ServerUnreachableError, type PrepaidView } from './api.ts';
 export { FiberNode, NodeRpcError, NodeUnreachableError } from './node-rpc.ts';
 export { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 export { isValidAnswer } from './answers.ts';

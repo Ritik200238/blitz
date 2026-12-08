@@ -34,6 +34,8 @@ export type Reason =
   | 'limit_per_window' // spending limit: the hour's budget is used up
   | 'limit_rate' // spending limit: too many payments
   | 'not_enough_money' // the AI's pay line cannot cover the price
+  | 'balance_low' // prepaid: the key's free balance cannot cover the question (asked for nothing)
+  | 'needs_node' // this key pays with its own node, but no node is set up (asked for nothing)
   // failures
   | 'wallet_offline' // the AI's own node does not answer
   | 'payment_failed' // the node tried and the payment did not go through
@@ -62,6 +64,7 @@ export type StepCode =
   | 'unlocked' // the paid answer opened and is valid          { index }
   | 'discarded' // the paid answer was not valid: thrown away   { index }
   | 'proof_sent' // the server has the proof, the worker's receipt is final { count }
+  | 'charged' // prepaid: our hub paid the workers, the balance paid for it { count, total }
   | 'refused' // the AI said no                               { reason }
   | 'failed' // something went wrong                         { reason }
   | 'done'; // { ok }
@@ -136,6 +139,8 @@ export interface AskNo extends AskOutcomeBase {
 export type AskResult = AskOk | AskNo;
 
 export const REFUSALS: ReadonlySet<Reason> = new Set<Reason>([
+  'balance_low',
+  'needs_node',
   'bad_request',
   'price_too_low',
   'wrong_coin',
@@ -161,6 +166,8 @@ export const REASON_TEXT: Record<Reason, string> = {
   limit_per_window: 'Refused by the spending limit: the budget for this hour is used up.',
   limit_rate: 'Refused by the spending limit: too many payments in this hour.',
   not_enough_money: "Refused: there is not enough money in the AI's pay line for this price.",
+  balance_low: 'The prepaid balance cannot cover this question. Top it up (npm run ask -- --topup <coins>). Nothing was asked.',
+  needs_node: 'This API key pays with its own Fiber node, and no node is set up (AI_RPC_URL). Nothing was asked.',
   wallet_offline: "The AI's wallet does not answer.",
   payment_failed: 'The payment did not go through. No money left the wallet for it.',
   payment_timeout: 'The payment was still on its way when we stopped waiting. It was counted against the limit.',

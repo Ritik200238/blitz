@@ -61,12 +61,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotEnvF
     );
   }
 
-  let nodeRpcUrl = env.AI_RPC_URL ?? '';
-  if (nodeRpcUrl === '') {
+  // How this AI pays. node: its own Fiber node pays each worker (no trust needed). prepaid: Blitz's hub pays
+  // the workers from this key's prepaid balance, so no node is needed. Default: node when one is set up
+  // (AI_RPC_URL, or ops/nodes/state.json from our own scripts), otherwise prepaid.
+  const payWithRaw = (env.AI_PAY_WITH ?? '').trim().toLowerCase();
+  if (payWithRaw !== '' && payWithRaw !== 'node' && payWithRaw !== 'prepaid') throw new ConfigError(`AI_PAY_WITH must be node or prepaid (got "${payWithRaw}")`);
+  let nodeRpcUrl: string | null = env.AI_RPC_URL || null;
+  if (payWithRaw === 'prepaid') {
+    nodeRpcUrl = null;
+  } else if (nodeRpcUrl === null) {
     const fromState = rpcUrlFromState(opts.stateFile ?? path.resolve(aiDir, '..', 'ops', 'nodes', 'state.json'));
-    nodeRpcUrl = fromState ?? 'http://127.0.0.1:8447';
-    notes.push(fromState ? 'AI wallet address read from ops/nodes/state.json' : 'AI wallet address: default (no ops/nodes/state.json found)');
+    if (fromState) {
+      nodeRpcUrl = fromState;
+      notes.push('AI wallet address read from ops/nodes/state.json');
+    } else if (payWithRaw === 'node') {
+      throw new ConfigError('AI_PAY_WITH=node needs AI_RPC_URL: the RPC address of your own Fiber node.');
+    }
   }
+  notes.push(nodeRpcUrl === null ? 'paying with: a prepaid balance at Blitz (no node needed)' : 'paying with: this AI\'s own Fiber node');
 
   // The coin the AI's pay line is in. Amounts below are in whole coins of it (the old *_CKB names still work).
   const coin = env.AI_COIN ?? 'ckb';

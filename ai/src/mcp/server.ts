@@ -68,6 +68,8 @@ const statusOutput = {
   leftThisWindowCkb: z.number(),
   maxFeePerPaymentCkb: z.number(),
   wallet: z.object({ ready: z.boolean(), balanceCkb: z.number(), channels: z.number() }).nullable(),
+  payWith: z.enum(['node', 'prepaid']),
+  prepaidAvailableCkb: z.number().nullable(),
 };
 
 const NETWORK = 'CKB testnet over Fiber (practice money)';
@@ -206,13 +208,19 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
-      const { limit, payLine } = await blitz.status();
+      const { limit, payLine, payWith, prepaid } = await blitz.status();
       const wallet = payLine === null ? null : { ready: payLine.ready, balanceCkb: toCkb(payLine.balance), channels: payLine.channels };
       const window = limit.windowSeconds === 3600 ? 'hour' : `${limit.windowSeconds} s`;
       const summary = [
         `Pay coin: ${moneySymbol()}. Up to ${ckbText(limit.maxPerPayment)} per payment and ${ckbText(limit.maxPerWindow)} per ${window}, fees included.`,
         ` Spent this ${window}: ${ckbText(limit.used)}; left: ${ckbText(limit.left)}.`,
-        wallet === null ? " The AI's wallet does not answer, so asks will be refused." : ` Wallet: ${wallet.balanceCkb} ${moneySymbol()}${wallet.ready ? '' : ' (not ready)'}.`,
+        payWith === 'prepaid'
+          ? prepaid === null
+            ? ' Paying from a prepaid balance at Blitz; the balance could not be read.'
+            : ` Paying from a prepaid balance at Blitz: ${ckbText(prepaid.available)} free.`
+          : wallet === null
+            ? " The AI's wallet does not answer, so asks will be refused."
+            : ` Wallet: ${wallet.balanceCkb} ${moneySymbol()}${wallet.ready ? '' : ' (not ready)'}.`,
         ` The limit lives in this server process and starts again when it restarts. ${moneyNote()}`,
       ].join('');
       const structured = {
@@ -224,6 +232,8 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
         leftThisWindowCkb: toCkb(limit.left),
         maxFeePerPaymentCkb: toCkb(blitz.maxFee),
         wallet,
+        payWith,
+        prepaidAvailableCkb: prepaid === null ? null : toCkb(prepaid.available),
       };
       return { content: [{ type: 'text', text: JSON.stringify(structured, null, 2) }], structuredContent: structured };
     },

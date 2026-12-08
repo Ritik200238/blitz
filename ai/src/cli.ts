@@ -21,7 +21,9 @@ import type { AnswerType, AnswerValue } from './wire.ts';
 import { isAnswerType } from './answers.ts';
 
 const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
-       [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]`;
+       [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]
+       --balance            show this key's prepaid balance
+       --topup <coins>      get an invoice that adds <coins> to the prepaid balance (pay it from any Fiber wallet)`;
 
 function die(message: string): never {
   console.error(message);
@@ -63,6 +65,46 @@ async function viaService(question: AskQuestion, serviceUrl: string, token: stri
   }
 }
 
+/** --balance and --topup: a prepaid key's money at Blitz. */
+async function prepaidCommand(topup: string | undefined): Promise<number> {
+  let config;
+  try {
+    config = loadConfig();
+    setMoneyUnit(config.blitz.coin ?? 'ckb');
+  } catch (e) {
+    if (e instanceof ConfigError) return die(e.message);
+    throw e;
+  }
+  const api = createAskHuman(config.blitz).api;
+  if (topup !== undefined) {
+    const coins = Number(topup);
+    if (!Number.isFinite(coins) || coins <= 0) return die('--topup needs an amount in whole coins, like 5');
+    const r = await api.topup(coins);
+    if (r.kind === 'refused') {
+      const why = {
+        not_prepaid: 'This API key pays with its own Fiber node, not from a balance. Ask the Blitz team for a prepaid key.',
+        bad_amount: 'The server refused that amount (too small or too large).',
+        too_many: 'You have several unpaid top-ups. Pay or let them run out first.',
+        unauthorized: 'The server did not accept the API key.',
+        server_error: 'The server gave an answer that makes no sense.',
+      }[r.reason];
+      return die(why);
+    }
+    console.log(`Pay this invoice from any Fiber wallet to add ${ckbText(r.amount)} (valid until ${new Date(r.expiresAt).toISOString()}):\n`);
+    console.log(r.invoice);
+    console.log('\nThe balance goes up a few seconds after it is paid. Check with --balance.');
+    return 0;
+  }
+  const b = await api.prepaid();
+  if (b === null) return die('Could not read the balance from the Blitz server.');
+  if (!b.prepaid) {
+    console.log('This API key pays with its own Fiber node, so it has no prepaid balance.');
+    return 0;
+  }
+  console.log(`Prepaid balance: ${ckbText(b.balance)}. Held by running questions: ${ckbText(b.held)}. Free: ${ckbText(b.available)}.`);
+  return 0;
+}
+
 async function main(): Promise<number> {
   let parsed;
   try {
@@ -78,12 +120,15 @@ async function main(): Promise<number> {
         service: { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
+        balance: { type: 'boolean', default: false },
+        topup: { type: 'string' },
       },
     });
   } catch (e) {
     return die(`${e instanceof Error ? e.message : String(e)}\n${USAGE}`);
   }
   const { values, positionals } = parsed;
+  if (values.balance || values.topup !== undefined) return prepaidCommand(values.topup);
   if (values.help || positionals.length !== 1 || !values.type || !values.max) return die(USAGE);
   if (!isAnswerType(values.type)) return die('--type must be yes_no, choice or number');
   const answerType = values.type;

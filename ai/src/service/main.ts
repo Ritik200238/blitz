@@ -24,11 +24,15 @@ const server = createService({ blitz, token: config.serviceToken, log });
 server.listen(config.port, '127.0.0.1', async () => {
   const { limit } = config.blitz;
   log(`demo AI program on http://127.0.0.1:${config.port}`);
-  log(`Blitz server: ${config.blitz.engineUrl} | AI wallet: ${config.blitz.nodeRpcUrl}`);
+  log(`Blitz server: ${config.blitz.engineUrl} | pays with: ${config.blitz.nodeRpcUrl ? `own node ${config.blitz.nodeRpcUrl}` : 'prepaid balance'}`);
   for (const note of config.notes) log(note);
   log(`spending limit (lives in this program, not in the wallet): ${ckbText(limit.maxPerPayment)} per payment, ${ckbText(limit.maxPerWindow)} per hour`);
   const status = await blitz.status();
-  if (status.payLine === null) log('WARNING: the AI wallet does not answer. Asks will be refused until it does.');
+  if (status.payWith === 'prepaid') {
+    if (status.prepaid === null) log('WARNING: could not read the prepaid balance from the Blitz server.');
+    else if (!status.prepaid.prepaid) log('WARNING: this API key pays with its own node, but no node is set up. Asks will be refused.');
+    else log(`prepaid balance: ${ckbText(status.prepaid.available)} free of ${ckbText(status.prepaid.balance)}`);
+  } else if (status.payLine === null) log('WARNING: the AI wallet does not answer. Asks will be refused until it does.');
   else if (!status.payLine.ready) log('WARNING: the AI wallet has no ready pay line. Asks will be refused until it does.');
   else log(`money in the pay line (the hard cap): ${ckbText(status.payLine.balance)}`);
 });

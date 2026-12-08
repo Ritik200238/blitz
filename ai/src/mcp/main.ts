@@ -24,6 +24,6 @@ const server = createMcpServer(createAskHuman(config.blitz), { appUrl, log });
 await server.connect(new StdioServerTransport());
 
 const { limit } = config.blitz;
-log(`[blitz-mcp] ready. Blitz engine ${config.blitz.engineUrl}, AI wallet ${config.blitz.nodeRpcUrl}, receipts on ${appUrl}`);
+log(`[blitz-mcp] ready. Blitz engine ${config.blitz.engineUrl}, pays with ${config.blitz.nodeRpcUrl ? `own node ${config.blitz.nodeRpcUrl}` : 'prepaid balance'}, receipts on ${appUrl}`);
 for (const note of config.notes) log(`[blitz-mcp] ${note}`);
 log(`[blitz-mcp] spending limit: ${ckbText(limit.maxPerPayment)} per payment, ${ckbText(limit.maxPerWindow)} per hour (in this process only)`);

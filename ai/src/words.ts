@@ -45,6 +45,8 @@ export function describeStep(s: Step): string {
       return `Answer${nth} unlocked by the payment, and it is a valid answer.`;
     case 'discarded':
       return `Answer${nth} unlocked, but it is not a valid answer. Thrown away.`;
+    case 'charged':
+      return `Our hub paid ${s.count ?? 1} ${s.count === 1 ? 'person' : 'people'}: ${ckbText(s.total)} came off the prepaid balance.`;
     case 'proof_sent':
       return `Proof of payment sent. ${s.count ?? 1} receipt${s.count === 1 ? '' : 's'} final.`;
     case 'refused':

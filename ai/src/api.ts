@@ -4,6 +4,8 @@
 //   GET    /api/ask/:id        -> 202 waiting | 402 offers | 200 settled | 410 expired | 422 no_agreement
 //   POST   /api/ask/:id/paid   -> 200 settled
 //   DELETE /api/ask/:id        -> 200 cancelled
+//   GET    /api/prepaid        -> 200 balance (prepaid keys)
+//   POST   /api/prepaid/topup  -> 201 an invoice to pay from any Fiber wallet
 //
 // Everything the server sends back is reduced to known words and whole numbers here. Free text from
 // the network (error messages included) is dropped, so it can never end up in front of an AI model.
@@ -20,10 +22,11 @@ export class ServerUnreachableError extends Error {
   }
 }
 
-export type AskRefusal = 'price_too_low' | 'wrong_coin' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
+export type AskRefusal = 'price_too_low' | 'wrong_coin' | 'balance_low' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
 
 export type AskReply =
-  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId }
+  /** prepaid: our hub pays the workers from this key's balance; the answers come back in 'settled'. */
+  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId; prepaid: boolean }
   /** requiredPrice: what the server charges per worker, when it said so. */
   | { kind: 'refused'; reason: AskRefusal; requiredPrice: number | null };
 
@@ -31,12 +34,22 @@ export type StatusReply =
   | { kind: 'waiting'; answers: number; needed: number }
   /** Offers are passed on unchecked; the client checks each one before it pays. */
   | { kind: 'offers'; offers: unknown[]; total: number }
-  | { kind: 'settled'; paid: number; receipts: string[] }
+  /** answers: only for a prepaid question (unchecked here; the client checks each one). */
+  | { kind: 'settled'; paid: number; receipts: string[]; answers: unknown[] | null }
   | { kind: 'expired' }
   | { kind: 'no_agreement' }
   | { kind: 'not_found' }
   | { kind: 'unauthorized' }
   | { kind: 'server_error' };
+
+export interface PrepaidView {
+  /** false: the key pays with its own node; the balance is not used. */
+  prepaid: boolean;
+  coin: CoinId;
+  balance: number;
+  held: number;
+  available: number;
+}
 
 export type PaidReply = 'settled' | 'partial' | 'rejected' | 'server_error';
 
@@ -53,6 +66,7 @@ const count = (v: unknown): number | null => (typeof v === 'number' && Number.is
 
 export class BlitzApi {
   private readonly base: string;
+  private readonly prepaidBase: string;
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
@@ -60,15 +74,20 @@ export class BlitzApi {
   constructor(opts: BlitzApiOptions) {
     if (!opts.apiKey) throw new Error('apiKey is required');
     this.base = `${opts.baseUrl.replace(/\/+$/, '')}/api/ask`;
+    this.prepaidBase = `${opts.baseUrl.replace(/\/+$/, '')}/api/prepaid`;
     this.apiKey = opts.apiKey;
     this.timeoutMs = opts.timeoutMs ?? 15_000;
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
-  private async send(method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+  private send(method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
+    return this.sendTo(this.base, method, path, body);
+  }
+
+  private async sendTo(base: string, method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.base}${path}`, {
+      res = await this.fetchImpl(`${base}${path}`, {
         method,
         headers: { authorization: `Bearer ${this.apiKey}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -95,11 +114,12 @@ export class BlitzApi {
       // A server from before coins existed sends no coin: it priced in CKB.
       const coin = json.coin === undefined ? 'ckb' : json.coin;
       if (!isCoinId(coin)) return { kind: 'refused', reason: 'server_error', requiredPrice: null };
-      return { kind: 'asked', taskId: json.taskId, price, workers, coin };
+      return { kind: 'asked', taskId: json.taskId, price, workers, coin, prepaid: json.prepaid === true };
     }
     const refused = (reason: AskRefusal): AskReply => ({ kind: 'refused', reason, requiredPrice: reason === 'price_too_low' ? count(json.price) : null });
     if (status === 422 && json.error === 'price_too_low') return refused('price_too_low');
     if (status === 422 && json.error === 'wrong_coin') return refused('wrong_coin');
+    if (status === 402 && json.error === 'balance_low') return refused('balance_low');
     if (status === 401 || status === 403) return refused('unauthorized');
     if (status === 429) return refused('too_many_open');
     if (status === 503) return refused('paused');
@@ -135,6 +155,36 @@ export class BlitzApi {
     return 'server_error';
   }
 
+  /** A prepaid key's balance. null when the server does not answer sensibly. */
+  async prepaid(): Promise<PrepaidView | null> {
+    const { status, json } = await this.sendTo(this.prepaidBase, 'GET', '');
+    if (status !== 200) return null;
+    const balance = count(json.balance);
+    const held = count(json.held);
+    const available = count(json.available);
+    if (balance === null || held === null || available === null || !isCoinId(json.coin)) return null;
+    return { prepaid: json.prepaid === true, coin: json.coin, balance, held, available };
+  }
+
+  /** Asks for a top-up invoice of `coins` whole coins. The invoice is checked by the caller before paying. */
+  async topup(coins: number): Promise<{ kind: 'invoice'; invoice: string; amount: number; expiresAt: number } | { kind: 'refused'; reason: 'not_prepaid' | 'bad_amount' | 'too_many' | 'unauthorized' | 'server_error' }> {
+    const { status, json } = await this.sendTo(this.prepaidBase, 'POST', '/topup', { amount: coins });
+    if (status === 201) {
+      const t = (json.topup ?? {}) as Record<string, unknown>;
+      const amount = count(t.amount);
+      const expiresAt = count(t.expiresAt);
+      if (typeof t.invoice !== 'string' || !/^fib[tbd][0-9a-z]+$/.test(t.invoice) || amount === null || expiresAt === null) {
+        return { kind: 'refused', reason: 'server_error' };
+      }
+      return { kind: 'invoice', invoice: t.invoice, amount, expiresAt };
+    }
+    if (status === 409) return { kind: 'refused', reason: 'not_prepaid' };
+    if (status === 422) return { kind: 'refused', reason: 'bad_amount' };
+    if (status === 429) return { kind: 'refused', reason: 'too_many' };
+    if (status === 401 || status === 403) return { kind: 'refused', reason: 'unauthorized' };
+    return { kind: 'refused', reason: 'server_error' };
+  }
+
   /** Takes back a question nobody has started. True when the server confirmed it. */
   async cancel(taskId: string): Promise<boolean> {
     const { status } = await this.send('DELETE', `/${encodeURIComponent(taskId)}`);
@@ -145,5 +195,6 @@ export class BlitzApi {
 function toSettled(json: Record<string, unknown>): StatusReply {
   const paid = count(json.paid);
   const receipts = Array.isArray(json.receipts) ? json.receipts.filter(isSafeId) : [];
-  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts };
+  const answers = json.prepaid === true && Array.isArray(json.answers) ? (json.answers as unknown[]) : null;
+  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts, answers };
 }

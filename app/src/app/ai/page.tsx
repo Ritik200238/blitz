@@ -14,6 +14,7 @@ const PRICE_BY_TYPE = SCREEN_COIN.prices;
 import { ApiProblem, forgetJudgeCode, getAsk, getExamples, getStatus, readAccess, saveJudgeCode, startAsk, startExample, type Access, type AskBody, type AskView, type Example, type StatusView } from './api';
 import { answerWords, money, reasonWords, seconds, stepLine, type Tone } from './words';
 import { SiteHeader } from '@/components/site-header';
+import { ConnectYourAi } from './connect';
 
 const CARD = 'rounded-card border border-line bg-card p-5';
 const BTN = 'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-bold transition-colors disabled:pointer-events-none disabled:opacity-50';
@@ -382,6 +383,9 @@ export default function BeTheAiPage() {
             See what an AI does when it needs a person: a native speaker’s ear, a human yes, a human’s taste. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
             opens when the payment arrives. Test money only.
           </p>
+          <p className="mt-2 text-sm text-ink-2">
+            Building an AI? <a href="#connect" className="font-semibold underline underline-offset-2">Connect yours</a>.
+          </p>
         </header>
 
         {examples.length > 0 && (
@@ -606,6 +610,8 @@ export default function BeTheAiPage() {
         )}
 
         {from === 'form' && outcome}
+
+        <ConnectYourAi />
 
         <footer className="text-sm text-ink-3">
           <p>

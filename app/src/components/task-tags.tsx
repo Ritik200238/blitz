@@ -3,7 +3,7 @@
 // sign-off, how long is left to decide.
 
 import { useEffect, useState } from 'react';
-import { LANGUAGES, type TaskView } from '@/lib/contract';
+import { LANGUAGES, TRUST_LEVELS, type TaskView } from '@/lib/contract';
 
 /** Seconds left until `at`, ticking once a second; null when there is no end. */
 export function useSecondsLeft(at: number | null): number | null {
@@ -40,7 +40,8 @@ export function distanceText(metres: number): string {
 
 /** `countdown={false}` where the screen already shows the time left elsewhere. */
 export function TaskTags({ task, className = '', countdown = true }: { task: TaskView; className?: string; countdown?: boolean }) {
-  if (task.purpose !== 'signoff' && task.language === null && !task.photo && task.near === null) return null;
+  if (task.purpose !== 'signoff' && task.language === null && !task.photo && task.near === null && task.level === 1) return null;
+  const earned = TRUST_LEVELS.find((l) => l.level === task.level && l.level > 1);
   const lang = task.language === null ? null : LANGUAGES[task.language];
   return (
     <span className={`flex flex-wrap items-center gap-2 ${className}`}>
@@ -48,6 +49,11 @@ export function TaskTags({ task, className = '', countdown = true }: { task: Tas
         <span className="inline-flex items-center gap-2 rounded-full bg-bad-soft px-2.5 py-0.5 text-xs font-bold text-bad">
           Sign-off
           {countdown && task.expiresAt !== null && <Countdown at={task.expiresAt} />}
+        </span>
+      )}
+      {earned && (
+        <span className="rounded-full bg-money-soft px-2.5 py-0.5 text-xs font-bold text-money">
+          {earned.name}: pays {earned.payTimes}×
         </span>
       )}
       {task.photo && <span className="rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-on-brand">Photo</span>}

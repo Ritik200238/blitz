@@ -17,6 +17,8 @@ import { HIDDEN_CHECK_EVERY } from '../contract.ts';
 export interface Mixable {
   id: string;
   kind: string; // 'ai' | 'platform' | 'golden'
+  /** Above 1: a better-paid task this worker has earned. */
+  min_level?: number;
   created_at: number;
 }
 
@@ -68,9 +70,12 @@ export function mixTaskList<T extends Mixable>(seed: string, real: readonly T[],
   // also spreads them over the tasks instead of everyone starting the same one.
   // The place uses a different hash from the pick above; otherwise the picked checks (the lowest
   // pick values) would all bunch up at the start of the list.
-  const rest = byPlace([...real.filter((t) => t.kind !== 'ai'), ...chosen], 'place');
+  const others = real.filter((t) => t.kind !== 'ai');
+  const earned = byPlace(others.filter((t) => (t.min_level ?? 1) > 1), 'place');
+  const rest = byPlace([...others.filter((t) => (t.min_level ?? 1) <= 1), ...chosen], 'place');
 
-  const list = [...ai, ...rest];
+  // Better-paid tasks the worker has earned come right after the AI's, so earning them shows.
+  const list = [...ai, ...earned, ...rest];
 
   // Overdue: enough normal answers without a check. Put the next check on top.
   const i = list.findIndex((t) => t.kind === 'golden');

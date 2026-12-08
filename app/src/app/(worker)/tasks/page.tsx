@@ -9,6 +9,7 @@ import { Gate } from '@/components/gate';
 import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
 import { LanguagePicker } from '@/components/language-picker';
+import { LockedTasks } from '@/components/locked-tasks';
 import { PhotoCapture } from '@/components/photo-capture';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
 import { Countdown, TaskTags } from '@/components/task-tags';
@@ -19,7 +20,7 @@ import { ArrowLeftIcon, CheckIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import { PHOTO_RULES, type AnswerRes, type AnswerValue, type TasksRes, type TaskView } from '@/lib/contract';
+import { type AnswerRes, type AnswerValue, type TasksRes, type TaskView } from '@/lib/contract';
 import { LocationError, shareLocation } from '@/lib/location';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
@@ -47,7 +48,7 @@ function TasksFlow() {
   const [view, setView] = useState<View>({ name: 'list' });
   const [tasks, setTasks] = useState<TaskView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
-  const [hidden, setHidden] = useState<Pick<TasksRes, 'nearHidden' | 'photoHidden' | 'passedTasks'> | null>(null);
+  const [hidden, setHidden] = useState<Pick<TasksRes, 'nearHidden' | 'photoHidden' | 'levelHidden'> | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -80,7 +81,7 @@ function TasksFlow() {
     try {
       const res = await withSession(() => api.tasks());
       setTasks(res.tasks);
-      setHidden({ nearHidden: res.nearHidden, photoHidden: res.photoHidden, passedTasks: res.passedTasks });
+      setHidden({ nearHidden: res.nearHidden, photoHidden: res.photoHidden, levelHidden: res.levelHidden });
       setListError(null);
     } catch (e) {
       // Paused, blocked and "server unreachable" each have their own message from the session state.
@@ -323,12 +324,7 @@ function TasksFlow() {
                 {locationError && <p className="mt-2 font-semibold text-bad">{locationError}</p>}
               </Notice>
             )}
-            {hidden && hidden.photoHidden > 0 && (
-              <p className="text-sm leading-6 text-ink-3">
-                Photo tasks pay more and open after {PHOTO_RULES.minPassedTasks} passed tasks. You have{' '}
-                {hidden.passedTasks}.
-              </p>
-            )}
+            {hidden && worker && <LockedTasks level={worker.level} count={hidden.levelHidden + hidden.photoHidden} />}
             {listError && tasks === null ? (
               <Notice
                 tone="bad"

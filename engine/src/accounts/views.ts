@@ -22,6 +22,7 @@ import {
   type PaymentView,
   type TaskView,
   type TestState,
+  type TrustLevel,
   type WorkerView,
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
@@ -38,9 +39,9 @@ export const MIN_WORK_MS_FOR_HOURLY = 5_000;
 /** Dollars per whole coin: fixed for a dollar coin, the market figure in the settings for CKB, else null. */
 const usdPerCoin = (coin: CoinId): number | null => COINS[coin]?.usdPerCoin ?? (coin === 'ckb' ? config.USD_PER_CKB : null);
 import { trustOf } from '../checks/hidden.ts';
+import { levelView, SCREENED_OUT } from './levels.ts';
 
-/** answers.check_reason of an answer that came in after its task closed (pay if screened out). */
-export const SCREENED_OUT = 'screened_out';
+export { SCREENED_OUT };
 
 /** One row of the `tasks` table. */
 export interface TaskRow {
@@ -70,6 +71,7 @@ export interface TaskRow {
   near_radius_m: number | null;
   /** 1: our own question, open for good; each person answers it once. */
   standing: number;
+  min_level: number;
 }
 
 /** A worker's languages as stored (JSON list); anything unknown is dropped. */
@@ -100,6 +102,7 @@ export function workerView(w: WorkerRow): WorkerView {
     blocked: w.blocked === 1,
     blockedReason: w.blocked_reason,
     trust: trustOf(w.golden_seen, w.golden_correct),
+    level: levelView(w.id),
     earnings: earningsFor(w.id),
     queuedPayments: queued.n,
     queuedAmount: queued.amount,
@@ -128,6 +131,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     expiresAt: t.kind === 'ai' ? t.expires_at : null,
     photo: t.photo === 1,
     near: place ? { ...place, distanceM } : null,
+    level: (t.min_level ?? 1) as TrustLevel,
   };
 }
 

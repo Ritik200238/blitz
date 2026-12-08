@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { COINS, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TRUST_LEVELS, type TrustLevel, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
@@ -10,6 +10,7 @@ import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
 import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
+import { levelOfWorker } from './levels.ts';
 import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
 import { spareRoom } from '../flows/payline-room.ts';
@@ -90,16 +91,10 @@ function speaks(w: WorkerRow): string {
   return w.is_demo === 1 ? '1' : '(t.language IS NULL OR t.language IN (SELECT value FROM json_each(@langs)))';
 }
 
-/** Passed answers to real work (our own tasks, AI questions, hidden checks); the test does not count. */
-export function passedTaskCount(workerId: string): number {
-  const r = getDb()
-    .prepare("SELECT COUNT(*) AS n FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.worker_id = ? AND a.check_state = 'passed' AND t.kind != 'test'")
-    .get(workerId) as { n: number };
-  return r.n;
-}
+/** Photo tasks need a track record (judges trying the product are let in). */
+const mayTakePhotoTasks = (w: WorkerRow, level: TrustLevel) => w.judge_code != null || level >= PHOTO_RULES.minLevel;
 
-/** Photo tasks need some track record (judges trying the product are let in). */
-const mayTakePhotoTasks = (w: WorkerRow, passed: number) => w.judge_code != null || passed >= PHOTO_RULES.minPassedTasks;
+const levelName = (level: number) => TRUST_LEVELS.find((l) => l.level === level)?.name ?? String(level);
 
 const isFromDemoAi = (taskId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
@@ -149,14 +144,19 @@ export function listTasks(w: WorkerRow): TasksRes {
   const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
   const payable = <T extends { price: number }>(t: T) => spare === null || t.price <= spare;
 
-  // Photo tasks need a track record; near-a-place tasks need a recent position inside the radius.
-  const passedTasks = passedTaskCount(w.id);
-  const photoOk = mayTakePhotoTasks(w, passedTasks);
+  // Better-paid and photo tasks need a track record; near-a-place tasks need a recent position inside the radius.
+  const level = levelOfWorker(w.id);
+  const photoOk = mayTakePhotoTasks(w, level);
+  let levelHidden = 0;
   const pos = positionOf(w.id, at);
   const distance = new Map<string, number>();
   let nearHidden = 0;
   let photoHidden = 0;
   const reachable = real.filter((t) => {
+    if (t.min_level > level) {
+      levelHidden += 1;
+      return false;
+    }
     if (t.photo === 1 && !photoOk) {
       photoHidden += 1;
       return false;
@@ -177,7 +177,7 @@ export function listTasks(w: WorkerRow): TasksRes {
     ),
     nearHidden,
     photoHidden,
-    passedTasks,
+    levelHidden,
   };
 }
 
@@ -231,8 +231,12 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   if (w.is_demo !== 1 && task.language !== null && !workerLanguages(w).includes(task.language as never)) {
     return fail(409, 'not_your_language', 'This task is for speakers of another language. Add the language on your tasks page if you speak it.');
   }
-  if (task.photo === 1 && !mayTakePhotoTasks(w, passedTaskCount(w.id))) {
-    return fail(409, 'photo_locked', `Photo tasks open after ${PHOTO_RULES.minPassedTasks} passed tasks.`);
+  const level = levelOfWorker(w.id);
+  if (task.min_level > level) {
+    return fail(409, 'level_locked', `This better-paid task opens at the "${levelName(task.min_level)}" trust level. More good answers get you there.`);
+  }
+  if (task.photo === 1 && !mayTakePhotoTasks(w, level)) {
+    return fail(409, 'photo_locked', `Photo tasks open at the "${levelName(PHOTO_RULES.minLevel)}" trust level.`);
   }
   const place = placeOf(task);
   if (place) requireNear(w.id, place);

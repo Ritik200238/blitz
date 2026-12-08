@@ -23,8 +23,7 @@ import {
   HIDDEN_CHECK_MIN_SEEN,
   type EarningsView,
   type PaymentView,
-  type WorkerView,
-} from '@/lib/contract';
+  type WorkerView, TRUST_LEVELS } from '@/lib/contract';
 import { amountParts, moneyNote, SCREEN_COIN, seconds, usd, usdOf, workTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
@@ -282,6 +281,13 @@ function Trust({ worker }: { worker: WorkerView }) {
   return (
     <Card>
       <h2 className="font-semibold">Trust</h2>
+      <p className="mt-2 text-sm leading-6">
+        Your level: <strong className="font-semibold">{TRUST_LEVELS.find((l) => l.level === worker.level.level)!.name}</strong>
+        {worker.level.percent !== null && ` · ${worker.level.passed} good answers, ${worker.level.percent}%`}.{' '}
+        {worker.level.next
+          ? `Next: ${TRUST_LEVELS.find((l) => l.level === worker.level.next!.level)!.name}, ${worker.level.next.needPassed} more good answers at ${worker.level.next.minPercent}% or better. It opens better-paid tasks.`
+          : 'That is the top level: every task is open to you.'}
+      </p>
       <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
         {seen > 0 ? (
           <>

@@ -66,6 +66,8 @@ function upgrade(d: Database.Database): void {
   // A standing question: our own starter tasks stay open for good, and each person answers each one once,
   // so the next visitor never finds an empty list. Everything else closes when it is answered.
   add('tasks', 'standing', 'INTEGER NOT NULL DEFAULT 0');
+  // Trust level a task needs (accounts/levels.ts). Above 1: better paid, only our own tasks.
+  add('tasks', 'min_level', 'INTEGER NOT NULL DEFAULT 1');
 }
 
 /** Tests only: start from an empty in-memory database. */

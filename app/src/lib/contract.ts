@@ -139,8 +139,8 @@ export const PHOTO_RULES = {
   maxBytes: 1_500_000,
   /** Deleted from our server this many days after the AI unlocked it (the AI keeps its own copy). */
   keepDays: 7,
-  /** Photo tasks show only to people with at least this many passed tasks (judges excepted). */
-  minPassedTasks: 10,
+  /** Photo tasks show only to people at this trust level or higher (judges excepted). */
+  minLevel: 2,
 } as const;
 /** Near a place: only people inside the radius may answer. Their position is never stored. */
 export const NEAR_RULES = {
@@ -191,6 +191,23 @@ export const HIDDEN_CHECK_MIN_PERCENT = 75; // ...and blocks under 75% correct
 export const HIDDEN_CHECK_EVERY = 5; // about 1 task in 5 is a hidden check (our choice)
 export const MAJORITY_WORKERS = 3; // tasks checked by agreement ask 3 workers
 export const MAJORITY_MAX_WORKERS = 5; // no majority after 3 -> ask up to 5, then stop
+
+// ---- Trust levels (PRD feature 5; Mechanical Turk approval rate, Toloka skills) ----
+/** Good work opens better-paid tasks. A level needs both enough passed answers and a high enough share passed. */
+export const TRUST_LEVELS = [
+  { level: 1, name: 'New', minPassed: 0, minPercent: 0, payTimes: 1 },
+  { level: 2, name: 'Trusted', minPassed: 10, minPercent: 90, payTimes: 2 },
+  { level: 3, name: 'Expert', minPassed: 25, minPercent: 95, payTimes: 3 },
+] as const;
+export type TrustLevel = (typeof TRUST_LEVELS)[number]['level'];
+export interface LevelView {
+  level: TrustLevel;
+  passed: number;
+  /** Share of judged answers that passed; null before the first. */
+  percent: number | null;
+  /** null at the top level. */
+  next: { level: TrustLevel; needPassed: number; minPercent: number } | null;
+}
 
 // ---- Pay if screened out (PRD feature 14; Prolific pays people screened out after they start) ----
 /* The fee itself is per coin: COINS[...].screenOutFee. */
@@ -253,6 +270,7 @@ export interface WorkerView {
   blocked: boolean;
   blockedReason: string | null;
   trust: { seen: number; correct: number; percent: number | null };
+  level: LevelView;
   earnings: EarningsView;
   /** Payments waiting for the pay line to be ready. */
   queuedPayments: number;
@@ -303,6 +321,8 @@ export interface TaskView {
   photo: boolean;
   /** Only people near this place may answer. distanceM: from this worker's last shared position, if any. */
   near: (NearPlace & { distanceM: number | null }) | null;
+  /** The trust level this task needs; above 1 it pays more. */
+  level: TrustLevel;
 }
 
 /** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
@@ -393,10 +413,10 @@ export interface TasksRes {
   tasks: TaskView[];
   /** Open tasks near a place this worker cannot see yet: no recent shared position, so we cannot tell. */
   nearHidden: number;
-  /** Open photo tasks this worker cannot take yet (fewer than PHOTO_RULES.minPassedTasks passed tasks). */
+  /** Open photo tasks this worker cannot take yet (trust level under PHOTO_RULES.minLevel). */
   photoHidden: number;
-  /** This worker's passed tasks so far (for "photo tasks unlock at 10"). */
-  passedTasks: number;
+  /** Open better-paid tasks that need a higher trust level. */
+  levelHidden: number;
 }
 export interface StartRes { startedAt: number }
 /** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */

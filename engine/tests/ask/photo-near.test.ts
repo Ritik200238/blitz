@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import jpeg from 'jpeg-js';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { COINS, PHOTO_RULES, type AnswerRes, type InvoiceRequest, type PhotoRes, type TasksRes } from '../../src/contract.ts';
+import { COINS, PHOTO_RULES, TRUST_LEVELS, type AnswerRes, type InvoiceRequest, type PhotoRes, type TasksRes } from '../../src/contract.ts';
 import { getDb, now, resetDbForTests } from '../../src/db.ts';
 import { lockAnswer } from '../../src/fiber/swap.ts';
 import { clearPositionsForTests } from '../../src/accounts/position.ts';
@@ -74,8 +74,11 @@ const listTasks = async (w: TestWorker) => (await (await app.request('/api/worke
 const share = (w: TestWorker, lat: number, lng: number, accuracyM = 20) =>
   app.request('/api/worker/position', { method: 'PUT', headers: { ...auth(w.token), 'content-type': 'application/json' }, body: JSON.stringify({ lat, lng, accuracyM }) });
 
-/** Gives a worker enough passed tasks for photo work (PHOTO_RULES.minPassedTasks). */
-function giveTrackRecord(workerId: string, n: number = PHOTO_RULES.minPassedTasks): void {
+/** Passed answers that reach the trust level photo work needs. */
+const PHOTO_PASSED = TRUST_LEVELS.find((l) => l.level === PHOTO_RULES.minLevel)!.minPassed;
+
+/** Gives a worker enough passed tasks for photo work. */
+function giveTrackRecord(workerId: string, n: number = PHOTO_PASSED): void {
   const db = getDb();
   for (let i = 0; i < n; i++) {
     const t = `t_rec_${workerId}_${i}`;
@@ -169,7 +172,7 @@ describe('who sees photo tasks', () => {
     const newbie = await readyWorker(app, { payLine: 'ready' });
     const list = await listTasks(newbie);
     expect(list.tasks.map((t) => t.id)).not.toContain(taskId);
-    expect(list).toMatchObject({ photoHidden: 1, passedTasks: 0 });
+    expect(list).toMatchObject({ photoHidden: 1 });
     const refused = await startTask(newbie, taskId);
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: string }).error).toBe('photo_locked');
@@ -177,7 +180,7 @@ describe('who sees photo tasks', () => {
     const trusted = await photoWorker();
     const seen = await listTasks(trusted);
     expect(seen.tasks.find((t) => t.id === taskId)).toMatchObject({ photo: true, near: null, price: PHOTO_PRICE });
-    expect(seen).toMatchObject({ photoHidden: 0, passedTasks: PHOTO_RULES.minPassedTasks });
+    expect(seen).toMatchObject({ photoHidden: 0 });
   });
 
   it('our demo worker never gets a photo or a place question', async () => {

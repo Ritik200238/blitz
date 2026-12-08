@@ -27,6 +27,11 @@ export interface CoinInfo {
   udt: ScriptJson | null;
   /** Where the token's code lives, for every node's udt_whitelist (Fiber config `cell_deps`); null for CKB. */
   udtCellDep: { type_id: ScriptJson } | { cell_dep: { out_point: { tx_hash: string; index: string }; dep_type: 'code' | 'dep_group' } } | null;
+  /**
+   * Test points only: the dollars one whole coin would stand for if this price list were our dollar price list
+   * (RUSD's). Used to say what real task times would earn at dollar prices. Not a value: the points are not money.
+   */
+  asDollarsPerCoin?: number;
   /** Price per worker, per task, by answer type (units). (our choice) */
   prices: Record<AnswerType, number>;
   /** Paid when a task closes while the worker is on it (PRD feature 14). (our choice) */
@@ -62,6 +67,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
     id: 'cwbtc', symbol: 'cWBTC', words: 'test points', screen: { per: 1, short: 'points' }, usdPerCoin: null,
     udt: { code_hash: '0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb', hash_type: 'type', args: '0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000' },
     udtCellDep: { cell_dep: { out_point: { tx_hash: '0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f', index: '0x0' }, dep_type: 'code' } },
+    asDollarsPerCoin: 10_000, // 300 points : $0.03
     prices: { yes_no: 300, choice: 400, number: 500 },
     screenOutFee: 100,
     photoFee: 3000,
@@ -293,6 +299,8 @@ export interface EarningsView {
   /** Earned in the pay coin / time worked, in US dollars per hour. null until 1 task is paid, or when the
    *  coin has no dollar value we can state. */
   hourlyUsd: number | null;
+  /** Test points only: the same real task times at our dollar prices. null otherwise. */
+  hourlyAtDollarPricesUsd: number | null;
   /** Dollars per whole pay coin: 1 for a dollar coin, the market price for CKB, null when unknown. */
   usdPerCoin: number | null;
   /** The floor we compare against on screen (Prolific's minimum). */
@@ -450,6 +458,8 @@ export interface InvoiceRes { payment: PaymentView }
 export interface SyncReq {
   hubConnected: boolean;
   payLine: { state: string; local: number; remote: number; outpoint: string | null } | null;
+  /** Minutes this browser's clock is ahead of UTC, so "today" means the person's own day. */
+  utcOffsetMin?: number;
   /** Invoices the wallet has seen settle since last sync (backstop for AI-paid tasks). */
   settled: string[]; // payment hashes
 }

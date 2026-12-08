@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../../src/app.ts';
 import { config } from '../../src/config.ts';
-import type { ConfigRes, PaymentsRes, ReceiptRes, WorkerView } from '../../src/contract.ts';
+import { COINS, UNITS_PER_COIN, type ConfigRes, type PaymentsRes, type ReceiptRes, type WorkerView } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { EARNINGS_DAY_OFFSET_MS, earningsFor, hourlyUsd, startOfDay } from '../../src/accounts/earnings.ts';
+import { earningsFor, hourlyUsd, startOfDay } from '../../src/accounts/earnings.ts';
 import { invoiceRequestFor, paymentView } from '../../src/accounts/views.ts';
 import { checkSwap, lockAnswer } from '../../src/fiber/swap.ts';
 import { addTask, answerRaw, auth, readyWorker, row, rows, start, type App, type TestWorker } from './helpers.ts';
@@ -41,14 +41,14 @@ function markPaid(paymentId: string, at: number, extra: { fee?: number; payMs?: 
 }
 
 describe('pure math', () => {
-  it('startOfDay uses India time (UTC+5:30)', () => {
-    expect(EARNINGS_DAY_OFFSET_MS).toBe(5.5 * 3_600_000);
-    const midnightIst = Date.UTC(2027, 0, 14, 18, 30, 0); // 15 Jan 00:00 in India
-    expect(startOfDay(NOON_IST)).toBe(midnightIst);
-    expect(startOfDay(midnightIst)).toBe(midnightIst);
-    expect(startOfDay(midnightIst - 1)).toBe(midnightIst - 86_400_000);
-    expect(startOfDay(midnightIst + 86_400_000 - 1)).toBe(midnightIst);
-    expect(startOfDay(Date.UTC(2027, 0, 15, 12, 0, 0), 0)).toBe(Date.UTC(2027, 0, 15, 0, 0, 0));
+  it('startOfDay is midnight on the given clock, east or west of UTC', () => {
+    const noonUtc = Date.UTC(2027, 0, 15, 12, 0, 0);
+    expect(startOfDay(noonUtc)).toBe(Date.UTC(2027, 0, 15));
+    expect(startOfDay(noonUtc, 330 * 60_000)).toBe(Date.UTC(2027, 0, 14, 18, 30)); // UTC+5:30
+    expect(startOfDay(noonUtc, -300 * 60_000)).toBe(Date.UTC(2027, 0, 15, 5)); // UTC-5
+    const midnight = startOfDay(noonUtc, 330 * 60_000);
+    expect(startOfDay(midnight, 330 * 60_000)).toBe(midnight);
+    expect(startOfDay(midnight - 1, 330 * 60_000)).toBe(midnight - 86_400_000);
   });
 
   it('hourlyUsd = earned CKB x rate / hours worked, to the cent', () => {
@@ -83,6 +83,7 @@ describe('earnings in the worker view', () => {
       tasksPaid: 0,
       workMs: 0,
       hourlyUsd: null,
+      hourlyAtDollarPricesUsd: null,
       usdPerCoin: config.USD_PER_CKB,
       minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
     });
@@ -137,9 +138,10 @@ describe('earnings in the worker view', () => {
     expect(paid).toHaveLength(e.tasksPaid);
   });
 
-  it('"today" turns over at midnight in India, by when the payment settled', async () => {
+  it("\"today\" turns over at the person's own midnight, by when the payment settled", async () => {
     const w = await readyWorker(app, { payLine: 'ready' });
-    const midnight = startOfDay(NOON_IST);
+    getDb().prepare('UPDATE workers SET utc_offset_min = -300 WHERE id = ?').run(w.id);
+    const midnight = startOfDay(NOON_IST, -300 * 60_000);
     vi.setSystemTime(midnight - 60_000);
     const before = await doTask(w, { price: 300_000_000, durationMs: 5_000 });
     markPaid(before, midnight - 1);
@@ -342,5 +344,14 @@ describe('GET /api/receipts (the list totals)', () => {
     const { totals } = (await (await app.request('/api/receipts')).json()) as { totals: { paid: number; amount: number } };
     expect(totals.paid).toBe(2);
     expect(totals.amount).toBe(300_000_000);
+  });
+});
+
+describe('test points against dollar prices', () => {
+  it('every test-point price stands for exactly the dollar price of the same task', () => {
+    const { cwbtc, rusd } = COINS;
+    for (const type of ['yes_no', 'choice', 'number'] as const) {
+      expect((cwbtc.prices[type] / UNITS_PER_COIN) * cwbtc.asDollarsPerCoin!).toBeCloseTo(rusd.prices[type] / UNITS_PER_COIN, 10);
+    }
   });
 });

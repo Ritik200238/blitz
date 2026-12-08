@@ -37,6 +37,7 @@ const syncBody = z.object({
   payLine: z
     .object({ state: z.string().max(64), local: z.number(), remote: z.number(), outpoint: z.string().max(128).nullable() })
     .nullable(),
+  utcOffsetMin: z.number().int().min(-12 * 60).max(14 * 60).optional(),
   settled: z.array(z.string().regex(hex(32))).max(200),
 });
 
@@ -82,7 +83,7 @@ moneyRoutes.post('/sync', async (c) => {
 
   noteSync(w.id);
   const connected = req.hubConnected ? 1 : 0;
-  db.prepare('UPDATE workers SET hub_connected = ?, last_seen_at = ? WHERE id = ?').run(connected, now(), w.id);
+  db.prepare('UPDATE workers SET hub_connected = ?, last_seen_at = ?, utc_offset_min = COALESCE(?, utc_offset_min) WHERE id = ?').run(connected, now(), req.utcOffsetMin ?? null, w.id);
   if (connected !== w.hub_connected) logEvent(connected ? 'worker.online' : 'worker.offline', { workerId: w.id });
 
   if (req.settled.length > 0) noteSettledByWallet(w, req.settled);

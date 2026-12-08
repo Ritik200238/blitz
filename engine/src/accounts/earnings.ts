@@ -7,14 +7,8 @@ import { getDb, now } from '../db.ts';
 
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
-/**
- * "Today" needs a day boundary, and the server cannot see the worker's clock.
- * We use India time (UTC+5:30, no daylight saving) because that is where the first workers are.
- */
-export const EARNINGS_DAY_OFFSET_MS = 330 * 60_000;
-
 /** The moment the current day started, for a clock that is `offsetMs` ahead of UTC. Pure. */
-export function startOfDay(atMs: number, offsetMs: number = EARNINGS_DAY_OFFSET_MS): number {
+export function startOfDay(atMs: number, offsetMs = 0): number {
   return Math.floor((atMs + offsetMs) / MS_PER_DAY) * MS_PER_DAY - offsetMs;
 }
 
@@ -30,6 +24,8 @@ export function hourlyUsd(totalUnits: number, workMs: number, usdPerCoin: number
 }
 
 export function earningsFor(workerId: string, atMs: number = now()): EarningsView {
+  // "Today" is the person's own day: their page says how far its clock is from UTC (routes/money.ts).
+  const offset = (getDb().prepare('SELECT utc_offset_min FROM workers WHERE id = ?').get(workerId) as { utc_offset_min: number } | undefined)?.utc_offset_min ?? 0;
   const r = getDb()
     .prepare(
       `SELECT COUNT(*) AS n,
@@ -39,13 +35,14 @@ export function earningsFor(workerId: string, atMs: number = now()): EarningsVie
        FROM payments p JOIN answers a ON a.id = p.answer_id
        WHERE p.worker_id = ? AND p.state = 'paid' AND p.coin = ?`,
     )
-    .get(startOfDay(atMs), workerId, PAY.id) as { n: number; total: number; today: number; work_ms: number };
+    .get(startOfDay(atMs, offset * 60_000), workerId, PAY.id) as { n: number; total: number; today: number; work_ms: number };
   return {
     today: r.today,
     total: r.total,
     tasksPaid: r.n,
     workMs: r.work_ms,
     hourlyUsd: r.n > 0 ? hourlyUsd(r.total, r.work_ms, PAY_USD) : null,
+    hourlyAtDollarPricesUsd: r.n > 0 ? hourlyUsd(r.total, r.work_ms, PAY.asDollarsPerCoin ?? null) : null,
     usdPerCoin: PAY_USD,
     minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
   };

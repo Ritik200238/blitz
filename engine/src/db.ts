@@ -68,6 +68,8 @@ function upgrade(d: Database.Database): void {
   add('tasks', 'standing', 'INTEGER NOT NULL DEFAULT 0');
   // Trust level a task needs (accounts/levels.ts). Above 1: better paid, only our own tasks.
   add('tasks', 'min_level', 'INTEGER NOT NULL DEFAULT 1');
+  // Minutes the worker's clock is ahead of UTC, from their page, so "today" is their day.
+  add('workers', 'utc_offset_min', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Tests only: start from an empty in-memory database. */

@@ -324,6 +324,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         const res = await api.sync({
           hubConnected: ws.hubConnected,
+          utcOffsetMin: -new Date().getTimezoneOffset(),
           payLine: {
             state: ws.payLine.state,
             local: ws.payLine.local,

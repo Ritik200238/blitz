@@ -253,7 +253,7 @@ const PRICE: Record<AnswerType, number> = { yes_no: 300_000_000, choice: 400_000
 
 interface FakeTask {
   id: string;
-  req: { question: string; answerType: AnswerType; options?: string[]; maxPrice: number; workers?: number; guess?: unknown; language?: string; purpose?: string; deadlineSeconds?: number };
+  req: { question: string; answerType: AnswerType; options?: string[]; maxPrice: number; workers?: number; guess?: unknown; language?: string; purpose?: string; deadlineSeconds?: number; photo?: boolean; near?: { lat: number; lng: number; radiusM: number } };
   price: number;
   workers: number;
   state: 'open' | 'settled' | 'expired' | 'cancelled' | 'no_agreement';
@@ -273,6 +273,11 @@ export interface HumanOptions {
   payload?: unknown;
   /** Invoice quirks, passed to FakeNode.addInvoice. */
   invoice?: { currency?: string; hashAlgorithm?: string | null; token?: boolean; allowsHints?: boolean; noAmount?: boolean };
+  /** The photo this person attached: its fingerprint is locked with the answer, and the server serves it once paid. */
+  photo?: Uint8Array;
+  /** The server serves these bytes instead of the locked photo (a swapped picture). */
+  servedPhoto?: Uint8Array | null;
+  distanceM?: number;
   /** Change the finished offer (to test tampering). */
   tamper?: (offer: Offer) => Offer | Record<string, unknown>;
 }
@@ -289,6 +294,8 @@ export class FakeEngine {
   /** Offer once this many invoices are in (the real server's majority rule), instead of waiting for every worker. */
   offerAt: number | null = null;
   readonly tasks = new Map<string, FakeTask>();
+  /** Photos by payment id, served only for paid answers. */
+  readonly photos = new Map<string, Uint8Array>();
   readonly proofs: { taskId: string; paymentHash: string; preimage: string }[] = [];
   /** Called when a question arrives, so a test can make its "human" answer. */
   onAsk: ((task: FakeTask) => void) | null = null;
@@ -321,7 +328,8 @@ export class FakeEngine {
     if (this.serverChecks && !valid) return false;
 
     const answerId = `a_${task.id}_${task.answersIn + 1}`;
-    const locked = await lockPayload(opts.payload ?? { taskId: task.id, answerId, type, value });
+    const sha = opts.photo ? createHash('sha256').update(opts.photo).digest('hex') : null;
+    const locked = await lockPayload(opts.payload ?? { taskId: task.id, answerId, type, value, ...(sha ? { photo: sha } : {}) });
     const amount = opts.invoiceAmount ?? task.price;
     const made = this.node.addInvoice({
       amount: opts.invoice?.noAmount ? null : BigInt(amount),
@@ -339,7 +347,11 @@ export class FakeEngine {
       ciphertext: locked.ciphertext,
       iv: locked.iv,
       lastHop: LAST_HOP,
+      photo: sha,
+      distanceM: opts.distanceM ?? null,
     };
+    const served = opts.servedPhoto === undefined ? opts.photo : opts.servedPhoto;
+    if (served) this.photos.set(offer.paymentId, served);
     task.offers.push((opts.tamper ? opts.tamper(offer) : offer) as Offer);
     task.answersIn += 1;
     return true;
@@ -374,6 +386,18 @@ export class FakeEngine {
       send(202, { taskId: task.id, price, workers: task.workers });
       this.onAsk?.(task);
       return;
+    }
+
+    const pic = path.match(/^\/([\w-]+)\/photo\/([\w-]+)$/);
+    if (pic) {
+      const owner = this.tasks.get(pic[1]!);
+      const offer = owner?.offers.find((o) => o.paymentId === pic[2]);
+      if (!owner || !offer) return send(404, { error: 'not_found' });
+      if (!owner.paid.has(offer.paymentHash)) return send(402, { error: 'not_paid' });
+      const bytes = this.photos.get(offer.paymentId);
+      if (!bytes) return send(410, { error: 'photo_deleted' });
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(bytes.length) });
+      return void res.end(Buffer.from(bytes));
     }
 
     const m = path.match(/^\/([\w-]+)(\/paid)?$/);

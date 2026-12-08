@@ -77,7 +77,9 @@ included, has to be trusted for that part.
 Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/tests/e2e/`.
 
 Live checks (everything running): `cd app && node tests/e2e/worker-flow.mjs` (a new worker earns) and
-`node tests/e2e/photo-near.mjs` (an AI buys a photo from someone near a place).
+`node tests/e2e/photo-near.mjs` (an AI buys a photo from someone near a place). After the first,
+`node tests/e2e/cash-out.mjs` cashes that worker out and checks the transfer on the chain (on 2026-12-08 in
+cWBTC: done in about 110 s).
 
 ## What is real and what is not
 

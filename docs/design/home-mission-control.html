@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blitz · A · Mission control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#05070d; --panel:#0b1020; --line:#1a2340; --ink:#e8eefc; --dim:#7d89a8; --cyan:#3ee0ff; --money:#3dff9a; --amber:#ffb547; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--ink); font-family:'Space Grotesk',system-ui,sans-serif; overflow-x:hidden; }
+  .mono { font-family:'JetBrains Mono',monospace; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:18px 22px; border-bottom:1px solid var(--line); position:sticky; top:0; background:rgba(5,7,13,.85); backdrop-filter:blur(8px); z-index:5; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.04em; font-size:20px; }
+  .logo svg { width:34px; height:34px; }
+  .live { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--dim); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--money); box-shadow:0 0 12px var(--money); animation:blink 1.6s infinite; }
+  @keyframes blink { 50% { opacity:.3 } }
+  .hero { display:grid; grid-template-columns:1fr; gap:0; }
+  @media (min-width:980px) { .hero { grid-template-columns: 1.6fr 1fr; min-height:calc(100vh - 71px); } }
+  .mapwrap { position:relative; min-height:360px; border-bottom:1px solid var(--line); }
+  @media (min-width:980px) { .mapwrap { border-bottom:0; border-right:1px solid var(--line); } }
+  canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .headline { position:absolute; left:22px; top:22px; right:22px; pointer-events:none; }
+  .headline h1 { font-size:clamp(30px,5.2vw,64px); line-height:1.02; font-weight:700; letter-spacing:-.02em; max-width:12ch; }
+  .headline h1 em { font-style:normal; color:var(--cyan); }
+  .headline p { margin-top:12px; color:var(--dim); max-width:46ch; font-size:15px; line-height:1.5; }
+  .side { padding:22px; display:flex; flex-direction:column; gap:16px; background:linear-gradient(180deg,var(--panel),var(--bg)); }
+  .card { border:1px solid var(--line); border-radius:14px; padding:16px; background:rgba(11,16,32,.7); }
+  .label { font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+  .q { margin-top:8px; font-size:18px; line-height:1.35; min-height:2.7em; }
+  .meta { margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; font-size:12px; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:4px 10px; color:var(--dim); }
+  .chip.on { color:var(--cyan); border-color:var(--cyan); }
+  .steps { list-style:none; display:flex; flex-direction:column; gap:10px; margin-top:10px; }
+  .steps li { display:grid; grid-template-columns:22px 1fr auto; align-items:center; gap:10px; color:var(--dim); font-size:14px; transition:color .3s; }
+  .steps li i { width:14px; height:14px; border-radius:50%; border:2px solid var(--line); transition:all .3s; }
+  .steps li.done { color:var(--ink); }
+  .steps li.done i { background:var(--cyan); border-color:var(--cyan); box-shadow:0 0 10px var(--cyan); }
+  .steps li.paid i { background:var(--money); border-color:var(--money); box-shadow:0 0 14px var(--money); }
+  .steps li span.t { font-size:12px; color:var(--money); }
+  .big { display:flex; align-items:baseline; gap:10px; margin-top:6px; }
+  .big b { font-size:56px; font-weight:700; color:var(--money); text-shadow:0 0 24px rgba(61,255,154,.35); letter-spacing:-.03em; }
+  .cta { display:flex; gap:10px; flex-wrap:wrap; }
+  .btn { flex:1; min-width:150px; text-align:center; padding:14px 18px; border-radius:12px; font-weight:700; text-decoration:none; }
+  .btn.p { background:var(--cyan); color:#001018; }
+  .btn.s { border:1px solid var(--line); color:var(--ink); }
+  section { padding:56px 22px; border-top:1px solid var(--line); max-width:1180px; margin:0 auto; }
+  h2 { font-size:clamp(24px,3.4vw,38px); letter-spacing:-.02em; }
+  .sub { color:var(--dim); margin-top:8px; max-width:60ch; line-height:1.5; }
+  .grid { display:grid; gap:14px; margin-top:24px; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
+  .need h3 { font-size:20px; margin-top:6px; }
+  .need ul { margin-top:12px; list-style:none; display:flex; flex-direction:column; gap:8px; }
+  .need li { font-size:14px; color:var(--ink); padding-left:14px; position:relative; line-height:1.4; }
+  .need li:before { content:''; position:absolute; left:0; top:.55em; width:6px; height:6px; border-radius:50%; background:var(--cyan); }
+  .why { margin-top:12px; font-size:13px; color:var(--dim); line-height:1.45; }
+  .note { font-size:12px; color:var(--dim); }
+  footer { padding:28px 22px; color:var(--dim); font-size:12px; text-align:center; border-top:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <!-- Logo: a bolt inside a ping ring: a call going out and money coming back -->
+    <svg viewBox="0 0 40 40" fill="none"><circle cx="20" cy="20" r="17" stroke="#3ee0ff" stroke-width="2" opacity=".5"/><circle cx="20" cy="20" r="11" stroke="#3ee0ff" stroke-width="2"/><path d="M22 9 L13 22 H19 L17 31 L27 17 H21 Z" fill="#3dff9a"/></svg>
+    BLITZ
+  </div>
+  <div class="live mono"><span class="dot"></span> replay · CKB testnet · test money</div>
+</header>
+
+<div class="hero">
+  <div class="mapwrap">
+    <canvas id="map"></canvas>
+    <div class="headline">
+      <h1>The <em>human layer</em> for AI agents.</h1>
+      <p>When an AI hits something only a person can do, a real person somewhere does it in seconds. Paid within a second of the check. The answer unlocks only when the money lands.</p>
+    </div>
+  </div>
+  <aside class="side">
+    <div class="card">
+      <div class="label mono">An AI agent asks</div>
+      <div class="q" id="q">…</div>
+      <div class="meta mono"><span class="chip on" id="need">eyes on the world</span><span class="chip" id="where">—</span><span class="chip" id="kind">—</span></div>
+    </div>
+    <div class="card">
+      <div class="label mono">What happens</div>
+      <ol class="steps mono" id="steps">
+        <li><i></i>Request goes out<span class="t"></span></li>
+        <li><i></i>A person nearby takes it<span class="t"></span></li>
+        <li><i></i>Answer + photo, locked<span class="t"></span></li>
+        <li><i></i>Paid over Fiber<span class="t" id="paidT"></span></li>
+        <li><i></i>Answer unlocks for the AI<span class="t"></span></li>
+      </ol>
+    </div>
+    <div class="card">
+      <div class="label mono">Pay time, this call</div>
+      <div class="big mono"><b id="ms">0</b><span class="note">ms</span></div>
+      <div class="note mono">Replay timing from a real testnet payment (AI → person: 527 ms).</div>
+    </div>
+    <div class="cta"><a class="btn p" href="#">Earn: take a task</a><a class="btn s" href="#">I build AI agents</a></div>
+  </aside>
+</div>
+
+<section>
+  <h2>Only a person can do these.</h2>
+  <p class="sub">If another AI could answer it, it does not belong here. These are the jobs where an AI has no eyes, no feet, no mother tongue.</p>
+  <div class="grid">
+    <div class="card need">
+      <div class="label mono">01 · eyes on the real world</div>
+      <h3>Ground truth, right now</h3>
+      <ul><li>Is the pharmacy on MG Road open right now? Photo of the door.</li><li>Shelf price of 1 kg rice at this store today?</li><li>Is this street flooded? Photo.</li><li>Is there really a shop at this address? Photo of the sign.</li></ul>
+      <p class="why">AIs have no live view of the world. Agent marketplaces say photo, price and opening-hour checks are what agents ask people for most.</p>
+    </div>
+    <div class="card need">
+      <div class="label mono">02 · native speaker</div>
+      <h3>Does it sound right to us?</h3>
+      <ul><li>Does this Tamil ad sound natural, or machine-made?</li><li>Is this Swahili reply polite enough for a customer?</li><li>Would this slogan offend people in Indonesia?</li></ul>
+      <p class="why">Studies show AI judges are biased and inconsistent in low-resource languages and must be checked against native speakers.</p>
+    </div>
+    <div class="card need">
+      <div class="label mono">03 · and more</div>
+      <h3>Sign-offs and human taste</h3>
+      <ul><li>Agent is about to email an angry customer. Send as is?</li><li>Which of these 2 thumbnails would you click?</li></ul>
+      <p class="why">Actions that cannot be undone need a human yes. Taste is a fact about people.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Fair by construction.</h2>
+  <p class="sub">The answer is locked with the payment's secret. Paying reveals the secret, so the money and the answer swap in one step: the person cannot be stiffed, the AI cannot be cheated. Built on Fiber Network (CKB).</p>
+</section>
+
+<footer class="mono">Test money on CKB testnet. This page replays example calls; live numbers appear when real people are online.</footer>
+
+<script>
+const TASKS = [
+  { q:'Is Apollo Pharmacy on MG Road open right now? Photo of the door.', need:'eyes on the world', where:'Chennai', kind:'yes/no + photo', to:[80.27,13.08] },
+  { q:'Shelf price of 1 kg rice at this store today?', need:'eyes on the world', where:'Lagos', kind:'number + photo', to:[3.38,6.52] },
+  { q:'Does this Tamil ad sound natural, or machine-made?', need:'native speaker', where:'Chennai', kind:'choice', to:[80.27,13.08] },
+  { q:'Is this street in Kemang flooded? Photo.', need:'eyes on the world', where:'Jakarta', kind:'yes/no + photo', to:[106.8,-6.2] },
+  { q:'Would this slogan offend people in Indonesia?', need:'native speaker', where:'Surabaya', kind:'yes/no', to:[112.75,-7.25] },
+  { q:'Is there really a shop at this address? Photo of the sign.', need:'eyes on the world', where:'Nairobi', kind:'yes/no + photo', to:[36.82,-1.29] },
+  { q:'Is this Portuguese reply polite enough for a customer?', need:'native speaker', where:'São Paulo', kind:'yes/no', to:[-46.63,-23.55] },
+];
+const AI = [-122.4,37.77];
+const LAND = [
+  [[-168,65],[-140,70],[-95,72],[-60,60],[-52,47],[-80,25],[-97,18],[-85,10],[-105,20],[-118,33],[-125,48],[-150,60]],
+  [[-80,10],[-60,8],[-35,-6],[-40,-22],[-58,-38],[-68,-55],[-75,-45],[-72,-18],[-81,-4]],
+  [[-10,36],[0,43],[-5,48],[5,53],[10,58],[5,62],[25,71],[40,67],[40,45],[28,40],[15,38]],
+  [[-17,15],[-10,30],[10,37],[32,31],[43,12],[51,11],[40,-15],[33,-27],[20,-35],[12,-17],[9,4],[-8,5]],
+  [[40,67],[70,73],[110,77],[140,72],[180,68],[160,58],[140,50],[122,40],[120,22],[108,10],[100,2],[95,15],[80,8],[72,20],[57,25],[48,30],[35,35],[28,40],[40,45]],
+  [[95,5],[120,2],[141,-2],[141,-9],[105,-8]],
+  [[114,-22],[130,-12],[142,-11],[153,-27],[146,-39],[132,-32],[115,-34]],
+  [[-55,60],[-20,70],[-40,83],[-70,80]],
+];
+const inside = (p, poly) => { let c=false; for (let i=0,j=poly.length-1;i<poly.length;j=i++){ const a=poly[i],b=poly[j]; if(((a[1]>p[1])!==(b[1]>p[1])) && (p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])) c=!c; } return c; };
+const cv = document.getElementById('map'), ctx = cv.getContext('2d');
+let W=0,H=0,dots=[];
+function resize(){ const r=cv.getBoundingClientRect(), d=devicePixelRatio||1; W=r.width; H=r.height; cv.width=W*d; cv.height=H*d; ctx.setTransform(d,0,0,d,0,0);
+  dots=[]; for(let lon=-180;lon<=180;lon+=2.4) for(let lat=-58;lat<=80;lat+=2.4) if(LAND.some(p=>inside([lon,lat],p))) dots.push([lon,lat]); }
+const proj = ([lon,lat]) => { const top = W<980?150:40; const h=H-top-10; return [ (lon+180)/360*W, top + (80-lat)/138*h ]; };
+addEventListener('resize', resize); resize();
+let t0=performance.now(), task=0, phase=0;
+const STEP_MS=[0,1200,2600,3600,4300,5200]; const CYCLE=6800;
+const PAYS=TASKS.map(()=>527); // the one real measured payment time; no invented numbers
+function setTask(i){ const k=TASKS[i]; document.getElementById('q').textContent=k.q; document.getElementById('need').textContent=k.need; document.getElementById('where').textContent='near '+k.where; document.getElementById('kind').textContent=k.kind; }
+setTask(0);
+function arc(a,b,p,color,width){ const [x1,y1]=proj(a),[x2,y2]=proj(b); const mx=(x1+x2)/2, my=Math.min(y1,y2)-Math.abs(x2-x1)*.22-30;
+  ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=width; ctx.globalAlpha=.25; ctx.moveTo(x1,y1); ctx.quadraticCurveTo(mx,my,x2,y2); ctx.stroke(); ctx.globalAlpha=1;
+  const q=(t)=>[(1-t)*(1-t)*x1+2*(1-t)*t*mx+t*t*x2,(1-t)*(1-t)*y1+2*(1-t)*t*my+t*t*y2];
+  ctx.beginPath(); ctx.strokeStyle=color; ctx.lineWidth=width+.5; const s=Math.max(0,p-.25); for(let t=s;t<=p;t+=.01){ const [x,y]=q(t); t===s?ctx.moveTo(x,y):ctx.lineTo(x,y);} ctx.shadowColor=color; ctx.shadowBlur=14; ctx.stroke(); ctx.shadowBlur=0;
+  const [hx,hy]=q(p); ctx.beginPath(); ctx.fillStyle=color; ctx.arc(hx,hy,3.5,0,7); ctx.fill(); }
+function ring(pt,r,color,a){ const [x,y]=proj(pt); ctx.beginPath(); ctx.strokeStyle=color; ctx.globalAlpha=a; ctx.lineWidth=2; ctx.arc(x,y,r,0,7); ctx.stroke(); ctx.globalAlpha=1; }
+function node(pt,color,label){ const [x,y]=proj(pt); ctx.beginPath(); ctx.fillStyle=color; ctx.shadowColor=color; ctx.shadowBlur=16; ctx.arc(x,y,5,0,7); ctx.fill(); ctx.shadowBlur=0; ctx.font='11px JetBrains Mono'; ctx.fillStyle='#c9d4ef'; const w=ctx.measureText(label).width; ctx.fillText(label, x+9+w>W-6 ? x-9-w : x+9, y+4); }
+function frame(now){ let el=now-t0; if(el>CYCLE){ t0=now; el=0; task=(task+1)%TASKS.length; setTask(task); }
+  const k=TASKS[task]; ctx.clearRect(0,0,W,H);
+  for(const d of dots){ const [x,y]=proj(d); ctx.fillStyle='#1b2a4d'; ctx.fillRect(x,y,1.6,1.6); }
+  node(AI,'#3ee0ff','AI agent'); node(k.to,'#ffb547','person · '+k.where);
+  const lis=[...document.querySelectorAll('#steps li')]; lis.forEach((li,i)=>{ li.classList.toggle('done', el>=STEP_MS[i]); li.classList.toggle('paid', i===3 && el>=STEP_MS[3]); });
+  if(el<STEP_MS[1]) arc(AI,k.to,el/STEP_MS[1],'#3ee0ff',1.6);
+  else if(el<STEP_MS[2]){ ring(k.to,8+((el-STEP_MS[1])/80)%22,'#ffb547',1-(((el-STEP_MS[1])/80)%22)/22); }
+  else if(el<STEP_MS[3]) arc(k.to,AI,(el-STEP_MS[2])/(STEP_MS[3]-STEP_MS[2]),'#ffb547',1.6);
+  else if(el<STEP_MS[5]) arc(AI,k.to,Math.min(1,(el-STEP_MS[3])/(STEP_MS[4]-STEP_MS[3])),'#3dff9a',2.4);
+  if(el>=STEP_MS[4]) ring(k.to,6+(el-STEP_MS[4])/30,'#3dff9a',Math.max(0,1-(el-STEP_MS[4])/900));
+  const ms=PAYS[task]; const shown = el<STEP_MS[3]?0: Math.min(ms, Math.round((el-STEP_MS[3])/(STEP_MS[4]-STEP_MS[3])*ms));
+  document.getElementById('ms').textContent=shown; document.getElementById('paidT').textContent= el>=STEP_MS[4]? ms+' ms':'';
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -97,9 +97,9 @@ export function seedAll(): SeedSummary {
         if (kind !== 'platform') upsertKnown.run(id, JSON.stringify(item.answer), kind === 'test' ? 'test' : 'hidden');
       }
     }
-    // Retired items: cancel them while nobody has answered them yet. Answered ones keep their history.
+    // Retired items: cancel them while nobody has sent an answer (only opening one does not count). Answered ones keep their history.
     const retire = db.prepare(
-      "UPDATE tasks SET state = 'cancelled' WHERE id = ? AND state = 'open' AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = tasks.id)",
+      "UPDATE tasks SET state = 'cancelled' WHERE id = ? AND state = 'open' AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = tasks.id AND a.check_state != 'started')",
     );
     for (const key of RETIRED_PLATFORM_KEYS) retire.run(seedTaskId(key));
   })();

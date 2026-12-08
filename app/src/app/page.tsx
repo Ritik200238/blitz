@@ -39,7 +39,7 @@ const STEPS = [
 
 const GOOD_TO_KNOW = [
   {
-    title: 'Practice money for now',
+    title: 'Test money for now',
     text: 'The coins you earn here have no real value yet. Everything else is real: the tasks, the checks and the payments.',
   },
   {
@@ -58,7 +58,7 @@ const GOOD_TO_KNOW = [
 
 const FOOTER_LINKS = [...SITE_LINKS, { href: '/inside', label: 'Inside view' }];
 
-const H2 = 'text-4xl font-black leading-[1.02] tracking-tight sm:text-5xl';
+const H2 = 'text-balance text-4xl font-black leading-[1.02] tracking-tight sm:text-5xl';
 const WRAP = 'mx-auto w-full max-w-[90rem] px-5 sm:px-10 lg:px-16';
 
 export default function Home() {
@@ -100,12 +100,12 @@ export default function Home() {
           </div>
           <ul className="divide-y-2 divide-sunk">
             {ASKS.map((a) => (
-              <li key={a.q} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 py-6 sm:grid-cols-[minmax(0,1fr)_14rem_5rem]">
+              <li key={a.q} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1 py-6 sm:grid-cols-[minmax(0,1fr)_14rem_8.5rem]">
                 <span lang={a.lang} className="text-xl font-bold leading-snug sm:text-2xl">
                   {a.q}
                 </span>
                 <span className="text-ink-3 max-sm:order-last">{a.who}</span>
-                <span className="text-right text-xl font-black tabular-nums text-brand sm:text-2xl">{a.pay}</span>
+                <span className="whitespace-nowrap text-right text-xl font-black tabular-nums text-brand sm:text-2xl">{a.pay}</span>
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 'use client';
 // The public list of paid tasks. Newest first, 30 at a time, with the totals on top.
-// "Real people only" leaves out our demo worker, so nobody mistakes our own answers for real ones.
+// "Real people only" leaves out our demo robot, so nobody mistakes our own answers for real ones.
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -66,7 +66,7 @@ export function ReceiptsList() {
             checked={peopleOnly}
             onChange={(e) => setPeopleOnly(e.target.checked)}
           />
-          Real people only (leave out our demo worker)
+          Real people only (leave out our demo robot)
         </label>
 
         {totals && (
@@ -79,7 +79,7 @@ export function ReceiptsList() {
         {totals && !peopleOnly && totals.byDemo > 0 && (
           <p className="mt-2 text-sm text-ink-3">
             {totals.byPeople.toLocaleString('en-US')} paid to real people, {totals.byDemo.toLocaleString('en-US')} to our
-            demo worker.
+            demo robot.
           </p>
         )}
 
@@ -122,7 +122,7 @@ export function ReceiptsList() {
                       )}
                       {p.isDemoWorker && (
                         <>
-                          <span className="font-semibold text-wait">demo worker</span>
+                          <span className="font-semibold text-wait">demo robot</span>
                         </>
                       )}
                     </span>

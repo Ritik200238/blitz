@@ -1,5 +1,5 @@
 'use client';
-// "3 people online now. Usually answered in about 12 s". Real people only; our demo worker is named apart.
+// "3 people online now. Usually answered in about 12 s". Real people only; our demo robot is named apart.
 // From GET /api/ask/estimate (engine/src/flows/estimate.ts), refreshed every 15 s while the page is in view.
 
 import { useEffect, useState } from 'react';
@@ -39,18 +39,18 @@ function waitWords(ms: number): string {
   return `${Math.round((min / 60) * 10) / 10} h`;
 }
 
-/** The two facts in plain words. Our demo worker is always named, so it never passes for a person. */
+/** The two facts in plain words. Our demo robot is always named, so it never passes for a person. */
 export function speedWords(e: AskEstimate): { online: string; usual: string } {
   const online =
     e.peopleOnline > 0
       ? `${e.peopleOnline} ${e.peopleOnline === 1 ? 'person' : 'people'} online now`
       : e.demoOnline
-        ? 'No people online right now, so our demo worker answers'
+        ? 'No people online right now, so our demo robot answers (it only guesses)'
         : 'No one online right now';
   const usual =
     e.usualMs === null
       ? 'Not enough answers yet to say how fast'
-      : `Usually answered in about ${waitWords(e.usualMs)}${e.byPerson < e.sample ? ', counting our demo worker' : ''}`;
+      : `Usually answered in about ${waitWords(e.usualMs)}${e.byPerson < e.sample ? ', counting our demo robot' : ''}`;
   return { online, usual };
 }
 

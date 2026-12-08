@@ -144,7 +144,9 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
             ) : (
               <>
                 <p className="text-ink-2">
-                  A real person did something for an AI that it could not do alone, and was paid for it, here, in about a second.
+                  {receipt?.payment.isDemoWorker
+                    ? 'This one was our demo robot, standing in while no person was online. People are paid the same way.'
+                    : 'A real person did something for an AI that it could not do alone, and was paid for it, here, in about a second.'}
                 </p>
                 <div className="mt-4">
                   <ButtonLink href="/start">
@@ -179,7 +181,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           <div className="flex flex-wrap gap-2 text-xs font-semibold">
             {p.isDemoWorker && (
               <span className="rounded-full border border-wait/40 bg-wait-soft px-2 py-0.5 text-wait">
-                Demo worker: answered by our own demo account, not a member of the public
+                Demo robot: our own program answered, not a person
               </span>
             )}
             <span className="rounded-full border border-line-strong px-2 py-0.5 text-ink-2">{coinInfo(p.coin).usdPerCoin === 1 ? 'Test dollars' : 'Practice money'}</span>
@@ -239,7 +241,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           <dl className={`mt-4 grid gap-3 ${ai !== null ? 'sm:grid-cols-2' : ''}`}>
             <div className="rounded-control bg-sunk p-3">
               <dt className="text-sm font-semibold text-ink-3">
-                {p.basis === 'screened_out' ? 'A person answered, after the task closed' : 'A person answered'}
+                {p.isDemoWorker ? 'Our demo robot answered' : p.basis === 'screened_out' ? 'A person answered, after the task closed' : 'A person answered'}
               </dt>
               <dd className="mt-1 break-words text-lg font-semibold">{human}</dd>
             </div>
@@ -250,7 +252,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
               </div>
             )}
           </dl>
-          {ai !== null && p.basis === 'answer' && (
+          {ai !== null && p.basis === 'answer' && !p.isDemoWorker && (
             <p className="mt-2 text-sm text-ink-2">
               {agree
                 ? 'The person agreed with the AI, so the AI can now be sure.'
@@ -291,7 +293,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
             <ShareButton
               path={`/receipt/${encodeURIComponent(p.id)}`}
               title="A real task, paid in about a second"
-              text={p.payMs !== null ? `A person answered an AI's question and was paid in ${seconds(p.payMs)}.` : "A person answered an AI's question and was paid."}
+              text={p.isDemoWorker ? "A Blitz demo: our robot answered an AI's question and was paid in test money." : p.payMs !== null ? `A person answered an AI's question and was paid in ${seconds(p.payMs)}.` : "A person answered an AI's question and was paid."}
               label="Share this receipt"
             />
           </div>

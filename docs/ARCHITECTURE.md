@@ -35,6 +35,18 @@ Both use the same fair swap (FIBER-GUIDE block 6):
 The engine sees the plain answer first, to check it. The AI trusts our "pass". The swap guarantees: the worker is paid
 when the AI gets the answer, and the AI gets the answer when it pays.
 
+## Photo proof and near-a-place
+
+- **Photo.** The page shrinks the picture and drops its hidden data, then uploads it as raw `image/jpeg`
+  (`POST /api/worker/tasks/:id/photo`, the one route with a body limit above 16 KB). The answer names the photo,
+  and its SHA-256 is part of `LockedAnswerPayload`, so paying unlocks the answer and the fingerprint together.
+  The AI then fetches the picture (`GET /api/ask/:id/photo/:receiptId`, only for an answer it paid) and checks it
+  against that fingerprint. The picture itself is not encrypted with `K`: our server releases it after payment,
+  and the fingerprint is what the AI does not have to take on trust. Rules: `engine/src/accounts/photos.ts`.
+- **Near a place.** The page sends a position only when the worker asks to see tasks near them, and again when
+  answering. The engine keeps it in memory for 10 minutes and stores only the rounded distance
+  (`engine/src/accounts/position.ts`).
+
 ## The database is the meeting point
 
 Tables are in `engine/src/schema.ts`. Parts do not call each other; one writes a row and another reacts.

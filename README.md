@@ -76,6 +76,9 @@ included, has to be trusted for that part.
 
 Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/tests/e2e/`.
 
+Live checks (everything running): `cd app && node tests/e2e/worker-flow.mjs` (a new worker earns) and
+`node tests/e2e/photo-near.mjs` (an AI buys a photo from someone near a place).
+
 ## What is real and what is not
 
 | Real | Simulated or limited |
@@ -90,7 +93,7 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
 | | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money. Our hub's view of each pay line catches it within about 90 s and flags the worker (`engine/src/flows/reconcile.ts`; the balance rule was checked on 3 live pay lines, the flag itself NOT VERIFIED live) |
 | | The AI's spending limit lives in its own program, one per running copy. The money in its pay line is the hard cap |
-| Photo proof and near-a-place tasks: engine, AI kit, worker screens | Covered by tests only. A phone camera and phone location are NOT VERIFIED on a real phone. The checks catch reused and old photos, not a carefully staged one, and a phone can fake its location. Nothing blurs faces: people are told not to photograph them, and our team can delete a photo |
+| Photo proof and near-a-place tasks. Checked live on testnet on 2026-12-08 (`app/tests/e2e/photo-near.mjs`): the demo AI asked from the web page, a browser worker shared a location, sent a picture, was paid in 0.3 s, and the AI got that very picture | The live check ran on a desktop browser with a set location and a drawn picture. A phone camera and phone location are NOT VERIFIED on a real phone. The checks catch reused and old photos, not a carefully staged one, and a phone can fake its location. The payment locks the answer and the picture's fingerprint, not the picture itself: our server hands the picture over after payment, so for that the AI trusts us. Nothing blurs faces: people are told not to photograph them, and our team can delete a photo |
 | Prepaid AI keys: balance, holds, our hub paying the workers, top-up invoices from the hub | Covered by tests only. A live top-up paid over Fiber is NOT VERIFIED yet. A prepaid AI trusts us with its balance and its answers; the own-node way needs no trust |
 
 ## Run it locally

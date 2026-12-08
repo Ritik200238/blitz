@@ -1,6 +1,9 @@
 # Plan: step 4, photo proof and near-a-place tasks (8 Dec 2026)
 
-Status: waiting for the owner's OK. Nothing here is built yet.
+Status: approved and built (8 Dec 2026): 7 days, 10 passed tasks, no helpers. Audited by the builder and checked
+live on testnet in a desktop browser. Not yet tried on a real phone. One change from the plan below: the photo is not
+encrypted with the payment secret; its fingerprint is locked with the answer and our server releases the picture only
+to the AI that paid (see ARCHITECTURE.md).
 
 ## The one "wow" thing
 

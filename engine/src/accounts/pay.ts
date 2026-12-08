@@ -5,6 +5,7 @@ import type { PaymentState } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { newId } from '../util.ts';
+import { chargeForPayment } from '../flows/prepaid.ts';
 
 export interface PassedAnswer {
   answerId: string;
@@ -33,7 +34,12 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
   // Read the pay line now, not from an older copy of the worker: it may have become ready a moment ago.
   const w = db.prepare('SELECT channel_state FROM workers WHERE id = ?').get(a.workerId) as { channel_state: string };
   const paymentId = newId('p');
-  const payer = a.payer ?? payerFor(a.taskKind);
+  // A prepaid key's question: our hub pays the worker and the price comes off the key's balance.
+  const task = db.prepare('SELECT ai_client_id, prepaid, coin FROM tasks WHERE id = ?').get(a.taskId) as
+    | { ai_client_id: string | null; prepaid: number; coin: string }
+    | undefined;
+  const prepaid = a.payer === undefined && a.taskKind === 'ai' && task?.prepaid === 1 && task.ai_client_id !== null;
+  const payer = a.payer ?? (prepaid ? 'server' : payerFor(a.taskKind));
   const state = firstPaymentState(w.channel_state);
   // The coin is the task's: a task priced in one coin is paid in that coin.
   db.prepare('INSERT INTO payments (id, answer_id, worker_id, task_id, payer, amount, state, created_at, coin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT coin FROM tasks WHERE id = ?))').run(
@@ -47,6 +53,7 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
     now(),
     a.taskId,
   );
-  logEvent('payment.created', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, payer, state });
+  if (prepaid) chargeForPayment({ aiClientId: task!.ai_client_id!, taskId: a.taskId, paymentId, amount: a.price, coin: task!.coin });
+  logEvent('payment.created', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, payer, state, ...(prepaid ? { prepaid: true } : {}) });
   return { paymentId, state };
 }

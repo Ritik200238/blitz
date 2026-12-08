@@ -33,6 +33,10 @@ function upgrade(d: Database.Database): void {
   add('judge_codes', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
   // The coin a worker's starting CKB was sized for (null: before coins existed, i.e. a CKB pay line).
   add('workers', 'coins_coin', 'TEXT');
+  // Prepaid AI keys: the key pays from a balance and our hub pays the workers (flows/prepaid.ts).
+  add('ai_clients', 'prepaid', 'INTEGER NOT NULL DEFAULT 0');
+  // How a question was asked: 1 = by a prepaid key, so its answers are paid by our hub and charged to the key.
+  add('tasks', 'prepaid', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Tests only: start from an empty in-memory database. */

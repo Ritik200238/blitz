@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
+  UNITS_PER_COIN,
   type AnswerType,
   type AnswerValue,
   type AskRes,
@@ -24,6 +25,7 @@ import { findJudgeCode } from '../judge/access.ts';
 import { fail } from '../session.ts';
 import { newId, newToken, normHash, sha256Hex } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
+import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Limits (our choice). Small on purpose: a task is one short question a person answers in seconds.
@@ -64,6 +66,8 @@ export interface AskTaskRow {
   ai_guess: string | null;
   max_price: number | null;
   judge_code: string | null;
+  /** 1 when asked by a prepaid key (flows/prepaid.ts). */
+  prepaid: number;
   state: string;
   result: string | null;
   created_at: number;
@@ -231,10 +235,15 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   }
   const id = newId('t');
   const at = now();
-  getDb()
+  const db = getDb();
+  const prepaid = isPrepaid(aiClientId);
+  // Check and store in one transaction, so two questions at once cannot both use the same free balance.
+  db.transaction(() => {
+  if (prepaid) requireBalanceFor(aiClientId, price, input.workers);
+  db
     .prepare(
-      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}')`,
+      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0})`,
     )
     .run(
       id,
@@ -250,8 +259,9 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       at,
       at + ASK_LIMITS.ttlMs,
     );
-  logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null });
-  return { taskId: id, price, workers: input.workers, coin: PAY.id };
+  })();
+  logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid });
+  return { taskId: id, price, workers: input.workers, coin: PAY.id, ...(prepaid ? { prepaid: true } : {}) };
 }
 
 /** The task, only if it is an AI question that belongs to this client. Anything else looks like "no such task". */
@@ -404,6 +414,11 @@ export interface AskStatus {
 }
 
 function settledStatus(taskId: string): AskStatus {
+  const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
+  if (task?.prepaid === 1) {
+    const done = prepaidAnswers(taskId);
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, prepaid: true } };
+  }
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
   return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id) } };
 }
@@ -434,6 +449,42 @@ function settle(task: AskTaskRow): void {
   handOverUnoffered(task, 'the AI finished first');
 }
 
+/**
+ * A prepaid question: our hub pays the workers and the key's balance was charged when each answer passed,
+ * so there is no 402 step. The answers come back as soon as checking is finished. If time runs out with
+ * no passed answer, the question ends and its hold on the balance is let go.
+ */
+function prepaidStatus(task: AskTaskRow): AskStatus {
+  const counts = getDb()
+    .prepare(
+      `SELECT COALESCE(SUM(check_state = 'passed'), 0) AS passed,
+              COALESCE(SUM(check_state = 'failed'), 0) AS failed,
+              COALESCE(SUM(check_state = 'pending'), 0) AS pending
+       FROM answers WHERE task_id = ?`,
+    )
+    .get(task.id) as { passed: number; failed: number; pending: number };
+  const decided =
+    task.state === 'answered' ||
+    counts.passed >= task.workers_needed ||
+    (counts.pending === 0 && counts.passed > 0 && counts.passed + counts.failed >= task.workers_needed);
+  const done = prepaidAnswers(task.id);
+  if (decided && done.values.length > 0) {
+    if (task.state !== 'settled') {
+      const moved = getDb()
+        .prepare("UPDATE tasks SET state = 'settled', settled_at = ? WHERE id = ? AND state IN ('open', 'answered', 'expired')")
+        .run(now(), task.id);
+      if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
+    }
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, prepaid: true } };
+  }
+  if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
+    const moved = getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ? AND state IN ('open', 'answered')").run(task.id);
+    if (moved.changes > 0) logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true });
+    return { http: 410, body: { status: 'expired' } };
+  }
+  return { http: 202, body: { status: 'waiting', answers: counts.passed + counts.pending, needed: task.workers_needed } };
+}
+
 /** What GET /api/ask/:id answers. Also moves the task forward when there is nothing left to wait for. */
 export function askStatus(taskId: string, aiClientId: string): AskStatus | null {
   let task = findAsk(taskId, aiClientId);
@@ -441,6 +492,8 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
   if (task.state === 'settled') return settledStatus(task.id);
   if (task.state === 'no_agreement') return { http: 422, body: { status: 'no_agreement' } };
   if (task.state === 'expired' || task.state === 'cancelled') return { http: 410, body: { status: 'expired' } };
+
+  if (task.prepaid === 1) return prepaidStatus(task);
 
   if (now() >= payDeadline(task)) {
     markExpired(task);
@@ -509,6 +562,7 @@ export function recordProofs(taskId: string, aiClientId: string, proofs: Proof[]
   const task = findAsk(taskId, aiClientId);
   if (!task) return null;
   if (task.state === 'cancelled' || task.state === 'no_agreement') fail(409, 'not_payable', 'This question has nothing to pay.');
+  if (task.prepaid === 1) fail(409, 'prepaid', 'This question is paid from your prepaid balance: there is nothing to pay here.');
 
   const db = getDb();
   db.transaction(() => {
@@ -666,12 +720,14 @@ function runCli(argv: string[]): number {
   if (command === 'new-client') {
     const name = rest.find((a) => !a.startsWith('--'));
     if (!name) {
-      console.error('usage: npx tsx src/flows/ask.ts new-client "<name>" [--demo]');
+      console.error('usage: npx tsx src/flows/ask.ts new-client "<name>" [--demo] [--prepaid]');
       return 2;
     }
     const isDemo = rest.includes('--demo');
     const { id, apiKey } = createAiClient(name, { isDemo });
-    console.log(`AI client ${id} (${name}${isDemo ? ', demo' : ''}) created.`);
+    const prepaid = rest.includes('--prepaid');
+    if (prepaid) setPrepaid(id, true);
+    console.log(`AI client ${id} (${name}${isDemo ? ', demo' : ''}${prepaid ? ', prepaid' : ''}) created.`);
     console.log('API key (shown only now, store it safely):');
     console.log(apiKey);
     return 0;
@@ -680,7 +736,18 @@ function runCli(argv: string[]): number {
     for (const c of listAiClients()) console.log(`${c.id}  ${c.isDemo ? 'demo' : '    '}  ${new Date(c.createdAt).toISOString()}  ${c.name}`);
     return 0;
   }
-  console.error('commands: new-client "<name>" [--demo] | list-clients');
+  if (command === 'grant') {
+    // Test balance for a prepaid key: grant <client id> <whole coins>
+    const [id, amount] = rest;
+    if (!id || !amount || !Number.isFinite(Number(amount))) {
+      console.error('usage: npx tsx src/flows/ask.ts grant <client id> <whole coins>');
+      return 2;
+    }
+    const b = grantBalance(id, Number(amount), 'command line');
+    console.log(`Balance ${b.balance / UNITS_PER_COIN} ${PAY.symbol}, ${b.available / UNITS_PER_COIN} free.`);
+    return 0;
+  }
+  console.error('commands: new-client "<name>" [--demo] [--prepaid] | list-clients | grant <client id> <coins>');
   return 2;
 }
 

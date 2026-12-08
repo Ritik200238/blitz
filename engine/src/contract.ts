@@ -319,14 +319,44 @@ export interface AskReq {
    *  422 wrong_coin when it is not the coin we pay workers in, so an AI never pays the wrong coin. */
   coin?: CoinId;
 }
-export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId }
+/** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
+export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true }
 /** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement */
 export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }
   | { status: 'payment_required'; offers: Offer[]; total: number }
-  | { status: 'settled'; paid: number; receipts: string[] }
+  // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
+  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; prepaid?: true }
   | { status: 'expired' }
   | { status: 'no_agreement' };
+/** GET /api/prepaid. Amounts in the pay coin's smallest unit. */
+export interface PrepaidRes {
+  /** false: this key pays with its own Fiber node; the balance is not used. */
+  prepaid: boolean;
+  coin: CoinId;
+  unitsPerCoin: number;
+  balance: number;
+  /** Promised to questions still running. */
+  held: number;
+  available: number;
+  topupMinCoins: number;
+  topupMaxCoins: number;
+  topups: TopupView[];
+}
+export interface TopupView {
+  id: string;
+  amount: number;
+  coin: string;
+  state: 'open' | 'paid' | 'expired';
+  /** Pay this from any Fiber wallet; the balance goes up a few seconds after it is paid. */
+  invoice: string;
+  paymentHash: string;
+  createdAt: number;
+  expiresAt: number;
+  paidAt: number | null;
+}
+/** POST /api/prepaid/topup { amount: whole coins } */
+export interface TopupRes { topup: TopupView }
 export interface AskPaidReq { proofs: { paymentHash: string; preimage: string }[] }
 export interface AskPaidRes { status: 'settled'; paid: number; receipts: string[] }
 

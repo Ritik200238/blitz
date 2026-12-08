@@ -121,6 +121,35 @@ CREATE TABLE IF NOT EXISTS ai_clients (
   created_at INTEGER NOT NULL
 );
 
+-- Prepaid AI keys (flows/prepaid.ts): the balance is the sum of these moves, in their coin's smallest unit.
+CREATE TABLE IF NOT EXISTS prepaid_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ai_client_id TEXT NOT NULL REFERENCES ai_clients(id),
+  kind TEXT NOT NULL,                        -- topup | grant | spend
+  amount INTEGER NOT NULL,                   -- always positive; 'spend' takes away
+  coin TEXT NOT NULL,
+  task_id TEXT,
+  payment_id TEXT UNIQUE,                    -- a payment is charged once
+  topup_id TEXT UNIQUE,                      -- a top-up is credited once
+  note TEXT,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS prepaid_moves_client ON prepaid_moves(ai_client_id, coin);
+CREATE INDEX IF NOT EXISTS prepaid_moves_task ON prepaid_moves(task_id);
+
+CREATE TABLE IF NOT EXISTS prepaid_topups (
+  id TEXT PRIMARY KEY,                       -- 'tu_' + random
+  ai_client_id TEXT NOT NULL REFERENCES ai_clients(id),
+  amount INTEGER NOT NULL,
+  coin TEXT NOT NULL,
+  state TEXT NOT NULL,                       -- open | paid | expired
+  invoice TEXT NOT NULL,
+  payment_hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  paid_at INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS judge_codes (
   code TEXT PRIMARY KEY,
   label TEXT,

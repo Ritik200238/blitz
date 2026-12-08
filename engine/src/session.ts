@@ -19,7 +19,7 @@ export interface WorkerRow {
 }
 export interface AiClientRow { id: string; name: string; api_key_hash: string; is_demo: number; created_at: number }
 
-export const fail = (status: 400 | 401 | 403 | 404 | 409 | 410 | 422 | 429 | 503, error: string, message: string): never => {
+export const fail = (status: 400 | 401 | 402 | 403 | 404 | 409 | 410 | 422 | 429 | 503, error: string, message: string): never => {
   throw new HTTPException(status, { res: Response.json({ error, message }, { status }) });
 };
 

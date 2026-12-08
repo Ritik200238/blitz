@@ -111,7 +111,11 @@ export interface NewInvoiceParams {
   allow_trampoline_routing?: boolean;
   /** seconds */
   expirySeconds?: number;
+  /** The token the invoice asks for; null or absent for CKB. */
+  udtTypeScript?: FiberScript | null;
 }
+
+export type InvoiceStatus = 'Open' | 'Cancelled' | 'Expired' | 'Received' | 'Paid';
 
 export interface Hub {
   nodeInfo(): Promise<NodeInfo>;
@@ -127,8 +131,10 @@ export interface Hub {
   /** Pays an invoice. The hub is the worker's direct peer, so nothing else is needed (tested: 22-t3-hub-pays-worker). */
   sendPayment(invoice: string): Promise<FiberPayment>;
   getPayment(paymentHash: string): Promise<FiberPayment>;
-  /** Used by tests, where a native node plays the worker. */
+  /** An invoice the hub is paid on: prepaid top-ups (flows/prepaid.ts), and tests. */
   newInvoice(p: NewInvoiceParams): Promise<{ invoice_address: string; invoice: FiberInvoice }>;
+  /** One of the hub's own invoices and whether it was paid (fnn v0.10.1 RPC get_invoice). */
+  getInvoice(paymentHash: string): Promise<{ invoice_address: string; status: InvoiceStatus }>;
 }
 
 /** Fiber's `Pubkey` is written without 0x; it accepts both, we send the documented form. */
@@ -184,8 +190,11 @@ export function makeHub(call: RpcCall): Hub {
       if (p.hash_algorithm !== undefined) params.hash_algorithm = p.hash_algorithm;
       if (p.allow_trampoline_routing !== undefined) params.allow_trampoline_routing = p.allow_trampoline_routing;
       if (p.expirySeconds !== undefined) params.expiry = toHex(p.expirySeconds);
+      if (p.udtTypeScript) params.udt_type_script = p.udtTypeScript;
       return call<{ invoice_address: string; invoice: FiberInvoice }>('new_invoice', [params]);
     },
+
+    getInvoice: (paymentHash) => call<{ invoice_address: string; status: InvoiceStatus }>('get_invoice', [{ payment_hash: paymentHash }]),
   };
 }
 

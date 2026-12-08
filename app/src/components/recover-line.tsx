@@ -1,23 +1,20 @@
 'use client';
-// After a restore the old pay line's data is gone with the old browser. Offer to close that line from our side so
-// its money comes back to the wallet's own address. Shown only to a restored wallet that really has no line.
+// After a restore the old pay line's data is gone with the old browser. We used to offer to close that line from our
+// side. Do not bring that button back until the money can be sent on: a close from our side ends with the worker's
+// share in our safety watcher's wallet (see engine/src/flows/recover.ts). The old browser can still cash out.
 
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
-import { api, failureMessage } from '@/lib/api';
 import { useSession } from '@/lib/session';
 import { RESTORED_KEY } from '@/wallet/backup';
 
-/** The wallet needs a moment after connecting before "no pay line" means anything (the server checks 20 s). */
+/** The wallet needs a moment after connecting before "no pay line" means anything. */
 const SETTLE_MS = 25_000;
 
 export function RecoverLine() {
-  const { worker, walletState, withSession, refresh } = useSession();
+  const { worker, walletState } = useSession();
   const [restored, setRestored] = useState<string | null>(null);
   const [settled, setSettled] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -42,34 +39,13 @@ export function RecoverLine() {
 
   if (!lost || !settled) return null;
 
-  const recover = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await withSession(() => api.recoverPayLine());
-      await refresh();
-    } catch (e) {
-      setProblem(failureMessage(e));
-    }
-    setBusy(false);
-  };
-
   return (
-    <Notice
-      tone="wait"
-      className="mb-6"
-      title="Your old pay line stayed in the other browser"
-      actions={
-        <Button size="md" busy={busy} onClick={() => void recover()}>
-          Send its money to my address
-        </Button>
-      }
-    >
+    <Notice tone="wait" className="mb-6" title="Your old pay line stayed in the other browser">
       <p>
-        We close the old line, and its money goes to this wallet’s own address. On testnet that takes about 4 hours;
-        then a new pay line opens by itself.
+        The money on it can only be cashed out from there. If you still have that browser, close this page, open Blitz
+        in that browser and choose Cash out: the money then goes to your own wallet address.
       </p>
-      {problem && <p className="mt-2 font-semibold text-bad">{problem}</p>}
+      <p>If that browser is gone, we cannot return the money on that line yet.</p>
     </Notice>
   );
 }

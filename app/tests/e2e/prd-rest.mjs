@@ -167,14 +167,11 @@ try {
   const back = await until(() => workerRow(me).hub_connected === 1 && Date.now() - workerRow(me).last_seen_at < 5000, 180);
   check(!!back && newest().id === me, 'the second browser is the same account');
   await two.goto(BASE + '/tasks');
-  const offer = two.getByRole('button', { name: 'Send its money to my address' });
-  await offer.waitFor({ timeout: 120_000 });
+  await two.getByText('Your old pay line stayed in the other browser').waitFor({ timeout: 120_000 });
   await two.screenshot({ path: path.join(out, 'prd-recover.png') });
-  await offer.click();
-  const closing = await until(() => ['closing', 'closed'].includes(workerRow(me).channel_state), 120);
-  check(!!closing, 'the old pay line is closing');
-  log('recover.channel', { channelId: channelBefore, state: workerRow(me).channel_state, note: 'money returns after one epoch, about 4 hours' });
-  fs.writeFileSync(path.join(out, 'prd-recover.json'), JSON.stringify({ workerId: me, at: Date.now() }));
+  // No button that closes the line: its money would end up with our safety watcher, not with the person.
+  check((await two.getByRole('button', { name: 'Send its money to my address' }).count()) === 0, 'no button that closes the old line');
+  check(workerRow(me).channel_state === 'ready' && workerRow(me).channel_id === channelBefore, 'the old pay line is left as it was');
   fs.rmSync(backup); // it holds that test wallet's keys
 } catch (e) {
   check(false, 'the run finished: ' + String(e.message).slice(0, 400));

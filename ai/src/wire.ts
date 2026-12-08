@@ -6,6 +6,17 @@
 
 export const SHANNONS_PER_CKB = 100_000_000;
 
+/** The coins Blitz can pay in (server: PAY_COIN). Every one has 8 decimals, so amounts are units of 1e-8 coin. */
+export type CoinId = 'ckb' | 'rusd' | 'cwbtc';
+/** A CKB script as Fiber's RPC writes it. */
+export interface ScriptJson { code_hash: string; hash_type: 'type' | 'data' | 'data1' | 'data2'; args: string }
+/** Each coin's token script (null = CKB itself). Same values as COINS in engine/src/contract.ts. */
+export const COIN_UDT: Record<CoinId, ScriptJson | null> = {
+  ckb: null,
+  rusd: { code_hash: '0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a', hash_type: 'type', args: '0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b' },
+  cwbtc: { code_hash: '0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb', hash_type: 'type', args: '0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000' },
+};
+
 export type AnswerType = 'yes_no' | 'choice' | 'number';
 /** yes_no -> boolean. choice -> the option's position (0, 1, 2...). number -> a finite number. Nothing else, ever. */
 export type AnswerValue = boolean | number;
@@ -40,11 +51,14 @@ export interface AskReq {
   workers?: 1 | 3;
   /** The AI's own guess. Never shown to the worker. */
   guess?: AnswerValue;
+  /** The coin the AI pays in. Absent means CKB. */
+  coin?: CoinId;
 }
 export interface AskRes {
   taskId: string;
   price: number;
   workers: number;
+  coin: CoinId;
 }
 export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }

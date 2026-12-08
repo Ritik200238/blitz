@@ -19,7 +19,8 @@ import { ServerUnreachableError, type BlitzApi, type PaidReply, type StatusReply
 import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
 import { acceptAnswer, secretMatchesHash, unlock } from '../unlock.ts';
-import type { AnswerValue, AskReq, Offer } from '../wire.ts';
+import type { AnswerValue, AskReq, CoinId, Offer } from '../wire.ts';
+import { coinInvoiceUdt } from '../coin.ts';
 import { judgeInvoice, parseOffer } from './offer.ts';
 import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
 
@@ -32,6 +33,8 @@ export interface AskDeps {
   maxFee: number;
   /** The money invoices must be in. Default 'Fibt' (testnet: practice money). null turns the check off. */
   currency?: string | null;
+  /** The coin the AI pays in, its pay line's coin. Default 'ckb'. */
+  coin?: CoinId;
 }
 
 export interface AskOptions {
@@ -76,6 +79,8 @@ function questionProblem(q: AskQuestion): boolean {
 export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions = {}): Promise<AskResult> {
   const { api, node, limit, maxFee } = deps;
   const currency = deps.currency === undefined ? 'Fibt' : deps.currency;
+  const coin: CoinId = deps.coin ?? 'ckb';
+  const udtScriptHex = coinInvoiceUdt(coin);
   const startedAt = Date.now();
   const pollMs = opts.pollMs ?? 400;
   const payPollMs = opts.payPollMs ?? 50;
@@ -132,6 +137,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
 
   // ---- 1. ask ----
   const req: AskReq = { question: q.question, answerType: q.answerType, maxPrice: q.maxPrice };
+  if (coin !== 'ckb') req.coin = coin;
   if (q.context !== undefined && q.context.trim() !== '') req.context = q.context;
   if (q.options !== undefined) req.options = q.options;
   if (q.workers !== undefined) req.workers = q.workers;
@@ -143,7 +149,8 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     taskId = reply.taskId;
     price = reply.price;
     emit('asked', { taskId, price, workers: reply.workers });
-    if (reply.workers !== workers) {
+    // The price is a number of units: in another coin it would be a different amount of money.
+    if (reply.workers !== workers || reply.coin !== coin) {
       await takeBack();
       return no('server_error');
     }
@@ -163,7 +170,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     return no(quoteRefusal);
   }
   try {
-    const line = await node.payLine();
+    const line = await node.payLine(coin);
     if (!line.ready || line.balance < BigInt(workers) * BigInt(price + maxFee)) {
       await takeBack();
       return no('not_enough_money');
@@ -279,7 +286,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       for (const [index, offer] of offers.entries()) {
         let reason: Reason | null;
         try {
-          reason = judgeInvoice(offer, await node.parseInvoice(offer.invoice), { maxPrice: q.maxPrice, currency });
+          reason = judgeInvoice(offer, await node.parseInvoice(offer.invoice), { maxPrice: q.maxPrice, currency, udtScriptHex });
         } catch (e) {
           debug(`parse_invoice: ${e instanceof Error ? e.message : String(e)}`);
           // The node could not read it: not an invoice. The node not answering is our own problem.

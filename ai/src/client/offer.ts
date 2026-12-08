@@ -42,16 +42,19 @@ export function parseOffer(raw: unknown): Offer | null {
 }
 
 export interface InvoiceRules {
-  /** The most the AI pays one worker (shannons). */
+  /** The most the AI pays one worker (units of its coin). */
   maxPrice: number;
   /** The money the AI expects to pay in. 'Fibt' = testnet (practice money). null = do not check. */
   currency: string | null;
+  /** The token the invoice must be in (molecule hex), or null for CKB. Always checked. */
+  udtScriptHex: string | null;
 }
 
 /** Why this invoice must not be paid, or null when it is fine. `invoice` is what the AI's own node read. */
 export function judgeInvoice(offer: Offer, invoice: ParsedInvoice, rules: InvoiceRules): Reason | null {
-  // No amount: the payer would choose it. A token invoice: the number would not be CKB at all.
-  if (invoice.amount === null || invoice.isToken) return 'offer_invalid';
+  // No amount: the payer would choose it. Another coin: the same number would be a different amount of money.
+  if (invoice.amount === null) return 'offer_invalid';
+  if ((invoice.udtScriptHex ?? null) !== rules.udtScriptHex) return 'offer_invalid';
   if (rules.currency !== null && invoice.currency !== rules.currency) return 'offer_invalid';
   // The proof of payment (and the key to the answer) is sha256-based. Fiber's default is another hash.
   if (invoice.hashAlgorithm !== 'sha256') return 'offer_invalid';

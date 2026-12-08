@@ -25,6 +25,7 @@ export type Reason =
   // refusals (nothing was paid for the offer in question)
   | 'bad_request' // the question itself is not valid
   | 'price_too_low' // the server's price is above maxPrice (asked for nothing; nobody worked)
+  | 'wrong_coin' // the server pays workers in another coin than this AI's pay line (asked for nothing)
   | 'price_above_max' // an invoice asks for more than maxPrice
   | 'offer_mismatch' // the invoice is not the one the offer described
   | 'offer_invalid' // the offer or its invoice is malformed, in the wrong money, or not a sha256 lock
@@ -137,6 +138,7 @@ export type AskResult = AskOk | AskNo;
 export const REFUSALS: ReadonlySet<Reason> = new Set<Reason>([
   'bad_request',
   'price_too_low',
+  'wrong_coin',
   'price_above_max',
   'offer_mismatch',
   'offer_invalid',
@@ -150,6 +152,7 @@ export const REFUSALS: ReadonlySet<Reason> = new Set<Reason>([
 export const REASON_TEXT: Record<Reason, string> = {
   bad_request: 'The question is not valid (check the type, the options and the max price).',
   price_too_low: 'The max price is below what this kind of question costs. Nothing was asked.',
+  wrong_coin: 'Blitz pays workers in a different coin than this AI pays in. Nothing was asked.',
   price_above_max: 'Refused: the invoice asks for more than the max price. Nothing was paid.',
   offer_mismatch: 'Refused: the invoice does not match the offer. Nothing was paid.',
   offer_invalid: 'Refused: the offer is not a valid one. Nothing was paid.',

@@ -7,6 +7,8 @@
 //
 // Everything the server sends back is reduced to known words and whole numbers here. Free text from
 // the network (error messages included) is dropped, so it can never end up in front of an AI model.
+import { isCoinId } from './coin.ts';
+import type { CoinId } from './wire.ts';
 import { isSafeId } from './answers.ts';
 import type { AskReq } from './wire.ts';
 
@@ -18,10 +20,10 @@ export class ServerUnreachableError extends Error {
   }
 }
 
-export type AskRefusal = 'price_too_low' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
+export type AskRefusal = 'price_too_low' | 'wrong_coin' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
 
 export type AskReply =
-  | { kind: 'asked'; taskId: string; price: number; workers: number }
+  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId }
   /** requiredPrice: what the server charges per worker, when it said so. */
   | { kind: 'refused'; reason: AskRefusal; requiredPrice: number | null };
 
@@ -90,10 +92,14 @@ export class BlitzApi {
       const price = count(json.price);
       const workers = count(json.workers);
       if (!isSafeId(json.taskId) || price === null || workers === null) return { kind: 'refused', reason: 'server_error', requiredPrice: null };
-      return { kind: 'asked', taskId: json.taskId, price, workers };
+      // A server from before coins existed sends no coin: it priced in CKB.
+      const coin = json.coin === undefined ? 'ckb' : json.coin;
+      if (!isCoinId(coin)) return { kind: 'refused', reason: 'server_error', requiredPrice: null };
+      return { kind: 'asked', taskId: json.taskId, price, workers, coin };
     }
     const refused = (reason: AskRefusal): AskReply => ({ kind: 'refused', reason, requiredPrice: reason === 'price_too_low' ? count(json.price) : null });
     if (status === 422 && json.error === 'price_too_low') return refused('price_too_low');
+    if (status === 422 && json.error === 'wrong_coin') return refused('wrong_coin');
     if (status === 401 || status === 403) return refused('unauthorized');
     if (status === 429) return refused('too_many_open');
     if (status === 503) return refused('paused');

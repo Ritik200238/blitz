@@ -10,6 +10,7 @@
 //   AI_MAX_PER_PAYMENT_CKB   spending limit, one payment           default 1
 //   AI_MAX_PER_HOUR_CKB      spending limit, one hour (with fees)  default 10
 //   AI_MAX_FEE_CKB           most one payment may cost in fees     default 0.01
+import { isCoinId } from './coin.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,12 +68,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotEnvF
     notes.push(fromState ? 'AI wallet address read from ops/nodes/state.json' : 'AI wallet address: default (no ops/nodes/state.json found)');
   }
 
+  // The coin the AI's pay line is in. Amounts below are in whole coins of it (the old *_CKB names still work).
+  const coin = env.AI_COIN ?? 'ckb';
+  if (!isCoinId(coin)) throw new ConfigError(`AI_COIN must be ckb, rusd or cwbtc (got "${coin}")`);
   const amount = (name: string, fallback: string): number => {
-    const raw = env[name] ?? fallback;
+    const raw = env[name] ?? env[`${name}_CKB`] ?? fallback;
     try {
       return ckb(raw);
     } catch {
-      throw new ConfigError(`${name} must be an amount in CKB like 1 or 0.01 (got "${raw}")`);
+      throw new ConfigError(`${name} must be an amount like 1 or 0.01 (got "${raw}")`);
     }
   };
   const port = Number(env.AI_SERVICE_PORT ?? '8450');
@@ -85,11 +89,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { dotEnvF
       nodeRpcUrl,
       nodeRpcToken: env.AI_RPC_TOKEN || undefined,
       limit: {
-        maxPerPayment: amount('AI_MAX_PER_PAYMENT_CKB', '1'),
-        maxPerWindow: amount('AI_MAX_PER_HOUR_CKB', '10'),
+        maxPerPayment: amount('AI_MAX_PER_PAYMENT', coin === 'rusd' ? '0.2' : '1'),
+        maxPerWindow: amount('AI_MAX_PER_HOUR', coin === 'rusd' ? '2' : '10'),
         windowSeconds: 3600,
       },
-      maxFee: env.AI_MAX_FEE_CKB === undefined ? DEFAULT_MAX_FEE : amount('AI_MAX_FEE_CKB', '0.01'),
+      maxFee: env.AI_MAX_FEE === undefined && env.AI_MAX_FEE_CKB === undefined ? DEFAULT_MAX_FEE : amount('AI_MAX_FEE', '0.01'),
+      coin,
     },
     port,
     serviceToken: env.AI_SERVICE_TOKEN || undefined,

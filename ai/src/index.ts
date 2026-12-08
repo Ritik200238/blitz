@@ -10,7 +10,7 @@ import { askHuman as runAsk, type AskOptions } from './client/ask-human.ts';
 import type { AskQuestion, AskResult } from './client/types.ts';
 import { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 import { FiberNode } from './node-rpc.ts';
-import { SHANNONS_PER_CKB } from './wire.ts';
+import { SHANNONS_PER_CKB, type CoinId } from './wire.ts';
 
 export interface AskHumanConfig {
   /** Where Blitz runs, without /api. Example: http://127.0.0.1:8460 */
@@ -27,6 +27,8 @@ export interface AskHumanConfig {
   maxFee?: number;
   /** The money invoices must be in. Default 'Fibt' (testnet: practice money). */
   currency?: string | null;
+  /** The coin the AI's pay line is in, and so the coin it pays workers in. Default 'ckb'. */
+  coin?: CoinId;
   fetch?: typeof fetch;
 }
 
@@ -71,11 +73,11 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
     node,
     limit,
     maxFee,
-    askHuman: (question, options) => runAsk(question, { api, node, limit, maxFee, currency: config.currency }, options),
+    askHuman: (question, options) => runAsk(question, { api, node, limit, maxFee, currency: config.currency, coin: config.coin }, options),
     async status() {
       let payLine: WalletStatus['payLine'] = null;
       try {
-        const line = await node.payLine();
+        const line = await node.payLine(config.coin ?? 'ckb');
         payLine = { ready: line.ready, balance: Number(line.balance), channels: line.channels };
       } catch {
         // The wallet is down: say so with null instead of failing the whole status.
@@ -92,5 +94,5 @@ export { BlitzApi, ServerUnreachableError } from './api.ts';
 export { FiberNode, NodeRpcError, NodeUnreachableError } from './node-rpc.ts';
 export { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 export { isValidAnswer } from './answers.ts';
-export type { AnswerType, AnswerValue, Offer } from './wire.ts';
+export type { AnswerType, AnswerValue, CoinId, Offer } from './wire.ts';
 export { SHANNONS_PER_CKB } from './wire.ts';

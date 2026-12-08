@@ -11,6 +11,8 @@
 // The toolkit's own pay() cannot be used here: it has no routing hints, so it cannot reach a
 // worker behind a private pay line (FIBER-GUIDE block 8). The spending limit is therefore checked
 // by our code right before send_payment (see limit.ts).
+import { channelInCoin } from './coin.ts';
+import type { CoinId } from './wire.ts';
 import { fromHexQuantity, norm0x, toHexQuantity } from './hex.ts';
 import type { LastHop } from './wire.ts';
 
@@ -44,6 +46,8 @@ export interface ParsedInvoice {
   hashAlgorithm: string | null;
   /** True when the invoice is for a token instead of CKB. */
   isToken: boolean;
+  /** The invoice's token as molecule hex (lower case); null for CKB. */
+  udtScriptHex: string | null;
 }
 
 export type PaymentStatus = 'Created' | 'Inflight' | 'Success' | 'Failed';
@@ -87,6 +91,7 @@ interface RawPayment {
 interface RawChannel {
   state?: { state_name?: unknown };
   local_balance?: unknown;
+  funding_udt_type_script?: unknown;
   enabled?: unknown;
 }
 
@@ -147,6 +152,7 @@ export class FiberNode {
       currency: inv.currency,
       hashAlgorithm: typeof algorithm === 'string' ? algorithm : null,
       isToken: attr('udt_script') !== undefined,
+      udtScriptHex: typeof attr('udt_script') === 'string' ? (attr('udt_script') as string).toLowerCase() : null,
     };
   }
 
@@ -174,10 +180,10 @@ export class FiberNode {
     }
   }
 
-  /** The money in the AI's pay line. This is the hard cap: the spending limit only lives in our code. */
-  async payLine(): Promise<PayLine> {
+  /** The money in the AI's pay lines in this coin. This is the hard cap: the spending limit only lives in our code. */
+  async payLine(coin: CoinId = 'ckb'): Promise<PayLine> {
     const r = await this.call<{ channels?: RawChannel[] }>('list_channels', { include_closed: false });
-    const ready = (r?.channels ?? []).filter((c) => isReadyName(c.state?.state_name) && c.enabled !== false);
+    const ready = (r?.channels ?? []).filter((c) => isReadyName(c.state?.state_name) && c.enabled !== false && channelInCoin(c.funding_udt_type_script, coin));
     let balance = 0n;
     for (const c of ready) balance += fromHexQuantity(c.local_balance);
     return { ready: ready.length > 0, balance, channels: ready.length };

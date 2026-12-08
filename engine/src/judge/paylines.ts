@@ -1,9 +1,10 @@
 // Our server's pay lines, read live from our server's wallet (read-only client), matched to our records
 // so each one can be labelled "worker", "AI" or "other". If the wallet does not answer, the list comes
 // from our own records instead (no balances) with a clear flag.
+import { coinOfUdt, PAY } from '../coin.ts';
 import { config } from '../config.ts';
 import { normPubkey } from '../util.ts';
-import type { ExplorerLink, InsidePayLinesRes, PayLineView } from './judge-api.ts';
+import type { JCoinId, ExplorerLink, InsidePayLinesRes, PayLineView } from './judge-api.ts';
 import { testnetAddressOf } from './ckb-address.ts';
 import { addressLink, compact, fundingTxOf, shortId, txLink } from './explorer.ts';
 import { hexToNumber, type RpcChannel, type RpcNodeInfo } from './hub-read.ts';
@@ -23,7 +24,7 @@ export function plainState(stateName: string | null | undefined, failed: boolean
   return 'unknown';
 }
 
-interface WorkerLite { pubkey: string; is_demo: number; judge_code: string | null; channel_state: string; channel_outpoint: string | null; channel_opened_at: number | null }
+interface WorkerLite { channel_coin: string | null; pubkey: string; is_demo: number; judge_code: string | null; channel_state: string; channel_outpoint: string | null; channel_opened_at: number | null }
 
 const STATE_ORDER: Record<PayLineView['state'], number> = { ready: 0, opening: 1, closing: 2, failed: 3, unknown: 4, closed: 5 };
 const sortLines = (lines: PayLineView[]) =>
@@ -36,8 +37,9 @@ function totalsOf(lines: PayLineView[], live: boolean): InsidePayLinesRes['total
   return {
     payLines: lines.length,
     ready: ready.length,
-    ours: live ? ready.reduce((sum, l) => sum + (l.ours ?? 0), 0) : null,
-    theirs: live ? ready.reduce((sum, l) => sum + (l.theirs ?? 0), 0) : null,
+    // Totals in the pay coin only: amounts in different coins cannot be added.
+    ours: live ? ready.filter((l) => l.coin === PAY.id).reduce((sum, l) => sum + (l.ours ?? 0), 0) : null,
+    theirs: live ? ready.filter((l) => l.coin === PAY.id).reduce((sum, l) => sum + (l.theirs ?? 0), 0) : null,
   };
 }
 
@@ -53,6 +55,7 @@ function fromWallet(c: RpcChannel, workers: Map<string, WorkerLite>, demoAi: str
     isJudge: worker ? worker.judge_code != null : false,
     state: plainState(c.state?.state_name, typeof c.failure_detail === 'string' && c.failure_detail.length > 0),
     rawState: typeof c.state?.state_name === 'string' ? c.state.state_name : null,
+    coin: coinOfUdt(c.funding_udt_type_script ?? null),
     ours: hexToNumber(c.local_balance),
     theirs: hexToNumber(c.remote_balance),
     pending: hexToNumber(c.offered_tlc_balance) + hexToNumber(c.received_tlc_balance),
@@ -73,6 +76,7 @@ function fromRecords(w: WorkerLite): PayLineView {
     isJudge: w.judge_code != null,
     state,
     rawState: null,
+    coin: (w.channel_coin as JCoinId | null) ?? 'ckb',
     ours: null,
     theirs: null,
     pending: null,
@@ -96,7 +100,7 @@ function serverBlock(info: RpcNodeInfo | null, connectedWallets: number | null):
 }
 
 export async function insidePayLines(nowMs: number): Promise<InsidePayLinesRes> {
-  const workerRows = roAll<WorkerLite>('SELECT pubkey, is_demo, judge_code, channel_state, channel_outpoint, channel_opened_at FROM workers');
+  const workerRows = roAll<WorkerLite>('SELECT channel_coin, pubkey, is_demo, judge_code, channel_state, channel_outpoint, channel_opened_at FROM workers');
   const workers = new Map(workerRows.map((w) => [normPubkey(w.pubkey), w]));
   const wallet = serverWallet();
 

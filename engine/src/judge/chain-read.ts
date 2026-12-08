@@ -7,7 +7,7 @@ import { config } from '../config.ts';
 import { NotReadOnlyError, hexToNumber, type RpcScript } from './hub-read.ts';
 import { sendJsonRpc } from './rpc-transport.ts';
 
-export const CHAIN_READ_METHODS = Object.freeze(['get_cells_capacity'] as const);
+export const CHAIN_READ_METHODS = Object.freeze(['get_cells_capacity', 'get_cells'] as const);
 export type ChainReadMethod = (typeof CHAIN_READ_METHODS)[number];
 const ALLOWED: ReadonlySet<string> = new Set<string>(CHAIN_READ_METHODS);
 
@@ -22,4 +22,40 @@ export async function onChainBalance(lock: RpcScript): Promise<number> {
     { script: { code_hash: lock.code_hash, hash_type: lock.hash_type, args: lock.args }, script_type: 'lock' },
   ]);
   return hexToNumber(res?.capacity);
+}
+
+/**
+ * A token's amount held on-chain under one lock: the sum over its live cells of the first 16 bytes of the
+ * cell data, a little-endian u128 (the xUDT/sUDT amount layout, CKB RFC 0052). Indexer get_cells, filtered by
+ * the token's type script, paged. Throws when the chain cannot be asked.
+ */
+export async function onChainTokenBalance(lock: RpcScript, udt: RpcScript): Promise<number> {
+  let total = 0n;
+  let after: string | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const res: { objects: { output_data: string }[]; last_cursor: string } = await chainCall('get_cells', [
+      {
+        script: { code_hash: lock.code_hash, hash_type: lock.hash_type, args: lock.args },
+        script_type: 'lock',
+        filter: { script: { code_hash: udt.code_hash, hash_type: udt.hash_type, args: udt.args } },
+        with_data: true,
+      },
+      'asc',
+      '0x64',
+      after,
+    ]);
+    for (const cell of res.objects ?? []) total += udtAmount(cell.output_data);
+    if (!res.objects || res.objects.length < 100) break;
+    after = res.last_cursor;
+  }
+  return Number(total);
+}
+
+/** The u128 little-endian amount at the start of a token cell's data; 0 when the data is too short. */
+export function udtAmount(data: string): bigint {
+  const hex = data.replace(/^0x/i, '');
+  if (hex.length < 32) return 0n;
+  let n = 0n;
+  for (let i = 15; i >= 0; i -= 1) n = (n << 8n) | BigInt(parseInt(hex.slice(i * 2, i * 2 + 2), 16));
+  return n;
 }

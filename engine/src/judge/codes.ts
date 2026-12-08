@@ -4,12 +4,14 @@ import { randomBytes } from 'node:crypto';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail } from '../session.ts';
-import { ckbToShannons } from '../util.ts';
+import { PAY } from '../coin.ts';
+import { UNITS_PER_COIN } from '../contract.ts';
 import { budgetLeft, findJudgeCode } from './access.ts';
 import type { AdminJudgeCode } from './judge-api.ts';
 
 export const LABEL_MAX = 60;
-export const BUDGET_MAX_CKB = 100_000;
+/** Most a judge budget may be, in whole pay coins: $1,000 of a dollar coin, else 100,000 coins. */
+export const BUDGET_MAX_COINS = PAY.usdPerCoin === 1 ? 1_000 : 100_000;
 
 // No 0/O, 1/I/L or U: a code read aloud or retyped cannot be confused.
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -36,18 +38,18 @@ function checkLabel(label: unknown): string {
   return clean;
 }
 
-function checkBudget(budgetCkb: unknown): number {
-  if (typeof budgetCkb !== 'number' || !Number.isFinite(budgetCkb) || budgetCkb <= 0) return fail(422, 'bad_budget', 'The budget must be a number of CKB above 0.');
-  if (budgetCkb > BUDGET_MAX_CKB) return fail(422, 'bad_budget', `The budget is too large (at most ${BUDGET_MAX_CKB} CKB).`);
-  const shannons = ckbToShannons(budgetCkb);
-  if (shannons < 1) return fail(422, 'bad_budget', 'The budget is too small.');
-  return shannons;
+function checkBudget(budgetCoins: unknown): number {
+  if (typeof budgetCoins !== 'number' || !Number.isFinite(budgetCoins) || budgetCoins <= 0) return fail(422, 'bad_budget', `The budget must be a number of ${PAY.symbol} above 0.`);
+  if (budgetCoins > BUDGET_MAX_COINS) return fail(422, 'bad_budget', `The budget is too large (at most ${BUDGET_MAX_COINS} ${PAY.symbol}).`);
+  const units = Math.round(budgetCoins * UNITS_PER_COIN);
+  if (units < 1) return fail(422, 'bad_budget', 'The budget is too small.');
+  return units;
 }
 
-interface CodeListRow { code: string; label: string | null; budget: number; used: number; created_at: number; workers: number; questions: number }
+interface CodeListRow { code: string; label: string | null; budget: number; used: number; coin: string; created_at: number; workers: number; questions: number }
 
 const CODE_SELECT = `
-  SELECT j.code, j.label, j.budget, j.used, j.created_at,
+  SELECT j.code, j.label, j.budget, j.used, j.coin, j.created_at,
          (SELECT COUNT(*) FROM workers w WHERE w.judge_code = j.code) AS workers,
          (SELECT COUNT(*) FROM tasks t WHERE t.judge_code = j.code) AS questions
   FROM judge_codes j
@@ -64,20 +66,28 @@ function getAdminCode(code: string): AdminJudgeCode {
   return toAdminCode(getDb().prepare(`${CODE_SELECT} WHERE j.code = ?`).get(code) as CodeListRow);
 }
 
-export function createJudgeCode(input: { label?: unknown; budgetCkb?: unknown }): AdminJudgeCode {
+export function createJudgeCode(input: { label?: unknown; budgetCoins?: unknown }): AdminJudgeCode {
   const label = checkLabel(input.label);
-  const budget = checkBudget(input.budgetCkb);
+  const budget = checkBudget(input.budgetCoins);
   const code = newJudgeCode();
-  getDb().prepare('INSERT INTO judge_codes (code, label, budget, used, created_at) VALUES (?, ?, ?, 0, ?)').run(code, label, budget, now());
+  getDb().prepare('INSERT INTO judge_codes (code, label, budget, used, coin, created_at) VALUES (?, ?, ?, 0, ?, ?)').run(code, label, budget, PAY.id, now());
   logEvent('admin.code_created'); // the code itself is a secret: it is not written to the feed
   return getAdminCode(code);
 }
 
-/** Change a code's budget. It cannot go below what the judge already used. */
-export function setJudgeBudget(given: string, budgetCkb: unknown): AdminJudgeCode {
+/**
+ * Change a code's budget. It cannot go below what the judge already used. A code whose budget was in another
+ * coin (set before PAY_COIN changed) starts fresh in the pay coin: amounts in two coins are never mixed.
+ */
+export function setJudgeBudget(given: string, budgetCoins: unknown): AdminJudgeCode {
   const row = findJudgeCode(given);
   if (!row) return fail(404, 'no_code', 'No such judge code.');
-  const budget = checkBudget(budgetCkb);
+  const budget = checkBudget(budgetCoins);
+  if (row.coin !== PAY.id) {
+    getDb().prepare('UPDATE judge_codes SET budget = ?, used = 0, coin = ? WHERE code = ?').run(budget, PAY.id, row.code);
+    logEvent('admin.code_changed');
+    return getAdminCode(row.code);
+  }
   if (budget < row.used) return fail(422, 'bad_budget', 'The budget cannot be less than what this judge already used.');
   getDb().prepare('UPDATE judge_codes SET budget = ? WHERE code = ?').run(budget, row.code);
   logEvent('admin.code_changed');

@@ -81,7 +81,7 @@ adminRoutes.post('/judge-codes', async (c) => {
 });
 adminRoutes.post('/judge-codes/:code/budget', async (c) => {
   const body = await jsonBody(c);
-  return c.json({ code: setJudgeBudget(c.req.param('code'), body.budgetCkb) });
+  return c.json({ code: setJudgeBudget(c.req.param('code'), body.budgetCoins) });
 });
 adminRoutes.delete('/judge-codes/:code', (c) => {
   removeJudgeCode(c.req.param('code'));

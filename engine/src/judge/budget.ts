@@ -6,7 +6,9 @@
 import { config } from '../config.ts';
 import { getDb } from '../db.ts';
 import { ckbToShannons } from '../util.ts';
-import { onChainBalance } from './chain-read.ts';
+import { onChainBalance, onChainTokenBalance } from './chain-read.ts';
+import { inPayCoin, PAY } from '../coin.ts';
+import { UNITS_PER_COIN } from '../contract.ts';
 import { lockScriptOfPrivateKey, sameScript, testnetAddressOf } from './ckb-address.ts';
 import { addressLink, compact } from './explorer.ts';
 import { hexToNumber, type RpcChannel, type RpcNodeInfo, type RpcScript } from './hub-read.ts';
@@ -15,20 +17,23 @@ import { serverWallet } from './nodes.ts';
 import { plainState, WALLET_DOWN_MESSAGE } from './paylines.ts';
 
 const DAY_MS = 86_400_000;
+/** CKB our side locks in a token pay line (measured in spike/token-test: 185 CKB each side). */
+export const TOKEN_LINE_RESERVE_CKB = 185;
 /** "Today" starts at midnight UTC: the same day line the daily cap uses (flows/onboarding.ts, dayStart). */
 export const startOfToday = (nowMs: number) => Math.floor(nowMs / DAY_MS) * DAY_MS;
 
 async function walletMoney(lock: RpcScript | null, label: string): Promise<AdminWalletMoney> {
   const address = lock ? testnetAddressOf(lock) : null;
   let onChain: number | null = null;
+  let onChainCoin: number | null = null;
   if (lock) {
-    try {
-      onChain = await onChainBalance(lock);
-    } catch {
-      onChain = null; // the chain could not be asked: say "unknown", never 0
-    }
+    // The chain could not be asked: say "unknown", never 0.
+    [onChain, onChainCoin] = await Promise.all([
+      onChainBalance(lock).catch(() => null),
+      PAY.udt ? onChainTokenBalance(lock, PAY.udt).catch(() => null) : Promise.resolve(null),
+    ]);
   }
-  return { address, onChain, links: compact([addressLink(address, label)]) };
+  return { address, onChain, onChainCoin, links: compact([addressLink(address, label)]) };
 }
 
 export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
@@ -46,13 +51,15 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
   let payLines: AdminBudgetRes['payLines'];
   if (channels) {
     const states = channels.map((c) => ({ c, state: plainState(c.state?.state_name, !!c.failure_detail) }));
+    // Balances are summed for pay lines in the pay coin only; others are counted, not added up.
     const ready = states.filter((s) => s.state === 'ready');
+    const readyPay = ready.filter((s) => inPayCoin(s.c));
     payLines = {
       total: channels.length,
       ready: ready.length,
       opening: states.filter((s) => s.state === 'opening').length,
-      ours: ready.reduce((sum, s) => sum + hexToNumber(s.c.local_balance), 0),
-      theirs: ready.reduce((sum, s) => sum + hexToNumber(s.c.remote_balance), 0),
+      ours: readyPay.reduce((sum, s) => sum + hexToNumber(s.c.local_balance), 0),
+      theirs: readyPay.reduce((sum, s) => sum + hexToNumber(s.c.remote_balance), 0),
     };
   } else {
     // Wallet not reachable: counts from our own records, balances unknown.
@@ -77,13 +84,17 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
   ]);
 
   // A rough count, ignoring network fees: each new worker costs starting coins plus our side of a pay line.
+  // A token pay line costs our server its CKB reserve plus the tokens put in (ckb/fund.rs: a UDT channel's
+  // CKB side is its reserved capacity; 185 CKB each in our spike), so both must be covered.
   const startCoins = ckbToShannons(config.START_COINS_CKB);
-  const payLine = ckbToShannons(config.WORKER_CHANNEL_CKB);
+  const payLine = ckbToShannons(PAY.udt ? TOKEN_LINE_RESERVE_CKB : config.WORKER_CHANNEL_CKB);
+  const payLineTokens = PAY.udt ? Math.round(config.WORKER_CHANNEL_COINS * UNITS_PER_COIN) : 0;
   let covered: number | null = null;
   if (serverMoney.onChain !== null && coinsMoney.onChain !== null && startCoins > 0 && payLine > 0) {
     covered = sameWallet
       ? Math.floor(serverMoney.onChain / (startCoins + payLine))
       : Math.min(Math.floor(coinsMoney.onChain / startCoins), Math.floor(serverMoney.onChain / payLine));
+    if (payLineTokens > 0) covered = serverMoney.onChainCoin === null ? null : Math.min(covered, Math.floor(serverMoney.onChainCoin / payLineTokens));
   }
 
   const dayStart = startOfToday(nowMs);
@@ -99,11 +110,11 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
     .prepare("SELECT COUNT(*) AS n FROM workers WHERE coins_denied_reason = 'daily_cap' AND created_at >= ?")
     .get(dayStart) as { n: number };
   const owed = db
-    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM payments WHERE payer = 'server' AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced', 'paying')")
-    .get() as { n: number; amount: number };
+    .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM payments WHERE payer = 'server' AND coin = ? AND state IN ('awaiting_channel', 'awaiting_invoice', 'invoiced', 'paying')")
+    .get(PAY.id) as { n: number; amount: number };
   const codes = db
-    .prepare('SELECT COUNT(*) AS n, COALESCE(SUM(budget), 0) AS reserved, COALESCE(SUM(used), 0) AS used, COALESCE(SUM(MAX(budget - used, 0)), 0) AS left FROM judge_codes')
-    .get() as { n: number; reserved: number; used: number; left: number };
+    .prepare('SELECT COUNT(*) AS n, COALESCE(SUM(budget), 0) AS reserved, COALESCE(SUM(used), 0) AS used, COALESCE(SUM(MAX(budget - used, 0)), 0) AS left FROM judge_codes WHERE coin = ?')
+    .get(PAY.id) as { n: number; reserved: number; used: number; left: number };
 
   return {
     checkedAt: nowMs,
@@ -113,7 +124,9 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
     serverWallet: serverMoney,
     startCoinsWallet: { ...coinsMoney, configured: coinsLock !== null, sameAsServerWallet: sameWallet },
     startCoinsCkb: config.START_COINS_CKB,
-    payLineCkb: config.WORKER_CHANNEL_CKB,
+    payLineCoins: PAY.udt ? config.WORKER_CHANNEL_COINS : config.WORKER_CHANNEL_CKB,
+    payLineCkb: PAY.udt ? TOKEN_LINE_RESERVE_CKB : config.WORKER_CHANNEL_CKB,
+    payCoin: PAY.id,
     newWorkersCovered: covered,
     workers: {
       fundedToday: funded.today,

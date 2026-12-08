@@ -2,8 +2,9 @@
 //   cd engine
 //   npx tsx src/judge/make-code.ts --label "Judge 1" --budget 200
 //   npx tsx src/judge/make-code.ts --label "Judge 1" --budget 200 --site https://blitz.example.com
-// Uses the same database as the engine (DB_PATH from engine/.env). --budget is in CKB (practice money).
+// Uses the same database as the engine (DB_PATH from engine/.env). --budget is in whole pay coins (PAY_COIN).
 // The code is shown only here and on the admin page: keep it private, it is the judge's key.
+import { PAY } from '../coin.ts';
 import { HTTPException } from 'hono/http-exception';
 import { config } from '../config.ts';
 import { getDb } from '../db.ts';
@@ -28,10 +29,10 @@ async function main(): Promise<number> {
   const site = (option('site') ?? 'http://localhost:3000').replace(/\/+$/, '');
   getDb(); // opens (and if needed creates) the database
   try {
-    const code = createJudgeCode({ label, budgetCkb: Number(budgetText) });
+    const code = createJudgeCode({ label, budgetCoins: Number(budgetText) });
     console.log(`Judge code for "${code.label}" (database: ${config.DB_PATH})`);
     console.log(`  Code:   ${code.code}`);
-    console.log(`  Budget: ${shannonsToCkb(code.budget)} CKB of practice money`);
+    console.log(`  Budget: ${shannonsToCkb(code.budget)} ${PAY.symbol}`);
     console.log(`  Link:   ${site}/judge?code=${encodeURIComponent(code.code)}`);
     console.log('This is shown once here. It also stays visible on the admin page.');
     return 0;

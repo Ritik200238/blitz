@@ -4,18 +4,20 @@ import type { Context } from 'hono';
 import { fail, requireAdmin } from '../session.ts';
 import { JUDGE_CODE_HEADER, type JudgeCodeCheckRes } from './judge-api.ts';
 import { roGet } from './ro-db.ts';
+import { PAY } from '../coin.ts';
 
-export interface JudgeCodeRow { code: string; label: string | null; budget: number; used: number; created_at: number }
+export interface JudgeCodeRow { code: string; label: string | null; budget: number; used: number; coin: string; created_at: number }
 
 /** Codes are made in upper case with dashes. People retype them, so spaces and lower case are forgiven. */
 export function findJudgeCode(given: string | null | undefined): JudgeCodeRow | null {
   const typed = (given ?? '').trim();
   if (!typed || typed.length > 64) return null;
-  const sql = 'SELECT code, label, budget, used, created_at FROM judge_codes WHERE code = ?';
+  const sql = 'SELECT code, label, budget, used, coin, created_at FROM judge_codes WHERE code = ?';
   return roGet<JudgeCodeRow>(sql, typed) ?? roGet<JudgeCodeRow>(sql, typed.toUpperCase()) ?? null;
 }
 
-export const budgetLeft = (row: Pick<JudgeCodeRow, 'budget' | 'used'>) => Math.max(0, row.budget - row.used);
+/** A budget is in the coin it was set in. One set before PAY_COIN changed has nothing left until the admin sets it again. */
+export const budgetLeft = (row: Pick<JudgeCodeRow, 'budget' | 'used' | 'coin'>) => (row.coin === PAY.id ? Math.max(0, row.budget - row.used) : 0);
 
 export function judgeCodeCheck(given: string): JudgeCodeCheckRes {
   const row = findJudgeCode(given);

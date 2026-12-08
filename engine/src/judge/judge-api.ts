@@ -3,8 +3,11 @@
 // engine/tests/judge/api-copy.test.ts fails if the two differ.
 // Types and constants only. No imports, so both sides can use it.
 //
-// Money: shannons (1 CKB = 100_000_000 shannons), plain numbers. Time: ms since 1970.
+// Money: in a coin's smallest unit (1 coin = 100_000_000 units; for CKB these are shannons), plain numbers.
+// Pay amounts are in the pay coin (JCoinId). Time: ms since 1970.
 
+/** Same values as contract.ts CoinId. */
+export type JCoinId = 'ckb' | 'rusd' | 'cwbtc';
 export type JAnswerType = 'yes_no' | 'choice' | 'number';
 export type JAnswerValue = boolean | number;
 
@@ -109,7 +112,9 @@ export interface PayLineView {
   state: 'opening' | 'ready' | 'closing' | 'closed' | 'failed' | 'unknown';
   /** What the wallet itself calls the state (Fiber's name), for the "under the hood" note. null when read from our records. */
   rawState: string | null;
-  /** Our server's side / the other side, in shannons. null when our server's wallet could not be asked. */
+  /** The coin this pay line is in; null for a token we do not know. Its amounts are in that coin's units. */
+  coin: JCoinId | null;
+  /** Our server's side / the other side, in the line's coin units. null when our server's wallet could not be asked. */
   ours: number | null;
   theirs: number | null;
   /** Money in payments that are in flight right now. */
@@ -207,7 +212,8 @@ export interface AdminAddTaskRes { task: AdminTask }
 export interface AdminCancelTaskRes { task: AdminTask }
 
 /** POST /api/admin/judge-codes */
-export interface AdminCreateCodeReq { label: string; budgetCkb: number }
+/** Budgets are in whole pay coins (ConfigRes.coin). */
+export interface AdminCreateCodeReq { label: string; budgetCoins: number }
 export interface AdminJudgeCode {
   code: string;
   label: string | null;
@@ -223,7 +229,7 @@ export interface AdminJudgeCode {
 export interface AdminCreateCodeRes { code: AdminJudgeCode; link: string }
 export interface AdminJudgeCodesRes { codes: AdminJudgeCode[] }
 /** POST /api/admin/judge-codes/:code/budget */
-export interface AdminSetBudgetReq { budgetCkb: number }
+export interface AdminSetBudgetReq { budgetCoins: number }
 
 /** GET /api/admin/status, POST /api/admin/pause, POST /api/admin/resume */
 export interface AdminStatusRes {
@@ -265,8 +271,10 @@ export interface AdminWorkerRes { worker: AdminFlaggedWorker }
 export interface AdminWalletMoney {
   /** CKB testnet address to send practice money to (top up). null when we could not work it out. */
   address: string | null;
-  /** Shannons sitting on-chain at that address right now. null when the chain could not be asked. */
+  /** Shannons (CKB) sitting on-chain at that address right now. null when the chain could not be asked. */
   onChain: number | null;
+  /** The pay coin held on-chain there, in its units, when it is a token. null for CKB or when unknown. */
+  onChainCoin: number | null;
   links: ExplorerLink[];
 }
 
@@ -282,7 +290,11 @@ export interface AdminBudgetRes {
   /** The wallet that sends starting coins to new workers. */
   startCoinsWallet: AdminWalletMoney & { configured: boolean; sameAsServerWallet: boolean | null };
   startCoinsCkb: number;
+  /** What we put into each new pay line, in whole pay coins. */
+  payLineCoins: number;
+  /** CKB our server locks in each new pay line besides that (all of it for a CKB pay line). */
   payLineCkb: number;
+  payCoin: JCoinId;
   /** How many more new workers the on-chain money covers (starting coins + a pay line each). null when unknown. */
   newWorkersCovered: number | null;
   workers: {

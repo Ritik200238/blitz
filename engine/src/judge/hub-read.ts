@@ -52,6 +52,8 @@ export interface RpcChannel {
   state: { state_name: string; state_flags?: unknown };
   local_balance: string;
   remote_balance: string;
+  /** The token the pay line is in; null/absent for CKB. Balances are then in that token's units. */
+  funding_udt_type_script?: { code_hash: string; hash_type: 'type' | 'data' | 'data1' | 'data2'; args: string } | null;
   offered_tlc_balance?: string;
   received_tlc_balance?: string;
   created_at?: string;

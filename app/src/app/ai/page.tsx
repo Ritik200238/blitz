@@ -470,17 +470,17 @@ export default function BeTheAiPage() {
           result.ok && result.answer !== undefined ? (
             <section className="overflow-hidden rounded-card border-2 border-sun" aria-label="The answer">
               <div className="bg-sun px-6 pb-6 pt-6">
-                <p className="text-sm font-semibold text-money">Unlocked by the payment</p>
+                <p className="text-sm font-bold text-ink">Unlocked by the payment</p>
                 <div className="mt-4 grid grid-cols-2 gap-4">
                   <div>
-                    <p className="text-sm text-ink-3">The human said</p>
+                    <p className="text-sm text-ink-2">The human said</p>
                     <p className="mt-1 break-words text-3xl font-black text-ink">{answerWords(asked.type, result.answer, asked.options)}</p>
-                    {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-3">{result.votes} of {result.workers} people agreed</p>}
+                    {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-2">{result.votes} of {result.workers} people agreed</p>}
                   </div>
                   <div>
-                    <p className="text-sm text-ink-3">The AI guessed</p>
-                    <p className={`mt-1 break-words text-3xl font-black ${asked.guess === null ? 'text-ink-3' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
-                    {asked.guess !== null && <p className="text-sm text-ink-3">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
+                    <p className="text-sm text-ink-2">The AI guessed</p>
+                    <p className={`mt-1 break-words text-3xl font-black ${asked.guess === null ? 'text-ink-2' : 'text-ink'}`}>{answerWords(asked.type, asked.guess, asked.options)}</p>
+                    {asked.guess !== null && <p className="text-sm text-ink-2">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
                   </div>
                 </div>
                 {access && view?.taskId && result.photos && (
@@ -488,9 +488,9 @@ export default function BeTheAiPage() {
                 )}
                 <div className="my-5 border-t-2 border-ink/15" />
                 <dl className="grid grid-cols-3 gap-3 tabular-nums text-sm">
-                  <div><dt className="font-sans text-xs text-ink-3">{(result.workers ?? 1) > 1 ? 'Paid to the people' : 'Paid to the person'}</dt><dd className="text-money">{money(result.paid)}</dd></div>
-                  <div><dt className="font-sans text-xs text-ink-3">Fee</dt><dd className="text-ink">{money(result.fee)}</dd></div>
-                  <div><dt className="font-sans text-xs text-ink-3">{(result.workers ?? 1) > 1 ? 'Payments took' : 'Payment took'}</dt><dd className="text-ink">{result.payMs === null ? 'not known' : seconds(result.payMs)}</dd></div>
+                  <div><dt className="font-sans text-xs text-ink-2">{(result.workers ?? 1) > 1 ? 'Paid to the people' : 'Paid to the person'}</dt><dd className="font-bold text-ink">{money(result.paid)}</dd></div>
+                  <div><dt className="font-sans text-xs text-ink-2">Fee</dt><dd className="text-ink">{money(result.fee)}</dd></div>
+                  <div><dt className="font-sans text-xs text-ink-2">{(result.workers ?? 1) > 1 ? 'Payments took' : 'Payment took'}</dt><dd className="text-ink">{result.payMs === null ? 'not known' : seconds(result.payMs)}</dd></div>
                 </dl>
                 {result.receipts.length > 0 && (
                   <p className="mt-4 text-sm text-ink-2">

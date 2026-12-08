@@ -3,7 +3,7 @@
 Status: **APPROVED 8 Dec 2026.** Decisions:
 - One-liner approved; the name stays **Blitz**.
 - Front page leads with **eyes on the real world** and **native speaker / culture**.
-- Design: 3 live mock-ups made; the owner first picked A (mission control), then switched to **C, Street / real world** (warm paper, polaroid field reports, a receipt that types itself, a red PAID stamp, round seal logo). Reference: `docs/design/home-street.html`.
+- Design: 3 live mock-ups made; the owner first picked A (mission control), then switched to **C, Street / real world** (warm paper, polaroid field reports, a receipt that types itself, a red PAID stamp, round seal logo). Reference: `docs/design/home-street.html`. **Replaced on 8 December 2026** by the blue look in [DESIGN.md](DESIGN.md).
 - **Photo-proof and location tasks: yes**, built in the order of section 6.
 
 ## 1. What is wrong today (your feedback, agreed)

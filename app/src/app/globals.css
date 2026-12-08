@@ -132,6 +132,7 @@
   }
   .anim-flash {
     animation: flash 900ms ease-out both;
+    transform-origin: right center;
   }
   .anim-breathe {
     animation: breathe 1.6s ease-in-out infinite;
@@ -171,7 +172,8 @@
 }
 @keyframes flash {
   from {
-    background-color: var(--money-soft);
+    color: var(--sun);
+    transform: scale(1.14);
   }
 }
 @keyframes breathe {

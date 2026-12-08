@@ -25,13 +25,14 @@ export function clockText(seconds: number): string {
 export function Countdown({ at, className = '' }: { at: number; className?: string }) {
   const left = useSecondsLeft(at) ?? 0;
   return (
-    <span className={`font-mono tabular-nums ${left < 30 ? 'text-bad' : 'text-wait'} ${className}`}>
+    <span className={`font-mono tabular-nums ${left < 10 ? 'text-bad' : 'text-wait'} ${className}`}>
       {left === 0 ? 'time is up' : `${clockText(left)} left`}
     </span>
   );
 }
 
-export function TaskTags({ task, className = '' }: { task: TaskView; className?: string }) {
+/** `countdown={false}` where the screen already shows the time left elsewhere. */
+export function TaskTags({ task, className = '', countdown = true }: { task: TaskView; className?: string; countdown?: boolean }) {
   if (task.purpose !== 'signoff' && task.language === null) return null;
   const lang = task.language === null ? null : LANGUAGES[task.language];
   return (
@@ -39,7 +40,7 @@ export function TaskTags({ task, className = '' }: { task: TaskView; className?:
       {task.purpose === 'signoff' && (
         <span className="inline-flex items-center gap-1.5 border-2 border-stamp px-2 py-0.5 font-mono text-xs font-semibold uppercase tracking-wider text-stamp">
           Sign-off
-          {task.expiresAt !== null && (
+          {countdown && task.expiresAt !== null && (
             <>
               <span aria-hidden="true">·</span>
               <Countdown at={task.expiresAt} className="normal-case tracking-normal" />

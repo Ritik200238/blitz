@@ -172,7 +172,7 @@ function TasksFlow() {
           All tasks
         </Button>
         <article className="mt-3 rounded-card border border-line bg-card p-5 sm:p-7">
-          <TaskTags task={task} className="mb-3" />
+          <TaskTags task={task} className="mb-3" countdown={false} />
           <p className="mb-4 text-sm text-ink-3">
             {task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]} · about {task.estSeconds} s ·{' '}
             {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : 'no time limit'}

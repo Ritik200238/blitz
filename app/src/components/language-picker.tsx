@@ -2,7 +2,10 @@
 // "Which languages do you speak?" Tasks that need a native speaker go only to people who picked that language.
 // Open by itself until the worker has picked at least one; after that it folds into one line.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+/** Set once the worker has answered the question, even with "only English", so it stops asking. */
+const ASKED_KEY = 'blitz.languagesAsked';
 import { api, failureMessage } from '@/lib/api';
 import { LANGUAGE_CODES, LANGUAGES, MAX_WORKER_LANGUAGES, type LanguageCode } from '@/lib/contract';
 import { useSession } from '@/lib/session';
@@ -15,9 +18,17 @@ export function LanguagePicker() {
   const [picked, setPicked] = useState<LanguageCode[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [answered, setAnswered] = useState(true); // true until read, so the box does not flash open
+  useEffect(() => {
+    try {
+      setAnswered(localStorage.getItem(ASKED_KEY) === '1');
+    } catch {
+      setAnswered(false);
+    }
+  }, []);
   if (!worker) return null;
 
-  const showing = open || saved.length === 0;
+  const showing = open || (saved.length === 0 && !answered);
   const chosen = picked ?? saved;
   const toggle = (code: LanguageCode) => {
     setError(null);
@@ -29,6 +40,12 @@ export function LanguagePicker() {
     try {
       await withSession(() => api.setLanguages(chosen));
       await refresh();
+      try {
+        localStorage.setItem(ASKED_KEY, '1');
+      } catch {
+        // Private mode: the box may ask again next time; nothing else depends on it.
+      }
+      setAnswered(true);
       setPicked(null);
       setOpen(false);
     } catch (e) {
@@ -41,9 +58,9 @@ export function LanguagePicker() {
   if (!showing) {
     return (
       <p className="flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
-        <span>You speak: {saved.map((c) => LANGUAGES[c].name).join(', ')}</span>
+        <span>{saved.length === 0 ? 'Tasks in other languages are hidden.' : `You speak: ${saved.map((c) => LANGUAGES[c].name).join(', ')}`}</span>
         <button type="button" className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink" onClick={() => setOpen(true)}>
-          Change
+          {saved.length === 0 ? 'Add a language' : 'Change'}
         </button>
       </p>
     );
@@ -90,10 +107,10 @@ export function LanguagePicker() {
         </p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button size="md" onClick={() => void save()} busy={saving} disabled={picked === null && saved.length > 0}>
+        <Button size="md" onClick={() => void save()} busy={saving} disabled={picked === null && saved.length > 0 && answered}>
           {chosen.length === 0 ? 'Only English for now' : 'Save my languages'}
         </Button>
-        {saved.length > 0 && (
+        {(saved.length > 0 || answered) && (
           <Button size="md" variant="quiet" onClick={() => { setPicked(null); setOpen(false); }} disabled={saving}>
             Cancel
           </Button>

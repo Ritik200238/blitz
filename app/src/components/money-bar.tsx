@@ -98,7 +98,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
           </span>
           <span
             className="flex items-center gap-1"
-            title="The safety watcher guards the money on your pay line while this page is closed. We run it, on a separate machine from the one that pays you."
+            title="The safety watcher guards the money on your pay line while this page is closed. We run it ourselves, as a separate program from the one that pays you."
           >
             <ShieldIcon className={`size-4 ${walletRunning ? 'text-[#5ef2a0]' : 'text-white/60'}`} />
             <span className="max-sm:hidden">Safety watcher {watcherWord}</span>

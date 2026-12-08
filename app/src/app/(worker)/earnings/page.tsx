@@ -166,7 +166,7 @@ function Earnings() {
             <ShieldIcon className="mt-0.5 size-5 text-money" />
             <span>
               In your wallet, on your pay line, in this browser. A safety watcher guards it while this page is
-              closed. To be plain about it: we run the watcher ourselves, on a separate machine from the server
+              closed. To be plain about it: we run the watcher ourselves, as a separate program from the server
               that pays you.
             </span>
           </p>
@@ -204,13 +204,37 @@ function Stat({ label, units, rate, strong = false }: { label: string; units: nu
 /** Hourly pay from real task times, next to the minimum. Words and an icon carry the verdict, not colour alone. */
 function Hourly({ earnings: e }: { earnings: EarningsView }) {
   const above = e.hourlyUsd !== null && e.hourlyUsd >= e.minimumHourlyUsd;
-  // A test token has no dollar price at all, so no amount of work will ever give an hourly figure.
+  // Test points are not money. What can be said honestly: your real task times at our dollar prices.
   if (SCREEN_COIN.usdPerCoin === null && SCREEN_COIN.id !== 'ckb') {
+    const atDollar = e.hourlyAtDollarPricesUsd;
     return (
       <Card>
-        <h2 className="font-semibold">Hourly pay</h2>
-        <p className="mt-2 text-sm leading-6 text-ink-2">
-          Test points have no dollar value, so we can’t work out what you earn in an hour.
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="font-semibold">Hourly pay</h2>
+          <span className="rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-2">At our dollar prices</span>
+        </div>
+        {atDollar === null ? (
+          <p className="mt-2 text-sm leading-6 text-ink-2">
+            Shows after your first paid task, next to the minimum of <span className="tabular-nums">{usd(e.minimumHourlyUsd)}</span> an
+            hour that we aim for.
+          </p>
+        ) : (
+          <>
+            <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+              <span className="text-3xl font-semibold tabular-nums">{usd(atDollar)}</span>
+              <span className="text-sm text-ink-2">an hour of task time</span>
+            </p>
+            <p className="mt-2 flex items-start gap-2 text-sm leading-6">
+              {atDollar >= e.minimumHourlyUsd ? <CheckIcon className="mt-0.5 size-5 text-money" /> : <AlertIcon className="mt-0.5 size-5 text-wait" />}
+              <strong className="font-semibold">
+                {atDollar >= e.minimumHourlyUsd ? 'Above' : 'Below'} the minimum of <span className="tabular-nums">{usd(e.minimumHourlyUsd)}</span> an hour
+              </strong>
+            </p>
+          </>
+        )}
+        <p className="mt-2 text-sm leading-6 text-ink-3">
+          Test points are not money. This is what your real task times would earn if each task paid our dollar price (a yes
+          or no is 3 cents). It counts only time spent on tasks, not waiting for new ones.
         </p>
       </Card>
     );

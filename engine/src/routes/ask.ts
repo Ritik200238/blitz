@@ -10,9 +10,10 @@
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import type { AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
+import type { AskEstimate, AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
 import { askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
 import { fail, isPaused, requireAiClient } from '../session.ts';
+import { askEstimate, isAnswerTypeParam } from '../flows/estimate.ts';
 
 export const askRoutes = new Hono();
 
@@ -37,6 +38,13 @@ askRoutes.post('/', async (c) => {
   const input = parseAskReq(await jsonBody(c));
   expireOverdueAsks();
   return c.json<AskRes>(createAsk(client.id, input), 202);
+});
+
+// Public: no key needed. Counts and times only, nothing about any one person or question.
+askRoutes.get('/estimate', (c) => {
+  const type = c.req.query('type');
+  if (type !== undefined && !isAnswerTypeParam(type)) return fail(400, 'bad_type', 'type must be yes_no, choice or number.');
+  return c.json<AskEstimate>(askEstimate(type ?? null));
 });
 
 askRoutes.get('/:id', (c) => {

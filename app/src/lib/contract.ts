@@ -60,6 +60,25 @@ export const COINS: Record<CoinId, CoinInfo> = {
 };
 
 export type AnswerType = 'yes_no' | 'choice' | 'number';
+export const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
+
+/**
+ * How fast a person is likely to answer (GET /api/ask/estimate, and in every ask reply).
+ * Real people only; our demo worker is reported apart (demoOnline).
+ */
+export interface AskEstimate {
+  /** null: any kind of question. */
+  answerType: AnswerType | null;
+  /** People whose page is open now and who can take an AI question and be paid at once. */
+  peopleOnline: number;
+  /** Our demo worker is online: it answers a question nobody took for a while. */
+  demoOnline: boolean;
+  /** Middle time from asking to a passed answer, last `windowHours`. null: too few answers to say. */
+  usualMs: number | null;
+  /** How many questions that is based on. */
+  sample: number;
+  windowHours: number;
+}
 /** yes_no -> boolean. choice -> index into options (integer). number -> finite number. Nothing else is ever accepted. */
 export type AnswerValue = boolean | number;
 
@@ -320,7 +339,7 @@ export interface AskReq {
   coin?: CoinId;
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
-export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true }
+export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate }
 /** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement */
 export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }

@@ -25,6 +25,7 @@ import { findJudgeCode } from '../judge/access.ts';
 import { fail } from '../session.ts';
 import { newId, newToken, normHash, sha256Hex } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
+import { askEstimate } from './estimate.ts';
 import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -261,7 +262,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
     );
   })();
   logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid });
-  return { taskId: id, price, workers: input.workers, coin: PAY.id, ...(prepaid ? { prepaid: true } : {}) };
+  return { taskId: id, price, workers: input.workers, coin: PAY.id, ...(prepaid ? { prepaid: true } : {}), estimate: askEstimate(input.answerType, at) };
 }
 
 /** The task, only if it is an AI question that belongs to this client. Anything else looks like "no such task". */

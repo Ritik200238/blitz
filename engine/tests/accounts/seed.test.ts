@@ -1,7 +1,7 @@
 // The starter questions: enough of them, well-formed, right answers really right, and seeding is repeatable.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
-import { COINS, LANGUAGE_CODES, type TasksRes, type TestGetRes, type TestPostRes } from '../../src/contract.ts';
+import { COINS, LANGUAGE_CODES, type TasksRes, type TestGetRes, type TestPostRes, TRUST_LEVELS } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { HIDDEN_SEED, PLATFORM_SEED, RETIRED_HIDDEN_KEYS, RETIRED_PLATFORM_KEYS, TEST_SEED, languageOf, type SeedItem } from '../../src/seed/data.ts';
 import { checkSeedItem, seedAll, seedTaskId } from '../../src/seed/seed.ts';
@@ -193,9 +193,10 @@ describe('seedAll', () => {
     expect(row<{ n: number }>("SELECT COUNT(*) AS n FROM known_answers WHERE use = 'hidden'").n).toBe(HIDDEN_SEED.length);
     expect(row<{ n: number }>("SELECT COUNT(*) AS n FROM known_answers k JOIN tasks t ON t.id = k.task_id WHERE t.kind = 'platform'").n).toBe(0);
 
-    for (const t of rows<{ kind: string; answer_type: 'yes_no' | 'choice' | 'number'; price: number; state: string; workers_needed: number }>('SELECT * FROM tasks')) {
+    for (const t of rows<{ kind: string; answer_type: 'yes_no' | 'choice' | 'number'; price: number; state: string; workers_needed: number; min_level: number }>('SELECT * FROM tasks')) {
       expect(t.state).toBe('open');
-      expect(t.price).toBe(t.kind === 'test' ? 0 : COINS.ckb.prices[t.answer_type]);
+      const times = TRUST_LEVELS.find((l) => l.level === t.min_level)!.payTimes; // better-paid tasks pay a multiple
+      expect(t.price).toBe(t.kind === 'test' ? 0 : COINS.ckb.prices[t.answer_type] * times);
       expect(t.workers_needed).toBe(1);
     }
     const item = HIDDEN_SEED.find((i) => i.type === 'choice')!;
@@ -253,7 +254,7 @@ describe('the seeded questions through the real routes', () => {
     expect(res).toMatchObject({ passed: true, correct: 3, total: 3 });
   });
 
-  it('the task list shows every platform task plus 1 hidden check per 4, and no test question', async () => {
+  it('a new person sees every normal platform task plus 1 hidden check per 4, and no test question', async () => {
     seedAll();
     const app = buildApp();
     const w = await readyWorker(app);
@@ -263,8 +264,40 @@ describe('the seeded questions through the real routes', () => {
     const hiddenIds = new Set(HIDDEN_SEED.map((i) => seedTaskId(i.key)));
     const testIds = new Set(TEST_SEED.map((i) => seedTaskId(i.key)));
     expect(tasks.filter((t) => testIds.has(t.id))).toEqual([]);
-    expect(tasks.filter((t) => hiddenIds.has(t.id))).toHaveLength(Math.ceil(PLATFORM_SEED.length / 4));
-    expect(tasks).toHaveLength(PLATFORM_SEED.length + Math.ceil(PLATFORM_SEED.length / 4));
+    const open = PLATFORM_SEED.filter((i) => i.level === undefined).length;
+    expect(tasks.filter((t) => hiddenIds.has(t.id))).toHaveLength(Math.ceil(open / 4));
+    expect(tasks).toHaveLength(open + Math.ceil(open / 4));
+  });
+
+  it('better-paid tasks stay locked until a good record opens them, then they come first', async () => {
+    seedAll();
+    const app = buildApp();
+    const w = await readyWorker(app);
+    const list = async () => (await (await app.request('/api/worker/tasks', { headers: auth(w.token) })).json()) as TasksRes;
+    const level2 = PLATFORM_SEED.filter((i) => i.level === 2).map((i) => seedTaskId(i.key));
+    const level3 = PLATFORM_SEED.filter((i) => i.level === 3).map((i) => seedTaskId(i.key));
+    const start = (id: string) => app.request(`/api/worker/tasks/${id}/start`, json({}, auth(w.token)));
+
+    const before = await list();
+    expect(before.levelHidden).toBe(level2.length + level3.length);
+    const refused = await start(level2[0]!);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: 'level_locked' });
+
+    // Ten good answers to real work.
+    for (const item of PLATFORM_SEED.filter((i) => i.type === 'yes_no' && i.level === undefined && languageOf(i) === undefined).slice(0, 10)) {
+      await start(seedTaskId(item.key));
+      await app.request(`/api/worker/tasks/${seedTaskId(item.key)}/answer`, json({ value: true }, auth(w.token)));
+    }
+    const after = await list();
+    expect(after.levelHidden).toBe(level3.length);
+    // An overdue hidden check may sit on top of the list; leaving checks aside, the earned tasks lead.
+    const checks = new Set(HIDDEN_SEED.map((i) => seedTaskId(i.key)));
+    const normal = after.tasks.filter((t) => !checks.has(t.id));
+    expect(normal.slice(0, level2.length).map((t) => t.id).sort()).toEqual([...level2].sort());
+    expect(normal[0]).toMatchObject({ level: 2 });
+    expect((await start(level2[0]!)).status).toBe(200);
+    expect((await start(level3[0]!)).status).toBe(409);
   });
 
   it('one of our questions stays for the next person: each answers it once and is paid', async () => {

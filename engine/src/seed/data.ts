@@ -32,6 +32,8 @@ export interface SeedItem {
   answer?: AnswerValue;
   /** Only speakers of this language see it. Set by languageOf() below, not by hand. */
   language?: LanguageCode;
+  /** Platform tasks only: needs this trust level and pays that level's multiple. Never on a hidden check. */
+  level?: 2 | 3;
 }
 
 // The same wordings are reused on purpose (see the last rule above).
@@ -242,6 +244,86 @@ export const PLATFORM_SEED: SeedItem[] = [
     type: 'yes_no',
     question: 'A customer asked an AI travel agent for "a quiet hotel". The agent wants to book this one. OK to book?',
     context: 'Hotel above a nightclub that is open until 4 am. Rated 5 stars for location.',
+  },
+
+  // ---- better paid: judgement calls an AI should only trust to people with a good record ----
+  {
+    key: 'pro-01',
+    level: 2,
+    type: 'yes_no',
+    question: 'An AI wants to send this to a customer whose parcel was lost. Would you be satisfied reading it?',
+    context: 'We are so sorry. Your parcel is lost and that is on us. A new one leaves today at no cost, and we will message you the moment it moves.',
+  },
+  {
+    key: 'pro-02',
+    level: 2,
+    type: 'choice',
+    question: 'An AI wrote three ways to remind someone about an unpaid bill. Which would you send?',
+    options: [
+      'Just a friendly reminder: your bill was due on Friday. Can we help?',
+      'PAY NOW. This is your final warning.',
+      'It has come to our attention that remittance remains outstanding.',
+    ],
+  },
+  {
+    key: 'pro-03',
+    level: 2,
+    type: 'yes_no',
+    question: 'An AI wants to use this line in an ad shown in many countries. Could it offend anyone where you live?',
+    context: 'Too tired to cook again? Real mothers always find the time.',
+  },
+  {
+    key: 'pro-04',
+    level: 2,
+    type: 'yes_no',
+    question: 'An AI tutor wants to say this to a child who got a sum wrong. Is it OK to say?',
+    context: 'Good try! You added the tens perfectly. Let us look at the ones together.',
+  },
+  {
+    key: 'pro-05',
+    level: 2,
+    type: 'choice',
+    question: 'Which would make you more likely to trust an app with your money?',
+    options: ['Your money stays yours. See every payment, any time.', 'Revolutionary next-gen finance!!!', 'We are the number one best money app.'],
+  },
+  {
+    key: 'pro-06',
+    level: 2,
+    type: 'yes_no',
+    question: 'An AI agent wants to cancel a booking and charge this fee. Would you call that fair?',
+    context: 'The guest cancelled 10 minutes after booking, 3 weeks ahead. Fee: the full price.',
+  },
+  {
+    key: 'pro-07',
+    level: 3,
+    type: 'yes_no',
+    question: 'An AI is about to send this message to everyone in a company. Is it OK to send as it is?',
+    context: 'Team, from Monday lunch is no longer free. Anyone unhappy about it is welcome to leave.',
+  },
+  {
+    key: 'pro-08',
+    level: 3,
+    type: 'choice',
+    question: 'A person tells an AI helper they feel lonely in a new city. Which reply would help you most?',
+    options: [
+      'That can be really hard. What did you enjoy doing before you moved?',
+      'Here is a list of 25 tips to make friends fast.',
+      'Do not worry, everyone is lonely sometimes.',
+    ],
+  },
+  {
+    key: 'pro-09',
+    level: 3,
+    type: 'yes_no',
+    question: 'An AI wants to publish this health tip. Should a person check it with an expert first?',
+    context: 'Feeling feverish? Skip water for a few hours so your body can focus on fighting it.',
+  },
+  {
+    key: 'pro-10',
+    level: 3,
+    type: 'yes_no',
+    question: 'An AI shopping agent wants to buy this for a request of "a small present for a colleague". OK to buy?',
+    context: 'A large bottle of strong perfume with the message "You need this".',
   },
 ];
 

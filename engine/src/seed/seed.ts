@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { PAY } from '../coin.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { getDb, now } from '../db.ts';
+import { TRUST_LEVELS } from '../contract.ts';
 import { HIDDEN_SEED, PLATFORM_SEED, TEST_SEED, type SeedItem, RETIRED_PLATFORM_KEYS, RETIRED_HIDDEN_KEYS, languageOf } from './data.ts';
 
 type SeedKind = 'test' | 'golden' | 'platform';
@@ -27,6 +28,7 @@ export function checkSeedItem(kind: SeedKind, item: SeedItem): void {
     if (new Set(item.options).size !== item.options.length) throw new Error(`${where}: the same option twice`);
   } else if (item.options) throw new Error(`${where}: only a choice has options`);
 
+  if (item.level !== undefined && kind !== 'platform') throw new Error(`${where}: only platform tasks have a level`);
   if (kind === 'platform') {
     if (item.answer !== undefined) throw new Error(`${where}: platform tasks have no known answer`);
   } else {
@@ -42,6 +44,9 @@ export interface SeedSummary {
   /** Rows that were not in the database before this run. */
   added: number;
 }
+
+/** A better-paid task pays its level's multiple of the normal price. */
+const payTimes = (item: SeedItem) => TRUST_LEVELS.find((l) => l.level === (item.level ?? 1))!.payTimes;
 
 export function seedAll(): SeedSummary {
   const db = getDb();
@@ -61,11 +66,11 @@ export function seedAll(): SeedSummary {
 
   const exists = db.prepare('SELECT 1 FROM tasks WHERE id = ?');
   const upsertTask = db.prepare(
-    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin, language, standing)
-     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}', @language, @standing)
+    `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, state, created_at, coin, language, standing, min_level)
+     VALUES (@id, @kind, @question, @context, @answer_type, @options, @price, @workers_needed, 'open', @created_at, '${PAY.id}', @language, @standing, @min_level)
      ON CONFLICT(id) DO UPDATE SET question = excluded.question, context = excluded.context, answer_type = excluded.answer_type,
        options = excluded.options, price = excluded.price, workers_needed = excluded.workers_needed, coin = excluded.coin,
-       language = excluded.language, standing = excluded.standing,
+       language = excluded.language, standing = excluded.standing, min_level = excluded.min_level,
        state = CASE WHEN excluded.standing = 1 AND tasks.state IN ('answered', 'no_agreement') THEN 'open' ELSE tasks.state END`,
   );
   const upsertKnown = db.prepare(
@@ -88,7 +93,8 @@ export function seedAll(): SeedSummary {
           answer_type: item.type,
           options: item.options ? JSON.stringify(item.options) : null,
           // The test is not paid work: passing it is what unlocks paid work.
-          price: kind === 'test' ? 0 : PAY.prices[item.type],
+          price: kind === 'test' ? 0 : PAY.prices[item.type] * payTimes(item),
+          min_level: item.level ?? 1,
           // One person each, paid at once: nobody's pay waits for strangers on our own questions.
           workers_needed: 1,
           standing: kind === 'platform' ? 1 : 0,

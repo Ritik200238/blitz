@@ -83,9 +83,33 @@ needs (cross-origin isolation) from `app/next.config.mjs`; check them in the dep
 - `cd ops && node status.mjs` on the server: every node up, the AI's pay line ready.
 - One Be the AI question end to end, and its receipt's "Check it yourself".
 
+## The safety watcher on its own server
+
+The PRD wants the watcher on a different machine from the one that pays, so one failure cannot take both.
+Do this **before the first real person joins**: a watcher only guards what wallets have sent to it.
+
+On the second, small server (the "guard"), with its own name `watch.<domain>`:
+
+1. Copy the project to `/opt/blitz`, make the `blitz` user, `npm ci` in `ops/`.
+2. `node setup-nodes.mjs watch`, then put its `FIBER_SECRET_KEY_PASSWORD=...` line from `ops/.env` in
+   `/etc/blitz/fnn.env` (mode 600).
+3. Copy `ops/deploy/systemd/*` to `/etc/systemd/system/`, `systemctl daemon-reload`, then
+   `systemctl enable --now blitz-guard.target`.
+4. `node guard-address.mjs` prints the watcher's wallet address. Send it a few hundred practice CKB
+   from the faucet (it pays a fee only when it has to step in).
+5. Nginx with `ops/nginx/guard.conf`.
+6. Make a user `tunnel` that may only forward to port 8437
+   (`authorized_keys`: `restrict,port-forwarding,permitopen="127.0.0.1:8437" ssh-ed25519 ...`).
+
+On the main server:
+
+- `node setup-nodes.mjs hub ai demo`, and add `WATCH_DOOR_PUBLIC_URL=wss://watch.<domain>/watch` to `ops/.env`
+  before `node write-env.mjs`.
+- Put the guard's name in `blitz-guard-tunnel.service`, and start `blitz-main.target` instead of `blitz.target`.
+- Check: the Inside view shows the watcher as reachable and separate from the paying wallet.
+
 ## Still not covered
 
-- The watch node on a different machine from the hub (both run here).
 - A limit on how many calls one visitor can send through the door.
 - Backups of `engine/data/blitz.sqlite` and of every node's `fiber/` and `ckb/` folders. Losing a
   node's store loses its pay lines; back them up while the node is stopped.

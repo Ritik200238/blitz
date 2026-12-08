@@ -4,6 +4,7 @@
 //   ops/nodes/{hub,watch,ai,demo}/  config.yml + ckb/key (a fresh random CKB key each);
 //                                the demo node also gets fiber/sk so the demo worker can sign in
 // Safe to run again: it never replaces an existing key, config or password, and never prints one.
+// Node names make only those (`node setup-nodes.mjs watch` on the safety watcher's own server).
 //
 // Options (only matter when a node's config.yml is first written):
 //   --p2p-bind=0.0.0.0           the hub's P2P listener address (default 127.0.0.1, one PC)
@@ -12,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { NODES, NODE_NAMES, nodeDir, nodesDir, opsEnvFile, fnnExe } from './lib/paths.mjs';
+import { NODES, NODE_NAMES, nodeDir, nodesDir, opsEnvFile, fnnExe, pickNodes } from './lib/paths.mjs';
 import { readEnv, upsertEnv } from './lib/env.mjs';
 import { ensureFnn } from './lib/fnn-binary.mjs';
 import { renderNodeConfig, newCkbKeyHex, withTokens } from './lib/node-config.mjs';
@@ -64,7 +65,7 @@ if (hubDomain) {
 }
 
 console.log('3. Node folders');
-for (const name of NODE_NAMES) {
+for (const name of pickNodes(process.argv.slice(2))) {
   const dir = nodeDir(name);
   const keyFile = path.join(dir, 'ckb', 'key');
   const configFile = path.join(dir, 'config.yml');

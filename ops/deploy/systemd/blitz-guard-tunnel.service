@@ -1,0 +1,17 @@
+# NOT TESTED on a real server. See ops/deploy/README.md, "The safety watcher on its own server".
+# Runs on the MAIN server so the Inside view can read the watcher's own wallet id and show it is a separate node.
+# The watcher's control port is never opened to the internet. Replace guard.example.com, and give user "blitz"
+# an SSH key that the guard server accepts for this forward only.
+[Unit]
+Description=Blitz tunnel to the safety watcher (127.0.0.1:8437)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=blitz
+ExecStart=/usr/bin/ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o BatchMode=yes -L 127.0.0.1:8437:127.0.0.1:8437 tunnel@guard.example.com
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

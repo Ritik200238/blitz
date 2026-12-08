@@ -1,0 +1,7 @@
+# NOT TESTED on a real server. See ops/deploy/README.md, "The safety watcher on its own server".
+[Unit]
+Description=Blitz safety watcher (its own server)
+Wants=blitz-ckb-cache.service blitz-fnn@watch.service blitz-door.service
+
+[Install]
+WantedBy=multi-user.target

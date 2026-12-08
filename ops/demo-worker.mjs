@@ -20,6 +20,7 @@ import { nodeDir, rpcUrl, stateFile, engineEnvFile } from './lib/paths.mjs';
 import { readEnv, readJson } from './lib/env.mjs';
 import { fiber, hex, sleep, strip0x, samePubkey, isReady, hasPeer, channelsWith, connectAndVerify } from './lib/rpc.mjs';
 import { addressOfLock } from './lib/wallet.mjs';
+import { channelInCoin, COINS } from './lib/coins.mjs';
 
 const ENGINE = (process.env.ENGINE_URL || 'http://127.0.0.1:8460').replace(/\/$/, '');
 const DELAY_MS = Number(process.env.DEMO_DELAY_S || 20) * 1000;
@@ -76,14 +77,17 @@ async function ensureHubPeer(hub, myPubkey) {
   return r.ok;
 }
 
-async function payLineWithHub(hub) {
-  const channels = await channelsWith(NODE, hub.pubkey);
+/** The pay line with our server in this coin (default: the coin the engine pays in). */
+async function payLineWithHub(hub, coin = COINS[readEnv(engineEnvFile).PAY_COIN || 'ckb'] ?? COINS.ckb) {
+  const channels = (await channelsWith(NODE, hub.pubkey)).filter((c) => channelInCoin(c, coin));
   return channels.find(isReady) ?? channels[0] ?? null;
 }
 
 // ---- fair swap: lock the answer with the invoice's secret (docs: build/encrypted-data-payment.mdx) ----
 async function makePaidAnswer(req, hub) {
-  const channel = await payLineWithHub(hub);
+  const coin = COINS[req.coin ?? 'ckb'];
+  if (!coin) throw new Error(`unknown coin ${req.coin}`);
+  const channel = await payLineWithHub(hub, coin);
   if (!channel || !isReady(channel)) throw new Error('pay line not ready');
   const key = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -94,6 +98,8 @@ async function makePaidAnswer(req, hub) {
     payment_preimage: toHex(key), hash_algorithm: 'sha256',
     allow_trampoline_routing: true, // without it a payer's routing hint is refused
     expiry: hex(INVOICE_EXPIRY_S),
+    // In the payment's coin: our server refuses an invoice in any other.
+    ...(coin.udt ? { udt_type_script: coin.udt } : {}),
   });
   return {
     paymentId: req.paymentId, invoice: inv.invoice_address, paymentHash: inv.invoice.data.payment_hash,

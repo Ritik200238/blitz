@@ -3,6 +3,7 @@
 //   ops/nodes/state.json   NON-secret facts about the nodes (pubkeys, addresses, URLs)
 // Run it any time; start-nodes.mjs and open-ai-channel.mjs also call it. It only fills in what
 // it owns and keeps every other line of engine/.env as it was.
+import { channelInCoin, payCoin } from './lib/coins.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -44,14 +45,15 @@ async function describeNode(name) {
 }
 
 /** The AI -> hub pay line as the AI node sees it (null when there is none yet). */
-async function describeAiChannel(nodes) {
+async function describeAiChannel(nodes, coin) {
   if (!nodes.ai || !nodes.hub) return null;
   try {
     const { channels } = await fiber(nodes.ai.rpcUrl, 'list_channels', { include_closed: false });
-    const c = channels.find((ch) => samePubkey(ch.pubkey, nodes.hub.pubkey));
+    const c = channels.find((ch) => samePubkey(ch.pubkey, nodes.hub.pubkey) && channelInCoin(ch, coin));
     if (!c) return null;
-    return { channelId: c.channel_id, state: c.state.state_name, ready: isReady(c), public: c.is_public,
-      aiSideCkb: toCkb(c.local_balance), hubSideCkb: toCkb(c.remote_balance), fundingOutpoint: c.channel_outpoint };
+    // Sides in whole coins of the pay coin (CKB for a CKB pay line).
+    return { channelId: c.channel_id, coin: coin.id, state: c.state.state_name, ready: isReady(c), public: c.is_public,
+      aiSide: toCkb(c.local_balance), hubSide: toCkb(c.remote_balance), fundingOutpoint: c.channel_outpoint };
   } catch {
     return null;
   }
@@ -72,6 +74,7 @@ export async function writeEnvAndState({ log = console.log } = {}) {
   // The funding wallet is made here on first use, so read ops/.env only after that.
   const funding = await fundingWallet();
   const settings = readEnv(opsEnvFile);
+  const coin = payCoin();
 
   // On a real server the browser dials the public WSS address instead (README, "NOT TESTED on a real server").
   const hubWsAddr = settings.HUB_DOMAIN ? `/dns4/${settings.HUB_DOMAIN}/tcp/443/wss/p2p/${nodes.hub.peerId}` : nodes.hub.wsAddr;
@@ -91,6 +94,8 @@ export async function writeEnvAndState({ log = console.log } = {}) {
     AI_RPC_URL: rpcUrl('ai'),
     AI_P2P_ADDR: nodes.ai?.p2pAddr ?? '',
     CKB_RPC_URL,
+    // The coin everything is paid in (lib/coins.mjs). The screens and the AI get the same one below.
+    PAY_COIN: coin.id,
     FUNDING_PRIVATE_KEY: settings.FUNDING_PRIVATE_KEY,
     // Made once and then kept: changing it on every refresh would lock the admin out.
     ADMIN_PASSWORD: current.ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url'),
@@ -99,18 +104,23 @@ export async function writeEnvAndState({ log = console.log } = {}) {
   });
   // The screens need the same secret. On Vercel set it as an environment variable instead.
   const appEnvFile = process.env.BLITZ_OPS_HOME ? path.join(path.dirname(engineEnvFile), 'app.env') : path.join(repoRoot, 'app', '.env.local');
-  upsertEnv(appEnvFile, { ENGINE_PROXY_SECRET: readEnv(engineEnvFile).ENGINE_PROXY_SECRET });
+  // NEXT_PUBLIC_PAY_COIN is read when the screens are built: restart `npm run dev` (or rebuild) after a change.
+  upsertEnv(appEnvFile, { ENGINE_PROXY_SECRET: readEnv(engineEnvFile).ENGINE_PROXY_SECRET, NEXT_PUBLIC_PAY_COIN: coin.id });
+  // The demo AI pays in the same coin. ai/.env is made by hand (it holds the AI's key), so only update it.
+  const aiEnvFile = path.join(repoRoot, 'ai', '.env');
+  if (!process.env.BLITZ_OPS_HOME && fs.existsSync(aiEnvFile)) upsertEnv(aiEnvFile, { AI_COIN: coin.id });
 
   const state = {
     note: 'Non-secret facts about the local Fiber nodes. Written by ops/write-env.mjs. Keys and passwords are never in this file.',
     writtenAt: new Date().toISOString(),
     network: 'testnet (practice money)',
+    payCoin: coin.id,
     ckbRpcUrl: CKB_RPC_URL,
     nodes,
     hubWsAddr,
     fundingWallet: { ckbAddress: funding.address, lockScript: funding.lock },
     watchDoor: { url: publicDoorUrl, localWsUrl: doorUrl, localHttpUrl: `http://127.0.0.1:${DOOR_PORT}`, forwardsTo: 'watch node RPC, watchtower methods only' },
-    aiChannel: await describeAiChannel(nodes),
+    aiChannel: await describeAiChannel(nodes, coin),
   };
   writeJson(stateFile, state);
 

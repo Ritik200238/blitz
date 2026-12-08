@@ -4,6 +4,9 @@
 //   - if the faucet refuses some addresses (it limits how often one may claim), it says so and
 //     moves coins from our own funding wallet to the ones left empty
 //
+//   - when the pay coin is a token (PAY_COIN in ops/.env): cWBTC is claimed from its faucet for the hub and
+//     the AI; RUSD can only be claimed by hand, so the script says exactly where to send it
+//
 //   node fund.mjs                  normal run (safe to repeat)
 //   node fund.mjs --retry-refused  ask the faucet again for addresses it refused last time
 import fs from 'node:fs';
@@ -13,6 +16,7 @@ import { readJson, writeJson } from './lib/env.mjs';
 import { fiber, onchainCkb, sleep } from './lib/rpc.mjs';
 import { addressOfLock, fundingWallet, sendCkb, waitCommitted } from './lib/wallet.mjs';
 import { writeEnvAndState } from './write-env.mjs';
+import { coinText, onchainToken, payCoin } from './lib/coins.mjs';
 
 // BLITZ_FAUCET_URL exists only so the "faucet refused" path can be tried against a fake faucet.
 const FAUCET_URL = process.env.BLITZ_FAUCET_URL || 'https://faucet-api.nervos.org/claim_events';
@@ -135,6 +139,69 @@ for (const w of wallets) {
   if (!(w.ckb > 0)) missing += 1;
   console.log(`  ${w.name.padEnd(8)} ${String(w.ckb).padStart(8)} CKB  ${w.address}`);
 }
+
+// ---- the pay coin, when it is a token ----
+const coin = payCoin();
+let tokenMissing = 0;
+if (coin.udt) {
+  console.log(`6. ${coin.symbol} for the hub (pays workers) and the AI (pays the hub)`);
+  const holders = wallets.filter((w) => w.name === 'hub' || w.name === 'ai');
+  for (const w of holders) {
+    w.tokens = await onchainToken(w.lock, coin).catch(() => null);
+    console.log(`  ${w.name.padEnd(8)} ${w.tokens === null ? 'unknown' : coinText(w.tokens)} ${coin.symbol}`);
+  }
+  const need = holders.filter((w) => w.tokens === 0n);
+  if (coin.id === 'cwbtc') {
+    for (const w of need) {
+      const r = await claimTokenOnce(w.address);
+      console.log(`  ${w.name.padEnd(8)} ${r.text}`);
+      // The faucet allows one claim per minute from one machine (it said so in our tests): wait between.
+      if (need.indexOf(w) < need.length - 1) await sleep(65_000);
+    }
+    if (need.length) console.log('  test tokens show on-chain about a minute later: run node status.mjs to see them.');
+  } else if (need.length) {
+    // RUSD's faucet cannot fill an address directly: claim with a wallet such as JoyID, then send it on
+    // (fiber docs/public-nodes.md and fiber-docs quick-start/network-resources.mdx).
+    console.log(`  ${coin.symbol} cannot be claimed by a script. By hand:`);
+    console.log('    1. open https://testnet0815.stablepp.xyz/faucet, connect a JoyID wallet (https://testnet.joyid.dev/), claim RUSD');
+    console.log('    2. from that wallet, send RUSD to:');
+    for (const w of need) console.log(`         ${w.name.padEnd(4)} ${w.address}   (hub: most of it; ai: at least 5)`);
+    console.log('    3. run node status.mjs to see it arrive');
+  }
+  tokenMissing = need.length;
+}
+
 await writeEnvAndState({ log: () => {} }).catch(() => {});
 console.log(missing ? `${missing} wallet(s) still have no coins (see above).` : 'All four wallets have coins.');
+if (tokenMissing) console.log(`${tokenMissing} wallet(s) have no ${coin.symbol} yet (see step 6).`);
 process.exit(missing ? 1 : 0);
+
+/**
+ * One cWBTC faucet claim per address, at most once (marker file, written before the request, as claimOnce).
+ * POST https://faucet-cwbtc.ckb.dev/api/claims {address}: 100 cWBTC; it refuses an address again for 10 min
+ * and one machine for 1 min (its own answers in our tests, 8 Dec 2026).
+ */
+async function claimTokenOnce(address) {
+  const marker = path.join(faucetDir, `cwbtc-${address}.json`);
+  const before = readJson(marker);
+  if (before?.accepted) return { accepted: true, text: `claimed before (${before.at})` };
+  if (before && !retryRefused) return { accepted: false, text: `the cWBTC faucet refused this address before (${before.at}, HTTP ${before.http}). To ask again: node fund.mjs --retry-refused` };
+  writeJson(marker, { at: new Date().toISOString(), http: 0, accepted: false, body: 'request started, no answer recorded' });
+  let http = 0;
+  let body = '';
+  try {
+    const res = await fetch(process.env.BLITZ_CWBTC_FAUCET_URL || 'https://faucet-cwbtc.ckb.dev/api/claims', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({ address }),
+    });
+    http = res.status;
+    body = (await res.text()).slice(0, 600);
+  } catch (e) {
+    body = `no answer: ${String(e.message ?? e).slice(0, 200)}`;
+  }
+  const accepted = http >= 200 && http < 300;
+  writeJson(marker, { at: new Date().toISOString(), http, accepted, body });
+  return { accepted, text: accepted ? 'cWBTC faucet accepted the claim' : `THE cWBTC FAUCET REFUSED (HTTP ${http}): ${body.slice(0, 200)}` };
+}

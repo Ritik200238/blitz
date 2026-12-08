@@ -56,7 +56,7 @@ const BOOT_LIMIT_MS = 120_000;
 const MAX_FAILED_CHECKS = 5;
 
 const PLAIN = {
-  unsupported: 'This browser cannot run the wallet on this page. Please use an up-to-date Chrome, on a computer or an Android phone.',
+  unsupported: 'This browser cannot run the wallet on this page. Please use an up-to-date Chrome on a computer (Android phones are still being tested).',
   secondTab: 'Your wallet is already open in another tab. Close the other tab, then try again here.',
   damagedKeys: 'The wallet saved in this browser is damaged and cannot be opened. Nothing was changed.',
   watcherDown: 'The safety watcher cannot be reached right now, so the wallet did not start. Please try again in a minute.',
@@ -135,6 +135,8 @@ export function unsupportedWhy(): UnsupportedWhy | null {
   if (typeof window === 'undefined') return 'missing_feature';
   // Isolation, and so the wallet, needs a secure page: https, or localhost while developing.
   if (window.isSecureContext !== true) return 'not_secure';
+  // A browser that does not know about isolation at all is missing a feature, not set up wrongly by us.
+  if (!('crossOriginIsolated' in window)) return 'missing_feature';
   if (window.crossOriginIsolated !== true) return 'not_isolated';
   return browserCanRunWallet() ? null : 'missing_feature';
 }
@@ -397,7 +399,16 @@ class Wallet implements BlitzWallet {
     // Phones freeze a tab in the background and its timers with it. When the person comes back, look at
     // the connection and pay line at once instead of waiting for a timer that may be long overdue.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') this.wake();
+      if (document.visibilityState === 'visible') {
+        this.wake();
+        // The browser may agree to keep our data later (for example once Blitz is on the home screen): ask again.
+        const session = this.session;
+        if (session && this.state.storageKept === false) {
+          void keepStorage().then((kept) => {
+            if (this.session === session && kept !== null) this.set({ storageKept: kept });
+          });
+        }
+      }
     });
     window.addEventListener('pageshow', (event) => {
       if (!event.persisted || !this.restartOnShow || !this.lastConfig) return;
@@ -456,7 +467,10 @@ class Wallet implements BlitzWallet {
       await this.checkInvoices(session);
       session.failedChecks = 0;
     } catch (error) {
-      if (session.stopped) return;
+      if (session.stopped) {
+        session.checking = false;
+        return;
+      }
       session.failedChecks += 1;
       warn('check failed', error);
       if (session.failedChecks >= MAX_FAILED_CHECKS) {

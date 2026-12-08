@@ -1,6 +1,7 @@
 // The two calls the worker's page makes about money. Mounted at /api/worker.
 //   POST /invoices  the wallet's invoice for one passed answer. Our own tasks are paid before we answer.
 //   POST /sync      every ~2 s: "I am online", plus everything the page needs to show and do next.
+//   POST /pay-line/recover  a restored wallet: close the pay line it no longer holds, so the money comes back.
 import { PAY } from '../coin.ts';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import { invoiceRequestFor, paymentView, workerView } from '../accounts/views.ts
 import type { InvoiceReq, InvoiceRequest, InvoiceRes, PaymentView, SyncReq, SyncRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
+import { recoverPayLine } from '../flows/recover.ts';
 import { acceptInvoice, expireInvoices, noteSettledByWallet, payFromHub, Refusal } from '../flows/payout.ts';
 import { fail, isPaused, requireWorker, type WorkerRow } from '../session.ts';
 
@@ -81,7 +83,7 @@ moneyRoutes.post('/sync', async (c) => {
   const req: SyncReq = await body(c, syncBody);
   const db = getDb();
 
-  noteSync(w.id);
+  noteSync(w.id, now(), req.hubConnected && (req.payLine === null || req.payLine.state === 'none'));
   const connected = req.hubConnected ? 1 : 0;
   db.prepare('UPDATE workers SET hub_connected = ?, last_seen_at = ?, utc_offset_min = COALESCE(?, utc_offset_min) WHERE id = ?').run(connected, now(), req.utcOffsetMin ?? null, w.id);
   if (connected !== w.hub_connected) logEvent(connected ? 'worker.online' : 'worker.offline', { workerId: w.id });
@@ -105,3 +107,5 @@ moneyRoutes.post('/sync', async (c) => {
   };
   return c.json(res);
 });
+
+moneyRoutes.post('/pay-line/recover', async (c) => c.json(await recoverPayLine(requireWorker(c))));

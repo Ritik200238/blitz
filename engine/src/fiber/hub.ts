@@ -123,6 +123,8 @@ export interface Hub {
   /** Give `address` (a multiaddr) or `pubkey` (the node then looks the address up itself). */
   connectPeer(target: { address?: string; pubkey?: string; save?: boolean }): Promise<void>;
   openChannel(p: OpenChannelParams): Promise<{ temporary_channel_id: string }>;
+  /** Close without the peer's help (fnn shutdown_channel, force). Used only for a restored wallet (flows/recover.ts). */
+  forceCloseChannel(channelId: string): Promise<void>;
   /** Open channels, optionally only those with one peer. `includeClosed` adds the closed ones. */
   listChannels(filter?: { pubkey?: string; includeClosed?: boolean }): Promise<FiberChannel[]>;
   /** Channels still being opened, plus those whose opening failed (they carry failure_detail). */
@@ -163,6 +165,10 @@ export function makeHub(call: RpcCall): Hub {
           ...(p.fundingUdt ? { funding_udt_type_script: p.fundingUdt } : {}),
         },
       ]),
+
+    forceCloseChannel: async (channelId) => {
+      await call('shutdown_channel', [{ channel_id: channelId, force: true }]);
+    },
 
     listChannels: async (filter = {}) => {
       const params: Record<string, unknown> = {};

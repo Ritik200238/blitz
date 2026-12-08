@@ -8,12 +8,18 @@ vi.hoisted(() => {
   process.env.HUB_PUBKEY = '';
 });
 
+// What each address holds on the chain; a fresh pay line after a close waits for the money to be back.
+const onChain = vi.hoisted(() => ({ ckb: 250 }));
+vi.mock('../../src/fiber/chain-balance.ts', () => ({
+  onChainBalance: async (address: string) => ({ address, shannons: onChain.ckb * 1e8, blockNumber: 1, coin: 'ckb', coinUnits: null }),
+}));
+
 import { config } from '../../src/config.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { FundingError, lockScriptProblem, setFunderForTests } from '../../src/fiber/funding.ts';
 import { setHubForTests } from '../../src/fiber/hub.ts';
 import { noteSync, resetPresenceForTests } from '../../src/accounts/presence.ts';
-import { coinsStep, payLineStep, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
+import { coinsStep, payLineStep, MONEY_COMING_BACK_MESSAGE, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
 import { addPayment, addWorker, CKB, events, FakeFiber, FakeFunder, lockFor, payment, setWorker, worker } from './helpers.ts';
 
 let funder: FakeFunder;
@@ -24,6 +30,7 @@ beforeEach(() => {
   resetDbForTests();
   resetOnboardingForTests();
   resetPresenceForTests();
+  onChain.ckb = 250;
   funder = new FakeFunder();
   fiber = new FakeFiber();
   setFunderForTests(funder);
@@ -532,6 +539,20 @@ describe('pay line closing (the worker cashed out)', () => {
     await payLineStep();
     expect(worker(w.id)).toMatchObject({ channel_state: 'ready', channel_outpoint: fresh.channel_outpoint });
     expect(payment(owed.paymentId).state).toBe('awaiting_invoice');
+  });
+
+  it('after a forced close the new pay line waits until the money is back on the address', async () => {
+    const { w } = await closedWithPayOwed();
+    onChain.ckb = 40;
+    later(121_000);
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(0);
+    expect(worker(w.id)).toMatchObject({ channel_state: 'closed', channel_error: MONEY_COMING_BACK_MESSAGE });
+    onChain.ckb = 150;
+    noteSync(w.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(1);
   });
 
   it('no new pay line while the page is closed, or after 3 closes in one day', async () => {

@@ -513,6 +513,29 @@ function dueForReopen(workerId: string, at: number): boolean {
   return closes.last == null || at - closes.last >= REOPEN_AFTER_MS;
 }
 
+/** CKB a wallet must hold to join a new pay line (what a pay line locks on its side). */
+const REOPEN_NEEDS_CKB = PAY.udt ? 186 : 100;
+export const MONEY_COMING_BACK_MESSAGE =
+  'Your money from the old pay line is still on its way back to your address (on testnet this can take about 4 hours). A new pay line opens when it arrives.';
+
+/**
+ * After a close, the CKB that held the old line must be back before a new one can be joined. A cash-out returns it
+ * at once; a forced close only after the chain's waiting time. Trying earlier would just use up the tries.
+ */
+async function moneyIsBack(w: WorkerRow): Promise<boolean> {
+  const lock = parseJson<FiberScript>(w.lock_script);
+  if (!lock) return false;
+  let ckb: number;
+  try {
+    ckb = (await onChainBalance(w.address, lock, now())).shannons / 1e8;
+  } catch {
+    return false; // the chain cannot be asked: look again on the next pass
+  }
+  if (ckb >= REOPEN_NEEDS_CKB) return true;
+  getDb().prepare("UPDATE workers SET channel_error = ? WHERE id = ? AND channel_state = 'closed'").run(MONEY_COMING_BACK_MESSAGE, w.id);
+  return false;
+}
+
 /**
  * Open the next pay line. ONE at a time across all workers: two at once failed in our tests
  * ("capacity not enough": the hub built both funding transactions from the same coins).
@@ -542,7 +565,13 @@ async function openNext(): Promise<void> {
     return;
   }
   // The page says it is connected AND the hub sees the wallet: a wrong address gives no error, so we always check both.
-  const w = candidates.find((c) => peerConnected(peers, c.pubkey));
+  let w: WorkerRow | undefined;
+  for (const c of candidates) {
+    if (peerConnected(peers, c.pubkey) && (c.channel_state !== 'closed' || (await moneyIsBack(c)))) {
+      w = c;
+      break;
+    }
+  }
   if (!w) return;
 
   // Never open a second pay line in the pay coin next to one that already exists (each locks money of ours).

@@ -134,6 +134,8 @@ export class FakeFiber {
         if (p.only_pending) return { channels: all.filter((c) => !/ready/i.test(c.state.state_name)) };
         return { channels: all.filter((c) => !c.failure_detail && (p.include_closed || !/^closed$/i.test(c.state.state_name))) };
       }
+      case 'shutdown_channel':
+        return null;
       case 'open_channel': {
         const err = this.openErrors.shift();
         if (err) throw new RpcError('rpc', method, err, -32000);

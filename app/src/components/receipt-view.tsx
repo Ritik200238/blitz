@@ -30,7 +30,29 @@ const PAID_BY = {
   ai_went_quiet: 'Our server, because the AI that asked did not pay in time',
   // PRD feature 14
   screened_out: 'Our server: a fee for the time, because the task closed while the person was on it',
+  prepaid: "An AI, from its prepaid balance: our server's wallet paid the person",
 } as const;
+
+/** "$12.96 an hour" for this one task, next to what we aim for. Words only when there is a dollar value. */
+function HourlyRow({ p }: { p: PaymentView }) {
+  if (p.workMs === null || p.workMs <= 0) return null;
+  const work = seconds(p.workMs);
+  if (p.hourlyUsd === null) {
+    return <Row term="Time spent">{work}</Row>;
+  }
+  const atTestPrice = coinInfo(p.coin).usdPerCoin !== 1;
+  const above = p.hourlyUsd >= p.minimumHourlyUsd;
+  return (
+    <Row term="Hourly pay for this task">
+      <span className={above ? 'text-money' : undefined}>
+        about ${p.hourlyUsd.toFixed(2)} an hour
+      </span>
+      <span className="block text-xs font-normal text-ink-3">
+        {work} of work{atTestPrice ? ', at the real CKB price' : ', in test dollars'}. We aim for at least ${p.minimumHourlyUsd.toFixed(2)} an hour.
+      </span>
+    </Row>
+  );
+}
 
 const UNFINISHED: Record<Exclude<PaymentView['state'], 'paid'>, { title: string; text: string }> = {
   awaiting_channel: {
@@ -245,6 +267,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
 
         <dl className="slip-rule mt-6 space-y-2 pt-5 text-sm">
           <Row term="Paid by">{PAID_BY[p.basis === 'answer' && p.payer === 'ai' ? 'ai' : p.basis === 'answer' ? 'server' : p.basis]}</Row>
+          <HourlyRow p={p} />
           {p.fee !== null && p.fee > 0 && (
             <Row term="Fee, paid by the payer">
               {coinsLabel(p.fee, coinInfo(p.coin))}

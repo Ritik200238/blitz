@@ -38,14 +38,14 @@ function ProofPhoto({ access, taskId, receiptId, sha256 }: { access: Access; tas
   }, [judgeCode, adminPassword, taskId, receiptId, sha256]);
 
   return (
-    <figure className="bg-white p-2 pb-3 shadow-[0_10px_26px_rgb(0_0_0/0.14)]">
+    <figure className="overflow-hidden rounded-card bg-sunk p-2">
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- a local blob
         <img src={url} alt="The photo the person took for this question" className="block w-full" />
       ) : (
         <div className="grid aspect-[4/3] place-items-center bg-sunk text-sm text-ink-3">{failed ? 'Photo not available' : 'Opening the photo…'}</div>
       )}
-      {url && <figcaption className="pt-2 text-center font-mono text-xs text-ink-3">matches the locked fingerprint {sha256.slice(0, 8)}…</figcaption>}
+      {url && <figcaption className="pt-2 text-center tabular-nums text-xs text-ink-3">matches the locked fingerprint {sha256.slice(0, 8)}…</figcaption>}
     </figure>
   );
 }

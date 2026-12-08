@@ -28,7 +28,7 @@ export function PhotosTab({ password, onProblem }: { password: string; onProblem
 
   return (
     <section className={CARD}>
-      <h2 className="font-display text-xl font-semibold">Photos</h2>
+      <h2 className="text-xl font-black">Photos</h2>
       <p className="mb-3 text-sm text-ink-2">The latest 100 photos sent with photo tasks. Delete any with a face, a number plate or the inside of a home.</p>
       {!photos ? <p className="text-sm text-ink-3">Loading…</p> : photos.length === 0 ? <p className="text-sm text-ink-2">No photos yet.</p> : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -36,7 +36,7 @@ export function PhotosTab({ password, onProblem }: { password: string; onProblem
             <li key={p.id} className="flex flex-col gap-2 border border-line p-3">
               {p.deleted_at === null ? <AdminPhoto id={p.id} password={password} /> : <p className="grid aspect-[4/3] place-items-center bg-sunk text-sm text-ink-3">Deleted ({p.delete_reason})</p>}
               <p className="text-sm text-ink">{p.question}</p>
-              <p className="font-mono text-xs text-ink-3">{dayAndClock(p.created_at)} · {Math.round(p.bytes / 1000)} KB</p>
+              <p className="tabular-nums text-xs text-ink-3">{dayAndClock(p.created_at)}, {Math.round(p.bytes / 1000)} KB</p>
               {p.deleted_at === null && <button type="button" className={BTN_DANGER} onClick={() => void remove(p)}>Delete picture</button>}
             </li>
           ))}

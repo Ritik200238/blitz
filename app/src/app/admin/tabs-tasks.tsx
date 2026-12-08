@@ -78,7 +78,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
   return (
     <div className="flex flex-col gap-5">
       <form className={`${CARD} flex flex-col gap-4`} onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <h2 className="font-display text-xl font-semibold">Add a task</h2>
+        <h2 className="text-xl font-black">Add a task</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className={LABEL} htmlFor="t-kind">What is it?</label>
@@ -155,10 +155,10 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
       </form>
 
       <section className={CARD}>
-        <h2 className="font-display text-xl font-semibold">Tasks</h2>
+        <h2 className="text-xl font-black">Tasks</h2>
         {data && (
           <p className="mb-3 text-sm text-ink-2">
-            Open now: {data.open.platform} normal · {data.open.golden} hidden checks · {data.open.test} test questions · {data.open.ai} from AIs.
+            Open now: {data.open.platform} normal, {data.open.golden} hidden checks, {data.open.test} test questions, {data.open.ai} from AIs.
             {data.open.test < 6 && <span className="text-wait"> A new worker needs 3 test questions, and 3 different ones for a second try: keep at least 6 open.</span>}
           </p>
         )}
@@ -174,12 +174,12 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
                     {t.judgeCodeLabel && <span className={`${PILL} bg-sunk text-ink-2`}>judge: {t.judgeCodeLabel}</span>}
                     <span className={`${PILL} ${t.state === 'open' ? 'bg-money-soft text-money' : 'bg-sunk text-ink-2'}`}>{t.state}</span>
                     <span>{ANSWER_TYPE_WORDS[t.answerType]}</span>
-                    <span className="font-mono">{pay(t.price)}</span>
+                    <span className="tabular-nums">{pay(t.price)}</span>
                     <span>{t.workersNeeded} worker{t.workersNeeded === 1 ? '' : 's'}</span>
-                    <span>{t.answers} answered · {t.paid} paid</span>
+                    <span>{t.answers} answered, {t.paid} paid</span>
                     <span>{dayAndClock(t.createdAt)}</span>
                   </p>
-                  {t.options && <p className="mt-1 text-xs text-ink-2">Options: {t.options.join(' · ')}</p>}
+                  {t.options && <p className="mt-1 text-xs text-ink-2">Options: {t.options.join(', ')}</p>}
                   {t.knownAnswer !== null && <p className="mt-1 text-xs text-ink-2">Right answer: <span className="font-semibold">{answerWords(t)}</span></p>}
                 </div>
                 {t.state === 'open' && <button type="button" className={BTN_DANGER} onClick={() => void cancel(t)}>Cancel</button>}

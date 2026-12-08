@@ -94,10 +94,10 @@ export function dayAndClock(at: number): string {
 export const ANSWER_TYPE_WORDS: Record<string, string> = { yes_no: 'yes / no', choice: 'pick one', number: 'a number' };
 
 // Shared looks, so the three pages match the rest of the app (colours come from globals.css).
-export const CARD = 'rounded-card border border-line bg-card p-5';
-export const BTN = 'inline-flex h-11 items-center justify-center rounded-control px-4 text-sm font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none';
-export const BTN_PRIMARY = `${BTN} bg-ink text-paper hover:bg-ink/85`;
-export const BTN_SECOND = `${BTN} border border-line-strong bg-card text-ink hover:bg-sunk`;
+export const CARD = 'rounded-card border-2 border-sunk bg-card p-5';
+export const BTN = 'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-bold transition-colors disabled:opacity-50 disabled:pointer-events-none';
+export const BTN_PRIMARY = `${BTN} bg-brand text-on-brand hover:bg-brand-deep`;
+export const BTN_SECOND = `${BTN} bg-sunk text-ink hover:bg-line`;
 export const BTN_DANGER = `${BTN} border border-bad text-bad hover:bg-bad-soft`;
 export const INPUT = 'h-11 w-full rounded-control border border-line-strong bg-card px-3 text-base text-ink placeholder:text-ink-3';
 export const LABEL = 'mb-1 block text-sm font-medium text-ink-2';

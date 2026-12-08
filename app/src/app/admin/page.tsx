@@ -77,8 +77,7 @@ export default function AdminPage() {
     return (
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-5 px-5 py-10">
         <header>
-          <p className="text-sm font-semibold uppercase tracking-wide text-ink-3">Blitz · our team only</p>
-          <h1 className="mt-1 font-display text-3xl font-semibold">Admin</h1>
+          <h1 className="text-3xl font-black">Admin</h1>
         </header>
         <form className={`${CARD} flex flex-col gap-4`} onSubmit={(e) => { e.preventDefault(); if (typed) void tryPassword(typed, true); }}>
           {loginProblem && <p className="rounded-control bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{loginProblem}</p>}
@@ -98,8 +97,7 @@ export default function AdminPage() {
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-ink-3">Blitz · our team only</p>
-          <h1 className="mt-1 font-display text-3xl font-semibold">Admin</h1>
+          <h1 className="text-3xl font-black">Admin</h1>
         </div>
         <div className="flex flex-wrap gap-2">
           <a href="/inside" className={BTN_SECOND}>Inside view</a>
@@ -115,7 +113,7 @@ export default function AdminPage() {
               {status.paused ? 'The app is paused: no new tasks, no new questions.' : 'The app is running.'}
             </p>
             <p className="mt-1 text-sm text-ink-2">
-              {status.workers} workers · {status.openTasks} open tasks · {status.flagged} flagged · {status.judgeCodes} judge codes
+              {status.workers} workers, {status.openTasks} open tasks, {status.flagged} flagged, {status.judgeCodes} judge codes
             </p>
           </div>
           {status.paused
@@ -129,7 +127,7 @@ export default function AdminPage() {
       <div role="tablist" aria-label="Admin sections" className="flex flex-wrap gap-2 border-b border-line pb-2">
         {TABS.map(([id, name]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id}
-            className={`h-11 rounded-control px-4 text-sm font-semibold ${tab === id ? 'bg-ink text-paper' : 'text-ink-2 hover:bg-sunk'}`}
+            className={`h-11 rounded-control px-4 text-sm font-semibold ${tab === id ? 'bg-brand text-on-brand' : 'text-ink-2 hover:bg-sunk'}`}
             onClick={() => { setTab(id); setProblem(null); void refreshStatus(); }}>
             {name}{id === 'flags' && status && status.flagged > 0 ? ` (${status.flagged})` : ''}
           </button>

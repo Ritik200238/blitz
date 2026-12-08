@@ -61,7 +61,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
   return (
     <div className="flex flex-col gap-5">
       <form className={`${CARD} flex flex-col gap-4`} onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <h2 className="font-display text-xl font-semibold">Make a judge code</h2>
+        <h2 className="text-xl font-black">Make a judge code</h2>
         <p className="text-sm text-ink-2">A code gives one judge a reserved budget of practice money and the read-only Inside view. It does not make them an admin.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className={LABEL} htmlFor="c-label">Who is it for?</label><input id="c-label" className={INPUT} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="Judge 1" /></div>
@@ -72,7 +72,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
       </form>
 
       <section className={CARD}>
-        <h2 className="mb-2 font-display text-xl font-semibold">Judge codes</h2>
+        <h2 className="mb-2 text-xl font-black">Judge codes</h2>
         {!codes ? <p className="text-sm text-ink-3">Loading…</p> : codes.length === 0 ? <p className="text-sm text-ink-2">No codes yet.</p> : (
           <ul className="flex flex-col">
             {codes.map((c) => (
@@ -81,10 +81,10 @@ export function CodesTab({ password, onProblem }: TabProps) {
                   <p className="font-medium text-ink">{c.label ?? 'No name'}</p>
                   <p className="break-all font-mono text-sm text-ink-2">{c.code}</p>
                   <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-3">
-                    <span>Budget <span className="font-mono text-ink-2">{pay(c.budget)}</span></span>
-                    <span>Used <span className="font-mono text-ink-2">{pay(c.used)}</span></span>
-                    <span>Left <span className={`font-mono ${c.left > 0 ? 'text-money' : 'text-bad'}`}>{pay(c.left)}</span></span>
-                    <span>{c.workers} wallet{c.workers === 1 ? '' : 's'} · {c.questions} question{c.questions === 1 ? '' : 's'} as the AI</span>
+                    <span>Budget <span className="tabular-nums text-ink-2">{pay(c.budget)}</span></span>
+                    <span>Used <span className="tabular-nums text-ink-2">{pay(c.used)}</span></span>
+                    <span>Left <span className={`tabular-nums ${c.left > 0 ? 'text-money' : 'text-bad'}`}>{pay(c.left)}</span></span>
+                    <span>{c.workers} wallet{c.workers === 1 ? '' : 's'}, {c.questions} question{c.questions === 1 ? '' : 's'} as the AI</span>
                     <span>made {dayAndClock(c.createdAt)}</span>
                   </p>
                 </div>
@@ -123,7 +123,7 @@ export function FlagsTab({ password, onProblem }: TabProps) {
 
   return (
     <section className={CARD}>
-      <h2 className="font-display text-xl font-semibold">Flags</h2>
+      <h2 className="text-xl font-black">Flags</h2>
       <p className="mb-3 text-sm text-ink-2">Workers the checks have blocked, and workers with a payment that looked wrong.</p>
       {!workers ? <p className="text-sm text-ink-3">Loading…</p> : workers.length === 0 ? <p className="text-sm text-ink-2">Nothing is flagged. No worker is blocked.</p> : (
         <ul className="flex flex-col">
@@ -161,7 +161,7 @@ function Row({ label, value, sub }: { label: string; value: string; sub?: string
   return (
     <div className="rounded-control bg-sunk px-3 py-2">
       <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="font-mono text-lg font-semibold text-ink">{value}</dd>
+      <dd className="text-lg font-black tabular-nums text-ink">{value}</dd>
       {sub && <dd className="text-xs text-ink-3">{sub}</dd>}
     </div>
   );
@@ -201,26 +201,26 @@ export function BudgetTab({ password, onProblem }: TabProps) {
     <div className="flex flex-col gap-5">
       <section className={CARD}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-xl font-semibold">What we can still pay</h2>
+          <h2 className="text-xl font-black">What we can still pay</h2>
           <button type="button" className={BTN_SECOND} onClick={() => void load()} disabled={busy}>{busy ? 'Checking…' : `Check again (last ${clock(b.checkedAt)})`}</button>
         </div>
         <p className="mb-3 text-sm text-ink-2">These are numbers only. Nothing on this tab moves money.</p>
         {!b.walletReachable && <p className="mb-3 rounded-control bg-wait-soft px-3 py-2 text-sm text-wait" role="status">{b.message}</p>}
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Row label="Ready to pay out in pay lines" value={pay(b.payLines.ours)} sub={`${b.payLines.ready} ready · ${b.payLines.opening} opening`} />
+          <Row label="Ready to pay out in pay lines" value={pay(b.payLines.ours)} sub={`${b.payLines.ready} ready, ${b.payLines.opening} opening`} />
           <Row label="We owe right now" value={pay(b.owed.amount)} sub={`${b.owed.payments} answers passed, not paid yet`} />
           {b.owedOtherCoins.map((o) => (
             <Row key={o.coin} label={`Still owed in ${o.coin.toUpperCase()} (the coin before)`} value={pay(o.amount, o.coin)} sub={`${o.payments} answers. Not paid in the new coin by itself: switch back to pay them, or pay these workers by hand`} />
           ))}
-          <Row label="New workers today" value={`${b.workers.fundedToday} of ${b.workers.maxPerDay}`} sub={`${b.workers.leftToday} left today · ${b.workers.deniedTodayByCap} turned away`} />
+          <Row label="New workers today" value={`${b.workers.fundedToday} of ${b.workers.maxPerDay}`} sub={`${b.workers.leftToday} left today, ${b.workers.deniedTodayByCap} turned away`} />
           <Row label="More new workers we can afford" value={b.newWorkersCovered === null ? 'not known' : `about ${b.newWorkersCovered}`} sub={b.payCoin === 'ckb' ? `${b.startCoinsCkb} CKB coins + ${b.payLineCkb} CKB pay line each` : `${b.startCoinsCkb} CKB coins + a pay line of ${b.payLineCoins} ${SCREEN_COIN.symbol} and ${b.payLineCkb} CKB each`} />
-          <Row label="Kept for judges" value={pay(b.judgeCodes.left)} sub={`${b.judgeCodes.count} codes · ${pay(b.judgeCodes.used)} used`} />
+          <Row label="Kept for judges" value={pay(b.judgeCodes.left)} sub={`${b.judgeCodes.count} codes, ${pay(b.judgeCodes.used)} used`} />
           <Row label="Held by workers and AIs" value={pay(b.payLines.theirs)} sub="their side of the pay lines" />
           <Row label="New workers, last 24 hours" value={String(b.workers.fundedLast24h)} sub="judges included" />
         </dl>
       </section>
       <section className={CARD}>
-        <h2 className="font-display text-xl font-semibold">Top up</h2>
+        <h2 className="text-xl font-black">Top up</h2>
         <p className="mb-3 text-sm text-ink-2">To add budget, send testnet CKB (for example from the faucet){SCREEN_COIN.udt ? ` and ${SCREEN_COIN.symbol} to our server's wallet` : ''} to one of these addresses. It shows here about a minute later.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <TopUp title="Our server's wallet" what="Pays for opening a pay line with each new worker." wallet={b.serverWallet} />

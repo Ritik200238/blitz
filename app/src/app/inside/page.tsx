@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExplorerLink, FeedItem, FunnelGroup, FunnelRes, InsideFeedRes, InsidePayLinesRes, InsideSummaryRes, InsideWatcherRes, JudgeCodeCheckRes, PayLineView, SummaryWindow } from './judge-api';
+import { SiteHeader } from '@/components/site-header';
 import {
   ANSWER_TYPE_WORDS, ApiFailure, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, clock, pay, readAdminPassword, readJudgeCode, saveJudgeCode, seconds,
   type Access,
@@ -27,9 +28,9 @@ function FunnelTable({ title, g }: { title: string; g: FunnelGroup }) {
             <div className="min-w-0">
               <div className="flex justify-between gap-2">
                 <span className="truncate text-ink">{s.label}</span>
-                <span className="font-mono text-ink" title={s.percentOfStart !== null ? `${s.percentOfStart}% of sign-ups` : undefined}>
+                <span className="tabular-nums text-ink" title={s.percentOfStart !== null ? `${s.percentOfStart}% of sign-ups` : undefined}>
                   {s.people}
-                  {s.percentOfPrevious !== null ? ` · ${s.percentOfPrevious}% of the step before` : ''}
+                  {s.percentOfPrevious !== null ? `, ${s.percentOfPrevious}% of the step before` : ''}
                 </span>
               </div>
               <div className="mt-0.5 h-1.5 rounded-full bg-sunk" aria-hidden>
@@ -73,7 +74,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   return (
     <div className="rounded-control bg-sunk px-3 py-2">
       <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="font-mono text-lg font-semibold text-ink">{value}</dd>
+      <dd className="text-lg font-black tabular-nums text-ink">{value}</dd>
       {sub && <dd className="text-xs text-ink-3">{sub}</dd>}
     </div>
   );
@@ -82,7 +83,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 function WindowStats({ w }: { w: SummaryWindow }) {
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      <Stat label="Payments made" value={String(w.paymentsPaid)} sub={`${w.paidByServer} by our server · ${w.paidByAi} by AIs`} />
+      <Stat label="Payments made" value={String(w.paymentsPaid)} sub={`${w.paidByServer} by our server, ${w.paidByAi} by AIs`} />
       <Stat label="Total paid to workers" value={pay(w.totalPaid)} sub={`fees ${pay(w.totalFees)}`} />
       <Stat label="Tasks answered" value={String(w.tasksAnswered)} />
       <Stat label="Usual pay time" value={seconds(w.medianPayMs)} sub="half of payments are faster" />
@@ -98,13 +99,13 @@ function FeedRow({ item, fresh }: { item: FeedItem; fresh: boolean }) {
   const who = item.payer === 'ai' ? 'An AI' : item.payer === 'server' ? 'Our server' : null;
   return (
     <li className={`flex gap-3 border-b border-line py-2 last:border-b-0 ${fresh ? 'anim-rise' : ''}`}>
-      <span className="w-24 shrink-0 whitespace-nowrap pt-0.5 font-mono text-xs text-ink-3">{clock(item.at)}</span>
+      <span className="w-24 shrink-0 whitespace-nowrap pt-0.5 tabular-nums text-xs text-ink-3">{clock(item.at)}</span>
       <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${TONE_DOT[item.tone]}`} aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink">
           <span className="font-medium">{item.title}</span>
-          {item.amount != null && <span className={`font-mono font-semibold ${item.tone === 'money' ? 'text-money' : 'text-ink'}`}>{pay(item.amount)}</span>}
-          {item.payMs != null && item.type === 'payment.paid' && <span className="font-mono text-ink-2">in {seconds(item.payMs)}</span>}
+          {item.amount != null && <span className={`tabular-nums font-semibold ${item.tone === 'money' ? 'text-money' : 'text-ink'}`}>{pay(item.amount)}</span>}
+          {item.payMs != null && item.type === 'payment.paid' && <span className="tabular-nums text-ink-2">in {seconds(item.payMs)}</span>}
         </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
           {item.type === 'payment.paid' && who && <span>{who} paid</span>}
@@ -156,14 +157,14 @@ function PayLines({ data }: { data: InsidePayLinesRes }) {
                       {l.isDemo && <DemoTag />}
                       {l.isJudge && <span className={`${PILL} bg-sunk text-ink-2`}>judge</span>}
                     </span>
-                    <span className="font-mono text-xs text-ink-3">{l.shortPeerId}{l.connected === true ? ' · connected' : l.connected === false ? ' · away' : ''}</span>
+                    <span className="font-mono text-xs text-ink-3">{l.shortPeerId}{l.connected === true ? ', connected' : l.connected === false ? ', away' : ''}</span>
                   </td>
                   <td className="py-2 pr-3">
                     <span className={`${PILL} ${STATE_LOOK[l.state]}`}>{l.state}</span>
                     {l.rawState && <span className="block font-mono text-[11px] text-ink-3">{l.rawState}</span>}
                   </td>
-                  <td className="py-2 pr-3 text-right font-mono text-ink">{pay(l.ours, l.coin)}</td>
-                  <td className="py-2 pr-3 text-right font-mono text-ink">{pay(l.theirs, l.coin)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums text-ink">{pay(l.ours, l.coin)}</td>
+                  <td className="py-2 pr-3 text-right tabular-nums text-ink">{pay(l.theirs, l.coin)}</td>
                   <td className="py-2"><Links links={l.links} /></td>
                 </tr>
               ))}
@@ -173,7 +174,7 @@ function PayLines({ data }: { data: InsidePayLinesRes }) {
       )}
       {data.server && (
         <p className="mt-3 flex flex-wrap items-center gap-x-3 text-xs text-ink-3">
-          <span>Our server&apos;s wallet <span className="font-mono text-ink-2">{data.server.shortId}</span>{data.server.version ? ` · Fiber node v${data.server.version}` : ''}</span>
+          <span>Our server&apos;s wallet <span className="font-mono text-ink-2">{data.server.shortId}</span>{data.server.version ? `, Fiber node v${data.server.version}` : ''}</span>
           <Links links={data.server.links} />
         </p>
       )}
@@ -305,111 +306,113 @@ export default function InsidePage() {
   }, [access, fail]);
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-ink-3">Blitz · Inside view</p>
-          <h1 className="mt-1 font-display text-3xl font-semibold text-ink">What is happening right now</h1>
-          <p className="mt-1 max-w-2xl text-ink-2">Everything here is live and uses practice money. This page can only look: nothing on it can pay, pause or change anything.</p>
-        </div>
-        <nav className="flex gap-4 text-sm font-medium text-ink-2" aria-label="Other pages">
-          <Link href="/tasks" className="underline underline-offset-2 hover:text-ink">Do tasks</Link>
-          <Link href="/ai" className="underline underline-offset-2 hover:text-ink">Be the AI</Link>
-        </nav>
-      </header>
+    <>
+      <SiteHeader />
+      <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-black text-ink">What is happening right now</h1>
+            <p className="mt-1 max-w-2xl text-ink-2">Everything here is live and uses practice money. This page can only look: nothing on it can pay, pause or change anything.</p>
+          </div>
+          <nav className="flex gap-4 text-sm font-medium text-ink-2" aria-label="Other pages">
+            <Link href="/tasks" className="underline underline-offset-2 hover:text-ink">Do tasks</Link>
+            <Link href="/ai" className="underline underline-offset-2 hover:text-ink">Be the AI</Link>
+          </nav>
+        </header>
 
-      {access === undefined && <p className={`${CARD} text-ink-2`} role="status">Opening…</p>}
-      {access === null && <CodeGate onCode={(judgeCode) => setAccess({ judgeCode })} />}
+        {access === undefined && <p className={`${CARD} text-ink-2`} role="status">Opening…</p>}
+        {access === null && <CodeGate onCode={(judgeCode) => setAccess({ judgeCode })} />}
 
-      {access && (
-        <>
-          <p className="flex flex-wrap items-center gap-2 text-sm" role="status">
-            <span className={`h-2 w-2 rounded-full ${problem ? 'bg-bad' : 'bg-money anim-breathe'}`} aria-hidden />
-            {problem
-              ? <span className="text-bad">{problem}</span>
-              : <span className="text-ink-2">Live · updates every 2 seconds{lastOk ? ` · last update ${clock(lastOk)}` : ''}</span>}
-            {summary?.paused && <span className={`${PILL} bg-wait-soft text-wait`}>New tasks are paused by our team</span>}
-          </p>
+        {access && (
+          <>
+            <p className="flex flex-wrap items-center gap-2 text-sm" role="status">
+              <span className={`h-2 w-2 rounded-full ${problem ? 'bg-bad' : 'bg-money anim-breathe'}`} aria-hidden />
+              {problem
+                ? <span className="text-bad">{problem}</span>
+                : <span className="text-ink-2">Live, updates every 2 seconds{lastOk ? `, last update ${clock(lastOk)}` : ''}</span>}
+              {summary?.paused && <span className={`${PILL} bg-wait-soft text-wait`}>New tasks are paused by our team</span>}
+            </p>
 
-          <section className={CARD} aria-labelledby="h-numbers">
-            <h2 id="h-numbers" className="font-display text-xl font-semibold text-ink">The numbers</h2>
-            <p className="mb-3 text-sm text-ink-2">Counted from our own records of every answer and every payment. Pay time is measured from the moment our server starts a payment to the moment it has arrived.</p>
-            {summary ? (
-              <div className="flex flex-col gap-4">
-                {/* Show one block while nothing is older than a day: two identical blocks read as a mistake. */}
-                {JSON.stringify(summary.last24h) === JSON.stringify(summary.allTime)
-                  ? <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start (all in the last 24 hours)</h3><WindowStats w={summary.allTime} /></div>
-                  : <>
-                    <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Last 24 hours</h3><WindowStats w={summary.last24h} /></div>
-                    <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start</h3><WindowStats w={summary.allTime} /></div>
-                  </>}
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Workers" value={String(summary.workers.total)} sub={`${summary.workers.demo} demo · ${summary.workers.judges} judges`} />
-                  <Stat label="Working right now" value={String(summary.workers.onlineNow)} />
-                  <Stat label="Open tasks" value={String(summary.tasks.open)} sub={`${summary.tasks.askedByAi} asked by AIs so far`} />
-                  <Stat label="Payments waiting" value={String(summary.payments.waiting)} sub={`${summary.payments.failed} did not go through`} />
-                </dl>
-              </div>
-            ) : <p className="text-sm text-ink-3">Loading…</p>}
-            <Hood>each payment is a Fiber Network payment over a payment channel (CKB testnet, fnn v0.10.1). &ldquo;Pay time&rdquo; runs from our <code>send_payment</code> call to the payment showing as settled.</Hood>
-          </section>
-
-          <section className={CARD} aria-labelledby="h-funnel">
-            <h2 id="h-funnel" className="font-display text-xl font-semibold text-ink">Sign-up funnel (last 7 days, today included)</h2>
-            <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo worker is left out. Visits are a rough count, one per browser per day: nothing about a visitor is kept.</p>
-            {funnel ? (
-              <div className="flex flex-col gap-5">
-                <FunnelTable title="Everyone" g={funnel.all} />
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <FunnelTable title="Came by an invite link" g={funnel.byInvite} />
-                  <FunnelTable title="Came on their own" g={funnel.direct} />
+            <section className={CARD} aria-labelledby="h-numbers">
+              <h2 id="h-numbers" className="text-xl font-black text-ink">The numbers</h2>
+              <p className="mb-3 text-sm text-ink-2">Counted from our own records of every answer and every payment. Pay time is measured from the moment our server starts a payment to the moment it has arrived.</p>
+              {summary ? (
+                <div className="flex flex-col gap-4">
+                  {/* Show one block while nothing is older than a day: two identical blocks read as a mistake. */}
+                  {JSON.stringify(summary.last24h) === JSON.stringify(summary.allTime)
+                    ? <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start (all in the last 24 hours)</h3><WindowStats w={summary.allTime} /></div>
+                    : <>
+                      <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Last 24 hours</h3><WindowStats w={summary.last24h} /></div>
+                      <div><h3 className="mb-2 text-sm font-semibold text-ink-2">Since the start</h3><WindowStats w={summary.allTime} /></div>
+                    </>}
+                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <Stat label="Workers" value={String(summary.workers.total)} sub={`${summary.workers.demo} demo, ${summary.workers.judges} judges`} />
+                    <Stat label="Working right now" value={String(summary.workers.onlineNow)} />
+                    <Stat label="Open tasks" value={String(summary.tasks.open)} sub={`${summary.tasks.askedByAi} asked by AIs so far`} />
+                    <Stat label="Payments waiting" value={String(summary.payments.waiting)} sub={`${summary.payments.failed} did not go through`} />
+                  </dl>
                 </div>
-                {funnel.topInviterCounts.length > 0 && (
-                  <p className="text-sm text-ink-2">Top inviters brought {funnel.topInviterCounts.join(', ')} people.</p>
-                )}
-              </div>
-            ) : <p className="text-sm text-ink-3">Loading…</p>}
-            <Hood>steps come from the first <code>test.passed</code>, <code>coins.confirmed</code>, <code>payline.ready</code> and <code>payment.paid</code> event of each worker who signed up in the window. &ldquo;Usually&rdquo; is the median time from the step before.</Hood>
-          </section>
+              ) : <p className="text-sm text-ink-3">Loading…</p>}
+              <Hood>each payment is a Fiber Network payment over a payment channel (CKB testnet, fnn v0.10.1). &ldquo;Pay time&rdquo; runs from our <code>send_payment</code> call to the payment showing as settled.</Hood>
+            </section>
 
-          <section className={CARD} aria-labelledby="h-feed">
-            <h2 id="h-feed" className="font-display text-xl font-semibold text-ink">Live feed</h2>
-            <p className="mb-2 text-sm text-ink-2">Each line is one thing that just happened: a worker joined, an answer passed its check, a payment arrived. Workers are shown by a short wallet id. Answers are never shown here.</p>
-            {feed.length === 0
-              ? <p className="text-sm text-ink-3">Nothing has happened yet. Do a task in another tab and watch it appear here.</p>
-              : <ul className="max-h-[32rem] overflow-y-auto pr-1">{feed.map((item) => <FeedRow key={item.id} item={item} fresh={freshIds.has(item.id)} />)}</ul>}
-            <Hood>a worker&apos;s answer is locked with the payment&apos;s secret (the invoice preimage). Paying reveals the secret, so pay and answer swap in one step. Starting coins and opening a pay line are normal CKB transactions: those have explorer links. Payments inside a pay line never touch the chain, so they have none.</Hood>
-          </section>
+            <section className={CARD} aria-labelledby="h-funnel">
+              <h2 id="h-funnel" className="text-xl font-black text-ink">Sign-up funnel (last 7 days, today included)</h2>
+              <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo worker is left out. Visits are a rough count, one per browser per day: nothing about a visitor is kept.</p>
+              {funnel ? (
+                <div className="flex flex-col gap-5">
+                  <FunnelTable title="Everyone" g={funnel.all} />
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <FunnelTable title="Came by an invite link" g={funnel.byInvite} />
+                    <FunnelTable title="Came on their own" g={funnel.direct} />
+                  </div>
+                  {funnel.topInviterCounts.length > 0 && (
+                    <p className="text-sm text-ink-2">Top inviters brought {funnel.topInviterCounts.join(', ')} people.</p>
+                  )}
+                </div>
+              ) : <p className="text-sm text-ink-3">Loading…</p>}
+              <Hood>steps come from the first <code>test.passed</code>, <code>coins.confirmed</code>, <code>payline.ready</code> and <code>payment.paid</code> event of each worker who signed up in the window. &ldquo;Usually&rdquo; is the median time from the step before.</Hood>
+            </section>
 
-          <section className={CARD} aria-labelledby="h-lines">
-            <h2 id="h-lines" className="font-display text-xl font-semibold text-ink">Pay lines</h2>
-            <p className="mb-3 text-sm text-ink-2">A pay line is an open money link between our server and one worker or one AI. Money moves along it in under a second. &ldquo;Our side&rdquo; is what we can still pay out; &ldquo;their side&rdquo; is what they hold.</p>
-            {payLines ? <PayLines data={payLines} /> : <p className="text-sm text-ink-3">Asking our server&apos;s wallet…</p>}
-            <Hood>pay line = Fiber payment channel; our server = our hub node. Read live with <code>list_channels</code>, <code>list_peers</code> and <code>node_info</code>, through a client that refuses every method that is not a read. An AI pays a worker through our server: AI → hub → worker.</Hood>
-          </section>
+            <section className={CARD} aria-labelledby="h-feed">
+              <h2 id="h-feed" className="text-xl font-black text-ink">Live feed</h2>
+              <p className="mb-2 text-sm text-ink-2">Each line is one thing that just happened: a worker joined, an answer passed its check, a payment arrived. Workers are shown by a short wallet id. Answers are never shown here.</p>
+              {feed.length === 0
+                ? <p className="text-sm text-ink-3">Nothing has happened yet. Do a task in another tab and watch it appear here.</p>
+                : <ul className="max-h-[32rem] overflow-y-auto pr-1">{feed.map((item) => <FeedRow key={item.id} item={item} fresh={freshIds.has(item.id)} />)}</ul>}
+              <Hood>a worker&apos;s answer is locked with the payment&apos;s secret (the invoice preimage). Paying reveals the secret, so pay and answer swap in one step. Starting coins and opening a pay line are normal CKB transactions: those have explorer links. Payments inside a pay line never touch the chain, so they have none.</Hood>
+            </section>
 
-          <section className={CARD} aria-labelledby="h-watcher">
-            <h2 id="h-watcher" className="font-display text-xl font-semibold text-ink">Safety watcher</h2>
-            <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in.</p>
-            {watcher ? (
-              <div className="flex flex-col gap-2">
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className={`${PILL} ${watcher.reachable ? 'bg-money-soft text-money' : 'bg-bad-soft text-bad'}`}>{watcher.reachable ? 'running' : 'not answering'}</span>
-                  {watcher.separateFromServer === true && <span className={`${PILL} bg-money-soft text-money`}>separate node: checked</span>}
-                  {watcher.separateFromServer === false && <span className={`${PILL} bg-bad-soft text-bad`}>same node as our server</span>}
-                  <span className="text-sm text-ink">{watcher.message}</span>
-                </p>
-                <p className="text-sm text-ink-2">{watcher.whoRunsIt}</p>
-                <p className="text-xs text-ink-3">
-                  {watcher.shortId && <>Watcher wallet <span className="font-mono text-ink-2">{watcher.shortId}</span>{watcher.version ? ` · Fiber node v${watcher.version}` : ''} · </>}
-                  {watcher.doorConfigured ? 'Worker wallets can reach it.' : 'The door worker wallets use to reach it is not set up on this server.'} Checked {clock(watcher.checkedAt)}.
-                </p>
-              </div>
-            ) : <p className="text-sm text-ink-3">Checking…</p>}
-            <Hood>safety watcher = Fiber watchtower, a second node. &ldquo;Separate&rdquo; is checked by comparing its node id with our hub&apos;s (<code>node_info</code> on both). The browser wallet sends it updates over WebSocket, through a pass-through that only lets watchtower calls in. A watchtower holds a settlement key, so whoever runs it must be trusted: today that is us.</Hood>
-          </section>
-        </>
-      )}
-    </main>
+            <section className={CARD} aria-labelledby="h-lines">
+              <h2 id="h-lines" className="text-xl font-black text-ink">Pay lines</h2>
+              <p className="mb-3 text-sm text-ink-2">A pay line is an open money link between our server and one worker or one AI. Money moves along it in under a second. &ldquo;Our side&rdquo; is what we can still pay out; &ldquo;their side&rdquo; is what they hold.</p>
+              {payLines ? <PayLines data={payLines} /> : <p className="text-sm text-ink-3">Asking our server&apos;s wallet…</p>}
+              <Hood>pay line = Fiber payment channel; our server = our hub node. Read live with <code>list_channels</code>, <code>list_peers</code> and <code>node_info</code>, through a client that refuses every method that is not a read. An AI pays a worker through our server: AI → hub → worker.</Hood>
+            </section>
+
+            <section className={CARD} aria-labelledby="h-watcher">
+              <h2 id="h-watcher" className="text-xl font-black text-ink">Safety watcher</h2>
+              <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in.</p>
+              {watcher ? (
+                <div className="flex flex-col gap-2">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className={`${PILL} ${watcher.reachable ? 'bg-money-soft text-money' : 'bg-bad-soft text-bad'}`}>{watcher.reachable ? 'running' : 'not answering'}</span>
+                    {watcher.separateFromServer === true && <span className={`${PILL} bg-money-soft text-money`}>separate node: checked</span>}
+                    {watcher.separateFromServer === false && <span className={`${PILL} bg-bad-soft text-bad`}>same node as our server</span>}
+                    <span className="text-sm text-ink">{watcher.message}</span>
+                  </p>
+                  <p className="text-sm text-ink-2">{watcher.whoRunsIt}</p>
+                  <p className="text-xs text-ink-3">
+                    {watcher.shortId && <>Watcher wallet <span className="font-mono text-ink-2">{watcher.shortId}</span>{watcher.version ? `, Fiber node v${watcher.version}` : ''}. </>}
+                    {watcher.doorConfigured ? 'Worker wallets can reach it.' : 'The door worker wallets use to reach it is not set up on this server.'} Checked {clock(watcher.checkedAt)}.
+                  </p>
+                </div>
+              ) : <p className="text-sm text-ink-3">Checking…</p>}
+              <Hood>safety watcher = Fiber watchtower, a second node. &ldquo;Separate&rdquo; is checked by comparing its node id with our hub&apos;s (<code>node_info</code> on both). The browser wallet sends it updates over WebSocket, through a pass-through that only lets watchtower calls in. A watchtower holds a settlement key, so whoever runs it must be trusted: today that is us.</Hood>
+            </section>
+          </>
+        )}
+      </main>
+    </>
   );
 }

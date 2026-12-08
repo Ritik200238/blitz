@@ -1,6 +1,7 @@
 // Every sentence the "Be the AI" page can say about a step or an outcome.
 // The server only sends step words and numbers; the sentences live here, so no text from
 // anywhere else can appear on the page. Plain words only: pay line, wallet, practice money.
+import { SCREEN_COIN } from '@/lib/format';
 import type { AnswerType, AnswerValue } from '@/lib/contract';
 import type { Step } from './api';
 
@@ -11,7 +12,9 @@ export function coins(shannons: number | null | undefined): string {
   const n = (shannons ?? 0) / SHANNONS;
   return n.toLocaleString('en-US', { maximumFractionDigits: n !== 0 && Math.abs(n) < 0.01 ? 6 : 4 });
 }
-export const money = (shannons: number | null | undefined) => `${coins(shannons)} CKB`;
+/** A pay amount in the pay coin: "$0.04" for a dollar coin, else "0.4 CKB". */
+export const money = (units: number | null | undefined) =>
+  SCREEN_COIN.usdPerCoin === 1 ? `$${((units ?? 0) / SHANNONS).toFixed((units ?? 0) !== 0 && Math.abs((units ?? 0) / SHANNONS) < 0.01 ? 4 : 2)}` : `${coins(units)} ${SCREEN_COIN.symbol}`;
 export const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`);
 
 export function answerWords(type: AnswerType, value: AnswerValue | null | undefined, options: string[] | null): string {

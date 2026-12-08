@@ -3,7 +3,8 @@
 // The price is on every row, so nobody starts work without knowing the pay.
 
 import type { TaskView } from '@/lib/contract';
-import { ANSWER_TYPE_LABEL, coins, demoUsd } from '@/lib/format';
+import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdOf } from '@/lib/format';
+import { Money } from './ui/money';
 import { ArrowRightIcon, Spinner } from './ui/icons';
 
 interface TaskListProps {
@@ -47,13 +48,10 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
                 </span>
               </span>
               <span className="shrink-0 text-right">
-                <span className="block font-semibold">
-                  <span className="font-mono text-lg tabular-nums">{coins(task.price)}</span>{' '}
-                  <span className="text-sm">coins</span>
-                </span>
-                {rate !== null && (
+                <Money units={task.price} rate={null} unit="short" className="block text-lg font-semibold" />
+                {rate !== null && SCREEN_COIN.usdPerCoin !== 1 && (
                   <span className="block text-xs text-ink-3">
-                    ≈ <span className="font-mono tabular-nums">{demoUsd(task.price, rate)}</span> demo
+                    ≈ <span className="font-mono tabular-nums">{usdOf(task.price, rate)}</span>
                   </span>
                 )}
               </span>

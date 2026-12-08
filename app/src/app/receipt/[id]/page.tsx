@@ -2,6 +2,7 @@
 // (and works without the wallet). If our server cannot be reached while rendering, the page
 // still loads and the browser keeps trying.
 
+import { SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import type { Metadata } from 'next';
 import { ReceiptView } from '@/components/receipt-view';
 import type { ConfigRes, ReceiptRes } from '@/lib/contract';
@@ -37,7 +38,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
       id={id}
       initial={receipt.data}
       missing={receipt.status === 404}
-      rate={config.data?.demoUsdPerCkb ?? null}
+      rate={usdPerCoin(SCREEN_COIN, config.data)}
     />
   );
 }

@@ -6,10 +6,11 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import type { PaymentView } from '@/lib/contract';
-import { coins, demoUsd, seconds } from '@/lib/format';
+import { amountParts, coinInfo, seconds } from '@/lib/format';
 import { ReceiptIcon } from './ui/icons';
 
 export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: number | null }) {
+  const big = amountParts(payment.amount, coinInfo(payment.coin), rate);
   const payMs = payment.payMs;
   const style = { '--pay-ms': `${Math.max(80, payMs ?? 300)}ms` } as CSSProperties;
   return (
@@ -32,12 +33,12 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
 
         <p className="mt-1 flex flex-wrap items-baseline gap-x-3" role="status">
           <span className="font-mono text-6xl font-semibold tracking-tight text-money tabular-nums sm:text-7xl">
-            +{coins(payment.amount)}
+            +{big.num}
           </span>
-          <span className="text-lg font-semibold">practice coins</span>
-          {rate !== null && (
+          <span className="text-lg font-semibold">{big.word}</span>
+          {big.usdText !== null && (
             <span className="text-sm text-ink-3">
-              ≈ <span className="font-mono tabular-nums">{demoUsd(payment.amount, rate)}</span> demo
+              ≈ <span className="font-mono tabular-nums">{big.usdText}</span>
             </span>
           )}
         </p>

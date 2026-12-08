@@ -42,7 +42,7 @@ export function CashOut() {
   const [step, setStep] = useState<Step>({ name: 'idle' });
   if (!worker) return null;
 
-  const rate = worker.earnings.demoUsdPerCkb;
+  const rate = worker.earnings.usdPerCoin;
   const line = state.payLine;
   const address = state.info?.address ?? worker.address;
 
@@ -90,7 +90,7 @@ export function CashOut() {
         <div className="flex flex-wrap justify-between gap-x-4">
           <dt className="text-ink-2">On your pay line now</dt>
           <dd className="font-semibold">
-            <Money shannons={line.local} rate={rate} />
+            <Money units={line.local} rate={rate} />
           </dd>
         </div>
         <div className="flex flex-wrap justify-between gap-x-4">
@@ -125,7 +125,7 @@ export function CashOut() {
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="md" onClick={run} disabled={!state.hubConnected}>
-              Yes, cash out <Money shannons={line.local} rate={null} unit="short" />
+              Yes, cash out <Money units={line.local} rate={null} unit="short" />
             </Button>
             <Button size="md" variant="quiet" onClick={() => setStep({ name: 'idle' })}>
               Not now

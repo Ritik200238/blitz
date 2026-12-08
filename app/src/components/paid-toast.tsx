@@ -3,6 +3,7 @@
 // pay that was waiting for the pay line, or a task that was waiting for other workers to agree.
 // A payment the current screen is already celebrating (it "claims" it) is skipped here.
 
+import { SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/lib/session';
@@ -16,7 +17,7 @@ const SHOW_MS = 7_000;
 export function PaidToast() {
   const { lastPaid, isClaimed, worker, config } = useSession();
   const [shown, setShown] = useState<{ seq: number; payments: PaymentView[] } | null>(null);
-  const rate = worker?.earnings.demoUsdPerCkb ?? config?.demoUsdPerCkb ?? null;
+  const rate = worker?.earnings.usdPerCoin ?? usdPerCoin(SCREEN_COIN, config);
 
   useEffect(() => {
     if (!lastPaid) return;
@@ -49,7 +50,7 @@ export function PaidToast() {
           <div className="min-w-0 flex-1 text-sm">
             <p className="font-semibold">
               {single ? 'Paid: ' : `${shown.payments.length} payments arrived: `}
-              <Money shannons={total} rate={rate} plus className="text-money" usdClassName="text-ink-3" />
+              <Money units={total} rate={rate} plus className="text-money" usdClassName="text-ink-3" />
             </p>
             <p className="mt-0.5 text-ink-2">
               {single

@@ -51,7 +51,7 @@ export function SetupStrip() {
   const { worker, config, walletState } = useSession();
   if (!worker) return null;
   const stage = setupStage(worker);
-  const rate = worker.earnings.demoUsdPerCkb;
+  const rate = worker.earnings.usdPerCoin;
 
   const waiting =
     worker.queuedPayments > 0 ? (
@@ -59,7 +59,7 @@ export function SetupStrip() {
         <strong className="font-semibold text-ink">
           {worker.queuedPayments} paid {worker.queuedPayments === 1 ? 'task' : 'tasks'} waiting
         </strong>{' '}
-        (<Money shannons={worker.queuedAmount} rate={rate} />
+        (<Money units={worker.queuedAmount} rate={rate} />
         ). {worker.queuedPayments === 1 ? 'It arrives' : 'They arrive'} the moment your pay line is ready.
       </p>
     ) : null;

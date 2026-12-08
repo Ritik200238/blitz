@@ -4,7 +4,11 @@
 // server (/api/be-the-ai), which only listens to a judge code or the admin password.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PRICE_BY_TYPE, SHANNONS_PER_CKB, type AnswerType, type AnswerValue } from '@/lib/contract';
+import { SHANNONS_PER_CKB, type AnswerType, type AnswerValue } from '@/lib/contract';
+import { SCREEN_COIN } from '@/lib/format';
+
+/** Our prices, in the coin this site pays in (the demo AI pays in the same coin). */
+const PRICE_BY_TYPE = SCREEN_COIN.prices;
 import { ApiProblem, forgetJudgeCode, getAsk, getStatus, readAccess, saveJudgeCode, startAsk, type Access, type AskBody, type AskView, type StatusView } from './api';
 import { answerWords, money, reasonWords, seconds, stepLine, type Tone } from './words';
 
@@ -268,7 +272,7 @@ export default function BeTheAiPage() {
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
-              <label htmlFor="max" className={LABEL}>Most the AI may pay per person (CKB)</label>
+              <label htmlFor="max" className={LABEL}>Most the AI may pay per person ({SCREEN_COIN.symbol})</label>
               <input id="max" className={`${INPUT} font-mono`} inputMode="decimal" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
               <p className="mt-1 text-sm text-ink-3">
                 This kind of question costs {money(price)} per person.

@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import type { OnChainRes } from '@/lib/contract';
-import { coins } from '@/lib/format';
+import { Money } from './ui/money';
 import { ExternalIcon, Spinner } from './ui/icons';
 
 const REFRESH_MS = 15_000;
@@ -46,7 +46,15 @@ export function OnChainBalance() {
   return (
     <div className="rounded-control border border-line p-3 text-sm">
       <p className="text-ink-2">Your own wallet address holds, on the chain right now</p>
-      <p className="mt-1 font-mono text-xl font-semibold tabular-nums">{coins(res.shannons)} practice coins</p>
+      {res.coinUnits !== null && (
+        <p className="mt-1 text-xl font-semibold">
+          <Money units={res.coinUnits} rate={null} coin={res.coin} />
+        </p>
+      )}
+      <p className={res.coinUnits !== null ? 'mt-1 text-sm text-ink-2' : 'mt-1 text-xl font-semibold'}>
+        <Money units={res.shannons} rate={null} coin="ckb" />
+        {res.coinUnits !== null && ' (the CKB that held your pay line open, back to you)'}
+      </p>
       <p className="mt-1 text-xs text-ink-3">
         Read from block {res.blockNumber.toLocaleString('en-US')}, refreshed every {REFRESH_MS / 1000} s.{' '}
         <a

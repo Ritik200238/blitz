@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, hasSavedSession, isFailure } from '@/lib/api';
 import type { PaymentView, ReceiptRes } from '@/lib/contract';
-import { answerText, coins, demoUsd, seconds, shortId } from '@/lib/format';
+import { amountParts, answerText, coinInfo, coinsLabel, moneyNote, SCREEN_COIN, seconds, shortId, usdPerCoin } from '@/lib/format';
 import { LocalTime } from './local-time';
 import { SwapCheck } from './swap-check';
 import { ButtonLink } from './ui/button';
@@ -19,7 +19,7 @@ interface ReceiptViewProps {
   initial: ReceiptRes | null;
   /** The server already told us this receipt does not exist. */
   missing: boolean;
-  /** Demo dollars per practice coin, if the server render could get it. */
+  /** Dollars per whole pay coin, if the server render could get it. */
   rate: number | null;
 }
 
@@ -77,7 +77,7 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
     let alive = true;
     api
       .config()
-      .then((c) => alive && setRate(c.demoUsdPerCkb))
+      .then((c) => alive && setRate(usdPerCoin(SCREEN_COIN, c)))
       .catch(() => undefined); // no rate: the receipt simply shows coins only
     return () => {
       alive = false;
@@ -148,6 +148,7 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
 
 function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
   const p = receipt.payment;
+  const big = amountParts(p.amount, coinInfo(p.coin), rate);
   const paid = p.state === 'paid';
   const unfinished = p.state === 'paid' ? null : UNFINISHED[p.state];
   const human = answerText(p.answer, p.answerType, p.options);
@@ -167,7 +168,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
                 Demo worker: answered by our own demo account, not a member of the public
               </span>
             )}
-            <span className="rounded-full border border-line-strong px-2 py-0.5 text-ink-2">Practice money</span>
+            <span className="rounded-full border border-line-strong px-2 py-0.5 text-ink-2">{coinInfo(p.coin).usdPerCoin === 1 ? 'Test dollars' : 'Practice money'}</span>
           </div>
         </div>
 
@@ -175,12 +176,12 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           <>
             <p className="mt-4 flex flex-wrap items-baseline gap-x-3">
               <span className="font-mono text-5xl font-semibold tracking-tight text-money tabular-nums sm:text-6xl">
-                +{coins(p.amount)}
+                +{big.num}
               </span>
-              <span className="text-lg font-semibold">practice coins</span>
-              {rate !== null && (
+              <span className="text-lg font-semibold">{big.word}</span>
+              {big.usdText !== null && (
                 <span className="text-sm text-ink-3">
-                  ≈ <span className="font-mono tabular-nums">{demoUsd(p.amount, rate)}</span> demo
+                  ≈ <span className="font-mono tabular-nums">{big.usdText}</span>
                 </span>
               )}
             </p>
@@ -204,11 +205,11 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
             <p className="font-display text-2xl font-bold tracking-tight">{unfinished?.title}</p>
             <p className="mt-1 text-ink-2">{unfinished?.text}</p>
             <p className="mt-2 text-sm text-ink-2">
-              Amount: <span className="font-mono tabular-nums">{coins(p.amount)}</span> practice coins
-              {rate !== null && (
+              Amount: <span className="font-mono tabular-nums">{big.num}</span> {big.word}
+              {big.usdText !== null && (
                 <>
                   {' '}
-                  ≈ <span className="font-mono tabular-nums">{demoUsd(p.amount, rate)}</span> demo
+                  ≈ <span className="font-mono tabular-nums">{big.usdText}</span>
                 </>
               )}
             </p>
@@ -246,7 +247,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           <Row term="Paid by">{PAID_BY[p.basis === 'answer' && p.payer === 'ai' ? 'ai' : p.basis === 'answer' ? 'server' : p.basis]}</Row>
           {p.fee !== null && p.fee > 0 && (
             <Row term="Fee, paid by the payer">
-              <span className="font-mono tabular-nums">{coins(p.fee)}</span> practice coins
+              {coinsLabel(p.fee, coinInfo(p.coin))}
             </Row>
           )}
           <Row term="Worker's wallet">
@@ -269,8 +270,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
         {paid && receipt.proof && <SwapCheck proof={receipt.proof} payment={p} workerPubkey={receipt.workerPubkey} />}
 
         <p className="slip-rule mt-6 pt-4 text-xs leading-5 text-ink-3">
-          Practice money: these coins have no real value yet. The payment itself really happened, in the time
-          shown; the dollar figure uses a demo rate.
+          {moneyNote(coinInfo(p.coin))}
         </p>
       </div>
     </article>

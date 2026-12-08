@@ -16,8 +16,8 @@ import { ArrowLeftIcon, ArrowRightIcon, CheckIcon } from '@/components/ui/icons'
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import { PRICE_BY_TYPE, type AnswerRes, type AnswerValue, type TaskView } from '@/lib/contract';
-import { ANSWER_TYPE_LABEL } from '@/lib/format';
+import { type AnswerRes, type AnswerValue, type TaskView } from '@/lib/contract';
+import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
 const LIST_REFRESH_MS = 4_000;
@@ -94,7 +94,7 @@ function TasksFlow() {
   }, [listOnScreen, loadTasks]);
 
   if (!worker || needsTest) return null;
-  const rate = worker.earnings.demoUsdPerCkb ?? config?.demoUsdPerCkb ?? null;
+  const rate = worker.earnings.usdPerCoin ?? usdPerCoin(SCREEN_COIN, config);
 
   // ---- open a task ----
   const open = async (task: TaskView) => {
@@ -189,7 +189,7 @@ function TasksFlow() {
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-5">
             <p className="text-sm leading-6 text-ink-2">
-              Pays <Money shannons={task.price} rate={rate} className="font-semibold text-ink" />
+              Pays <Money units={task.price} rate={rate} className="font-semibold text-ink" />
               <br />
               {task.workersNeeded > 1
                 ? `when ${task.workersNeeded} people agree on the answer`
@@ -221,7 +221,7 @@ function TasksFlow() {
   return (
     <Frame
       title="Tasks"
-      intro="Tap a task to answer it. You are paid when your answer passes its check. Prices are in practice coins."
+      intro={`Tap a task to answer it. You are paid when your answer passes its check. Prices are in ${SCREEN_COIN.words}.`}
     >
       <div className="space-y-4">
         <SetupStrip />
@@ -340,5 +340,5 @@ function NoTasks({ isJudge }: { isJudge: boolean }) {
 
 /** True when even the cheapest kind of task no longer fits on the pay line. */
 function payLineNearlyUsed(room: number | null): boolean {
-  return room !== null && room < Math.min(...Object.values(PRICE_BY_TYPE));
+  return room !== null && room < Math.min(...Object.values(SCREEN_COIN.prices));
 }

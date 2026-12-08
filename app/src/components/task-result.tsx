@@ -7,8 +7,9 @@
 //   screened_out      -> the task closed while they were on it: a small fee for their time, then as above
 // One button on every ending: the next task.
 
+import { SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useEffect, useRef } from 'react';
-import { SCREEN_OUT_FEE, type AnswerRes, type PaymentView, type TaskView } from '@/lib/contract';
+import { type AnswerRes, type PaymentView, type TaskView } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { PaidMoment } from './paid-moment';
 import { Button } from './ui/button';
@@ -27,7 +28,7 @@ interface TaskResultProps {
 
 export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
   const { payments, worker, config, payProblem, claim, release } = useSession();
-  const rate = worker?.earnings.demoUsdPerCkb ?? config?.demoUsdPerCkb ?? null;
+  const rate = worker?.earnings.usdPerCoin ?? usdPerCoin(SCREEN_COIN, config);
   const paymentId = res.invoiceRequest?.paymentId ?? null;
 
   // This screen tells the person about this payment itself, so the toast must not repeat it.
@@ -92,7 +93,7 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
           <p>
             This question is checked by agreement: {task.workersNeeded} people answer it and the majority wins. If
             your answer is with the majority, you are paid{' '}
-            <Money shannons={task.price} rate={rate} className="font-semibold text-ink" /> the moment they agree.
+            <Money units={task.price} rate={rate} className="font-semibold text-ink" /> the moment they agree.
           </p>
           <p>You do not need to wait here. We will tell you when it is paid.</p>
         </Notice>
@@ -106,7 +107,7 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
       <div className="anim-rise">
         <Notice tone="bad" title="Your answer passed, but the payment did not go through" live="polite">
           <p>
-            <Money shannons={payment.amount} rate={rate} className="font-semibold text-ink" /> did not reach your
+            <Money units={payment.amount} rate={rate} className="font-semibold text-ink" /> did not reach your
             wallet. This is a problem on our side. The failed payment is listed on your earnings page so it is not
             forgotten.
           </p>
@@ -117,7 +118,7 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
   }
 
   // What is owed: the task's price, or the screen-out fee.
-  const owed = payment?.amount ?? (res.check === 'screened_out' ? SCREEN_OUT_FEE : task.price);
+  const owed = payment?.amount ?? (res.check === 'screened_out' ? SCREEN_COIN.screenOutFee : task.price);
 
   if (res.queued || payment?.state === 'awaiting_channel') {
     return (
@@ -125,13 +126,13 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
         {screenedOut && <div className="mb-4">{screenedOut}</div>}
         <Notice tone="good" title={res.check === 'screened_out' ? 'Your fee is waiting for your pay line.' : 'Passed. Your pay is waiting for your pay line.'}>
           <p>
-            <Money shannons={owed} rate={rate} className="font-semibold text-ink" /> is set aside for you. It
+            <Money units={owed} rate={rate} className="font-semibold text-ink" /> is set aside for you. It
             arrives the moment your pay line is ready; you do not need to do anything.
           </p>
           {worker && worker.queuedPayments > 1 && (
             <p>
               That makes {worker.queuedPayments} paid tasks waiting (
-              <Money shannons={worker.queuedAmount} rate={rate} />
+              <Money units={worker.queuedAmount} rate={rate} />
               ).
             </p>
           )}
@@ -157,7 +158,7 @@ function Paying({ amount, rate, since, problem }: { amount: number; rate: number
   return (
     <Notice tone={slow ? 'wait' : 'good'} title={slow ? 'Passed. The payment is taking longer than usual.' : 'Passed. Paying you now.'}>
       <p>
-        <Money shannons={amount} rate={rate} className="font-semibold text-ink" /> is on its way to your wallet.{' '}
+        <Money units={amount} rate={rate} className="font-semibold text-ink" /> is on its way to your wallet.{' '}
         {slow ? 'You can carry on; it will arrive by itself and we will tell you when it does.' : 'This usually takes under a second.'}
       </p>
       {slow && problem && <p>{problem}</p>}

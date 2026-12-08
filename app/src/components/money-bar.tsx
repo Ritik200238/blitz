@@ -2,10 +2,11 @@
 // Always on screen for a worker: where the money is, whether we are connected, and that the
 // safety watcher is on. Rule one of our screens: never leave the person guessing about their money.
 
+import { SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useSession, type StatusTone } from '@/lib/session';
-import { coins } from '@/lib/format';
+import { coinsLabel } from '@/lib/format';
 import { BoltMark, ShieldIcon } from './ui/icons';
 import { Money } from './ui/money';
 
@@ -19,7 +20,7 @@ const DOT: Record<StatusTone, string> = {
 export function MoneyBar({ testWallet }: { testWallet: boolean }) {
   const { worker, config, status, walletState } = useSession();
   const pathname = usePathname();
-  const rate = worker?.earnings.demoUsdPerCkb ?? config?.demoUsdPerCkb ?? null;
+  const rate = worker?.earnings.usdPerCoin ?? usdPerCoin(SCREEN_COIN, config);
   const canWork = worker?.testState === 'passed';
   const walletRunning = walletState.status === 'running';
   // The watcher is reached through the wallet. A wallet that is not running and not starting (other
@@ -40,7 +41,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
           className="order-2 ml-auto rounded-control px-2 py-1 text-right hover:bg-sunk md:order-last md:ml-0"
           aria-label={
             worker
-              ? `Earned: ${coins(worker.earnings.total)} practice coins. Open earnings.`
+              ? `Earned: ${coinsLabel(worker.earnings.total)}. Open earnings.`
               : 'Earned: loading'
           }
         >
@@ -50,11 +51,11 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
           {worker ? (
             // Re-keyed on change so the new total flashes green once: money just arrived.
             <span key={worker.earnings.total} className="anim-flash block rounded-sm text-sm font-semibold">
-              <Money shannons={worker.earnings.total} rate={rate} unit="short" />
+              <Money units={worker.earnings.total} rate={rate} unit="short" />
               {worker.queuedPayments > 0 && (
                 <span className="font-normal text-wait">
                   {' '}
-                  · <span className="font-mono tabular-nums">{coins(worker.queuedAmount)}</span> waiting
+                  · <Money units={worker.queuedAmount} rate={null} unit="short" className="font-normal" /> waiting
                 </span>
               )}
             </span>

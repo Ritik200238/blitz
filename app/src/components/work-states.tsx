@@ -12,7 +12,7 @@ function QueuedLine({ worker }: { worker: WorkerView }) {
   return (
     <p>
       {worker.queuedPayments} passed {worker.queuedPayments === 1 ? 'task is' : 'tasks are'} recorded for you (
-      <Money shannons={worker.queuedAmount} rate={worker.earnings.demoUsdPerCkb} />
+      <Money units={worker.queuedAmount} rate={worker.earnings.usdPerCoin} />
       ), but cannot be paid out without a pay line.
     </p>
   );

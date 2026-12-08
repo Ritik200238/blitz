@@ -24,7 +24,7 @@ import {
   type PaymentView,
   type WorkerView,
 } from '@/lib/contract';
-import { coins, demoUsd, seconds, usd, workTime } from '@/lib/format';
+import { amountParts, moneyNote, SCREEN_COIN, seconds, usd, usdOf, workTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
 export default function EarningsPage() {
@@ -75,17 +75,15 @@ function Earnings() {
         Earnings
       </h1>
       <p className="mt-2 leading-7 text-ink-2">
-        Practice money for now: the coins have no real value yet. Dollar figures use a demo rate of{' '}
-        <span className="font-mono tabular-nums">{usd(e.demoUsdPerCkb)}</span> per coin, so you can see what the pay
-        would feel like.
+        {moneyNote(SCREEN_COIN)}
       </p>
 
       <div className="mt-6 space-y-4">
         <SetupStrip />
 
         <dl className="grid gap-px overflow-hidden rounded-card border border-line bg-line sm:grid-cols-3">
-          <Stat label="Today" shannons={e.today} rate={e.demoUsdPerCkb} />
-          <Stat label="All time" shannons={e.total} rate={e.demoUsdPerCkb} />
+          <Stat label="Today" units={e.today} rate={e.usdPerCoin} />
+          <Stat label="All time" units={e.total} rate={e.usdPerCoin} />
           <div className="bg-card p-5">
             <dt className="text-sm text-ink-2">Tasks paid</dt>
             <dd className="mt-1 font-mono text-3xl font-semibold tabular-nums">{e.tasksPaid}</dd>
@@ -141,7 +139,7 @@ function Earnings() {
                 </div>
               </div>
             ) : (
-              <ReceiptList payments={payments} rate={e.demoUsdPerCkb} />
+              <ReceiptList payments={payments} rate={e.usdPerCoin} />
             )}
           </div>
         </div>
@@ -171,17 +169,20 @@ function Earnings() {
   );
 }
 
-function Stat({ label, shannons, rate }: { label: string; shannons: number; rate: number }) {
+function Stat({ label, units, rate }: { label: string; units: number; rate: number | null }) {
+  const big = amountParts(units, SCREEN_COIN, rate);
   return (
     <div className="bg-card p-5">
       <dt className="text-sm text-ink-2">{label}</dt>
       <dd className="mt-1 flex items-baseline gap-1.5">
-        <span className="font-mono text-3xl font-semibold tabular-nums">{coins(shannons)}</span>
-        <span className="text-sm text-ink-2">practice coins</span>
+        <span className="font-mono text-3xl font-semibold tabular-nums">{big.num}</span>
+        <span className="text-sm text-ink-2">{big.word}</span>
       </dd>
-      <dd className="mt-1 text-sm text-ink-3">
-        ≈ <span className="font-mono tabular-nums">{demoUsd(shannons, rate)}</span> demo
-      </dd>
+      {big.usdText !== null && (
+        <dd className="mt-1 text-sm text-ink-3">
+          ≈ <span className="font-mono tabular-nums">{big.usdText}</span>
+        </dd>
+      )}
     </div>
   );
 }
@@ -194,7 +195,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="font-semibold">Hourly pay</h2>
         <span className="rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-2">
-          Demo rate
+          {SCREEN_COIN.usdPerCoin === 1 ? 'In test dollars' : 'At the real CKB price'}
         </span>
       </div>
       {e.hourlyUsd === null ? (
@@ -206,7 +207,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
         <>
           <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
             <span className="font-mono text-3xl font-semibold tabular-nums">{usd(e.hourlyUsd)}</span>
-            <span className="text-sm text-ink-2">an hour, at the demo rate</span>
+            <span className="text-sm text-ink-2">an hour</span>
           </p>
           <p className="mt-2 flex items-start gap-2 text-sm leading-6">
             {above ? (
@@ -299,7 +300,7 @@ const STATE_WORDS: Record<PaymentView['state'], string> = {
   failed: 'Payment failed',
 };
 
-function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number }) {
+function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number | null }) {
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-card">
       {payments.map((p) => (
@@ -339,15 +340,18 @@ function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number
             </span>
             <span className="shrink-0 text-right">
               <Money
-                shannons={p.amount}
+                units={p.amount}
+                coin={p.coin}
                 rate={null}
                 unit="short"
                 plus={p.state === 'paid'}
                 className={`font-semibold ${p.state === 'paid' ? '' : 'text-ink-3'}`}
               />
-              <span className="block text-xs text-ink-3">
-                ≈ <span className="font-mono tabular-nums">{demoUsd(p.amount, rate)}</span> demo
-              </span>
+              {rate !== null && p.coin === SCREEN_COIN.id && SCREEN_COIN.usdPerCoin !== 1 && (
+                <span className="block text-xs text-ink-3">
+                  ≈ <span className="font-mono tabular-nums">{usdOf(p.amount, rate)}</span>
+                </span>
+              )}
             </span>
             <ArrowRightIcon className="size-4 text-ink-3 transition-transform duration-100 ease-out group-hover:translate-x-0.5 group-hover:text-ink" />
           </Link>

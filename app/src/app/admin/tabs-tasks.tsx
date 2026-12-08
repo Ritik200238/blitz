@@ -2,12 +2,13 @@
 // Admin, Tasks tab: add a task (normal, hidden check or test question) and cancel open ones.
 import { useCallback, useEffect, useState } from 'react';
 import type { AdminAddTaskReq, AdminAddTaskRes, AdminTask, AdminTaskKind, AdminTasksRes, JAnswerType, JAnswerValue } from '../inside/judge-api';
-import { PRICE_BY_TYPE, SHANNONS_PER_CKB } from '@/lib/contract';
-import { ANSWER_TYPE_WORDS, ApiFailure, BTN_DANGER, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, ckb, dayAndClock } from '../inside/client';
+import { SHANNONS_PER_CKB } from '@/lib/contract';
+import { SCREEN_COIN } from '@/lib/format';
+import { ANSWER_TYPE_WORDS, ApiFailure, BTN_DANGER, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, dayAndClock, pay } from '../inside/client';
 
 const KIND_WORDS: Record<AdminTask['kind'], string> = { platform: 'Normal task', golden: 'Hidden check', test: 'Test question', ai: 'Asked by an AI' };
 // Our normal price comes from the shared contract, so this hint can never drift from what the server uses.
-const defaultPriceCkb = (type: JAnswerType) => PRICE_BY_TYPE[type] / SHANNONS_PER_CKB;
+const defaultPriceCkb = (type: JAnswerType) => SCREEN_COIN.prices[type] / SHANNONS_PER_CKB;
 
 function answerWords(t: AdminTask): string {
   if (t.knownAnswer === null) return '';
@@ -43,7 +44,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
     if (answerType === 'choice') body.options = options;
     if (priceCkb.trim()) {
       const n = Number(priceCkb);
-      if (!Number.isFinite(n)) { setFormProblem('The price must be a number of CKB.'); return; }
+      if (!Number.isFinite(n)) { setFormProblem(`The price must be a number of ${SCREEN_COIN.symbol}.`); return; }
       body.price = Math.round(n * 100_000_000);
     }
     if (kind === 'platform') body.workersNeeded = majority ? 3 : 1;
@@ -57,7 +58,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
     setBusy(true);
     try {
       const res = await api<AdminAddTaskRes>('/admin/tasks', { adminPassword: password }, { method: 'POST', body });
-      setDone(`Added: “${res.task.question}” at ${ckb(res.task.price)} per worker.`);
+      setDone(`Added: “${res.task.question}” at ${pay(res.task.price)} per worker.`);
       setQuestion(''); setContext(''); setKnown(''); setOptions(['', '']); setPriceCkb('');
       await load();
     } catch (e) {
@@ -138,7 +139,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
         )}
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={LABEL} htmlFor="t-price">Pay per worker, in CKB (optional)</label>
+            <label className={LABEL} htmlFor="t-price">Pay per worker, in {SCREEN_COIN.symbol} (optional)</label>
             <input id="t-price" className={INPUT} inputMode="decimal" value={priceCkb} onChange={(e) => setPriceCkb(e.target.value)} placeholder={`${defaultPriceCkb(answerType)} (our normal price)`} />
           </div>
           {kind === 'platform' && (
@@ -173,7 +174,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
                     {t.judgeCodeLabel && <span className={`${PILL} bg-sunk text-ink-2`}>judge: {t.judgeCodeLabel}</span>}
                     <span className={`${PILL} ${t.state === 'open' ? 'bg-money-soft text-money' : 'bg-sunk text-ink-2'}`}>{t.state}</span>
                     <span>{ANSWER_TYPE_WORDS[t.answerType]}</span>
-                    <span className="font-mono">{ckb(t.price)}</span>
+                    <span className="font-mono">{pay(t.price)}</span>
                     <span>{t.workersNeeded} worker{t.workersNeeded === 1 ? '' : 's'}</span>
                     <span>{t.answers} answered · {t.paid} paid</span>
                     <span>{dayAndClock(t.createdAt)}</span>

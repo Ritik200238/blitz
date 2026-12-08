@@ -1,6 +1,8 @@
 // Small helpers shared by the judge, Inside view and admin pages. Self-contained on purpose:
 // these three pages do not use the worker's session or wallet code.
 import { ADMIN_PASSWORD_STORAGE_KEY, JUDGE_CODE_HEADER, JUDGE_CODE_STORAGE_KEY } from './judge-api';
+import { COINS, type CoinInfo } from '@/lib/contract';
+import { SCREEN_COIN } from '@/lib/format';
 
 export class ApiFailure extends Error {
   readonly status: number;
@@ -58,6 +60,19 @@ export const saveAdminPassword = (password: string | null): void => {
 };
 
 const SHANNONS = 100_000_000;
+/**
+ * A pay amount: "$0.04 RUSD" for a dollar coin, else "0.4 CKB". Amounts in these views are in the pay coin,
+ * except CKB on a wallet's address (ckb() for that). `coinId` names another coin, e.g. an old pay line's.
+ */
+export function pay(units: number | null | undefined, coinId?: string | null): string {
+  const coin: CoinInfo = coinId && coinId in COINS ? COINS[coinId as keyof typeof COINS] : SCREEN_COIN;
+  if (units == null) return 'not known';
+  if (coin.id === 'ckb') return ckb(units);
+  const n = units / SHANNONS;
+  if (coin.usdPerCoin === 1) return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: n !== 0 && Math.abs(n) < 0.01 ? 4 : 2 })} ${coin.symbol}`;
+  return `${n.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${coin.symbol}`;
+}
+
 /** "3 CKB", "163 CKB", "0.045 CKB". Up to 3 decimals, no trailing zeros. */
 export function ckb(shannons: number | null | undefined): string {
   if (shannons == null) return 'not known';

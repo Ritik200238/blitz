@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AdminBudgetRes, AdminCreateCodeRes, AdminFlaggedWorker, AdminFlagsRes, AdminJudgeCode, AdminJudgeCodesRes, AdminWalletMoney, ExplorerLink,
 } from '../inside/judge-api';
-import { ApiFailure, BTN_DANGER, BTN_PRIMARY, BTN_SECOND, CARD, INPUT, LABEL, PILL, api, ckb, clock, dayAndClock } from '../inside/client';
+import { ApiFailure, BTN_DANGER, BTN_PRIMARY, BTN_SECOND, CARD, INPUT, LABEL, PILL, api, ckb, clock, dayAndClock, pay } from '../inside/client';
+import { SCREEN_COIN } from '@/lib/format';
 
 interface TabProps { password: string; onProblem: (e: unknown) => void }
 
@@ -37,7 +38,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
     setFormProblem(null);
     setBusy(true);
     try {
-      await api<AdminCreateCodeRes>('/admin/judge-codes', access, { method: 'POST', body: { label, budgetCkb: Number(budget) } });
+      await api<AdminCreateCodeRes>('/admin/judge-codes', access, { method: 'POST', body: { label, budgetCoins: Number(budget) } });
       setLabel('');
       await load();
     } catch (e) {
@@ -47,9 +48,9 @@ export function CodesTab({ password, onProblem }: TabProps) {
     }
   };
   const changeBudget = async (c: AdminJudgeCode) => {
-    const typed = window.prompt(`New total budget for “${c.label ?? c.code}”, in CKB (used so far: ${ckb(c.used)}):`, String(c.budget / 100_000_000));
+    const typed = window.prompt(`New total budget for “${c.label ?? c.code}”, in ${SCREEN_COIN.symbol} (used so far: ${pay(c.used)}):`, String(c.budget / 100_000_000));
     if (typed === null) return;
-    try { await api(`/admin/judge-codes/${encodeURIComponent(c.code)}/budget`, access, { method: 'POST', body: { budgetCkb: Number(typed) } }); await load(); }
+    try { await api(`/admin/judge-codes/${encodeURIComponent(c.code)}/budget`, access, { method: 'POST', body: { budgetCoins: Number(typed) } }); await load(); }
     catch (e) { if (e instanceof ApiFailure && e.status !== 401) window.alert(e.message); else onProblem(e); }
   };
   const remove = async (c: AdminJudgeCode) => {
@@ -64,7 +65,7 @@ export function CodesTab({ password, onProblem }: TabProps) {
         <p className="text-sm text-ink-2">A code gives one judge a reserved budget of practice money and the read-only Inside view. It does not make them an admin.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div><label className={LABEL} htmlFor="c-label">Who is it for?</label><input id="c-label" className={INPUT} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="Judge 1" /></div>
-          <div><label className={LABEL} htmlFor="c-budget">Budget, in CKB</label><input id="c-budget" className={INPUT} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="c-budget">Budget, in {SCREEN_COIN.symbol}</label><input id="c-budget" className={INPUT} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} /></div>
         </div>
         {formProblem && <p className="rounded-control bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{formProblem}</p>}
         <button type="submit" className={`${BTN_PRIMARY} self-start`} disabled={busy || !label.trim()}>{busy ? 'Making…' : 'Make code'}</button>
@@ -80,9 +81,9 @@ export function CodesTab({ password, onProblem }: TabProps) {
                   <p className="font-medium text-ink">{c.label ?? 'No name'}</p>
                   <p className="break-all font-mono text-sm text-ink-2">{c.code}</p>
                   <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-3">
-                    <span>Budget <span className="font-mono text-ink-2">{ckb(c.budget)}</span></span>
-                    <span>Used <span className="font-mono text-ink-2">{ckb(c.used)}</span></span>
-                    <span>Left <span className={`font-mono ${c.left > 0 ? 'text-money' : 'text-bad'}`}>{ckb(c.left)}</span></span>
+                    <span>Budget <span className="font-mono text-ink-2">{pay(c.budget)}</span></span>
+                    <span>Used <span className="font-mono text-ink-2">{pay(c.used)}</span></span>
+                    <span>Left <span className={`font-mono ${c.left > 0 ? 'text-money' : 'text-bad'}`}>{pay(c.left)}</span></span>
                     <span>{c.workers} wallet{c.workers === 1 ? '' : 's'} · {c.questions} question{c.questions === 1 ? '' : 's'} as the AI</span>
                     <span>made {dayAndClock(c.createdAt)}</span>
                   </p>
@@ -139,7 +140,7 @@ export function FlagsTab({ password, onProblem }: TabProps) {
                 {w.flags.map((f, i) => <p key={i} className="mt-1 text-sm text-ink">Payment flag, {dayAndClock(f.at)}: {f.reason}</p>)}
                 <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-3">
                   <span>Hidden checks: {w.hiddenChecks.correct} of {w.hiddenChecks.seen} right{w.hiddenChecks.percent !== null ? ` (${w.hiddenChecks.percent}%)` : ''}</span>
-                  <span>Paid {w.paidCount} times, {ckb(w.paidTotal)}</span>
+                  <span>Paid {w.paidCount} times, {pay(w.paidTotal)}</span>
                   <span>Last seen {w.lastSeenAt ? dayAndClock(w.lastSeenAt) : 'never'}</span>
                   <Links links={w.links} />
                 </p>
@@ -172,7 +173,7 @@ function TopUp({ title, what, wallet }: { title: string; what: string; wallet: A
     <div className="rounded-control border border-line p-3">
       <p className="font-medium text-ink">{title}</p>
       <p className="text-sm text-ink-2">{what}</p>
-      <p className="mt-2 font-mono text-lg font-semibold text-ink">{wallet.onChain === null ? 'Balance not known right now' : ckb(wallet.onChain)}</p>
+      <p className="mt-2 font-mono text-lg font-semibold text-ink">{wallet.onChain === null ? 'Balance not known right now' : ckb(wallet.onChain)}{wallet.onChainCoin !== null && SCREEN_COIN.udt ? ` and ${pay(wallet.onChainCoin)}` : ''}</p>
       {wallet.address ? (
         <>
           <p className="mt-1 break-all font-mono text-xs text-ink-2">{wallet.address}</p>
@@ -206,18 +207,18 @@ export function BudgetTab({ password, onProblem }: TabProps) {
         <p className="mb-3 text-sm text-ink-2">These are numbers only. Nothing on this tab moves money.</p>
         {!b.walletReachable && <p className="mb-3 rounded-control bg-wait-soft px-3 py-2 text-sm text-wait" role="status">{b.message}</p>}
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Row label="Ready to pay out in pay lines" value={ckb(b.payLines.ours)} sub={`${b.payLines.ready} ready · ${b.payLines.opening} opening`} />
-          <Row label="We owe right now" value={ckb(b.owed.amount)} sub={`${b.owed.payments} answers passed, not paid yet`} />
+          <Row label="Ready to pay out in pay lines" value={pay(b.payLines.ours)} sub={`${b.payLines.ready} ready · ${b.payLines.opening} opening`} />
+          <Row label="We owe right now" value={pay(b.owed.amount)} sub={`${b.owed.payments} answers passed, not paid yet`} />
           <Row label="New workers today" value={`${b.workers.fundedToday} of ${b.workers.maxPerDay}`} sub={`${b.workers.leftToday} left today · ${b.workers.deniedTodayByCap} turned away`} />
-          <Row label="More new workers we can afford" value={b.newWorkersCovered === null ? 'not known' : `about ${b.newWorkersCovered}`} sub={`${b.startCoinsCkb} CKB coins + ${b.payLineCkb} CKB pay line each`} />
-          <Row label="Kept for judges" value={ckb(b.judgeCodes.left)} sub={`${b.judgeCodes.count} codes · ${ckb(b.judgeCodes.used)} used`} />
-          <Row label="Held by workers and AIs" value={ckb(b.payLines.theirs)} sub="their side of the pay lines" />
+          <Row label="More new workers we can afford" value={b.newWorkersCovered === null ? 'not known' : `about ${b.newWorkersCovered}`} sub={b.payCoin === 'ckb' ? `${b.startCoinsCkb} CKB coins + ${b.payLineCkb} CKB pay line each` : `${b.startCoinsCkb} CKB coins + a pay line of ${b.payLineCoins} ${SCREEN_COIN.symbol} and ${b.payLineCkb} CKB each`} />
+          <Row label="Kept for judges" value={pay(b.judgeCodes.left)} sub={`${b.judgeCodes.count} codes · ${pay(b.judgeCodes.used)} used`} />
+          <Row label="Held by workers and AIs" value={pay(b.payLines.theirs)} sub="their side of the pay lines" />
           <Row label="New workers, last 24 hours" value={String(b.workers.fundedLast24h)} sub="judges included" />
         </dl>
       </section>
       <section className={CARD}>
         <h2 className="font-display text-xl font-semibold">Top up</h2>
-        <p className="mb-3 text-sm text-ink-2">To add budget, send practice money (testnet CKB, for example from the faucet) to one of these addresses. It shows here about a minute later.</p>
+        <p className="mb-3 text-sm text-ink-2">To add budget, send testnet CKB (for example from the faucet){SCREEN_COIN.udt ? ` and ${SCREEN_COIN.symbol} to our server's wallet` : ''} to one of these addresses. It shows here about a minute later.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <TopUp title="Our server's wallet" what="Pays for opening a pay line with each new worker." wallet={b.serverWallet} />
           {b.startCoinsWallet.sameAsServerWallet

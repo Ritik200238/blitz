@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExplorerLink, FeedItem, InsideFeedRes, InsidePayLinesRes, InsideSummaryRes, InsideWatcherRes, JudgeCodeCheckRes, PayLineView, SummaryWindow } from './judge-api';
 import {
-  ANSWER_TYPE_WORDS, ApiFailure, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, ckb, clock, readAdminPassword, readJudgeCode, saveJudgeCode, seconds,
+  ANSWER_TYPE_WORDS, ApiFailure, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, clock, pay, readAdminPassword, readJudgeCode, saveJudgeCode, seconds,
   type Access,
 } from './client';
 
@@ -53,7 +53,7 @@ function WindowStats({ w }: { w: SummaryWindow }) {
   return (
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       <Stat label="Payments made" value={String(w.paymentsPaid)} sub={`${w.paidByServer} by our server · ${w.paidByAi} by AIs`} />
-      <Stat label="Total paid to workers" value={ckb(w.totalPaid)} sub={`fees ${ckb(w.totalFees)}`} />
+      <Stat label="Total paid to workers" value={pay(w.totalPaid)} sub={`fees ${pay(w.totalFees)}`} />
       <Stat label="Tasks answered" value={String(w.tasksAnswered)} />
       <Stat label="Usual pay time" value={seconds(w.medianPayMs)} sub="half of payments are faster" />
       <Stat label="Slow pay time" value={seconds(w.p95PayMs)} sub="95 in 100 are faster" />
@@ -73,7 +73,7 @@ function FeedRow({ item, fresh }: { item: FeedItem; fresh: boolean }) {
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink">
           <span className="font-medium">{item.title}</span>
-          {item.amount != null && <span className={`font-mono font-semibold ${item.tone === 'money' ? 'text-money' : 'text-ink'}`}>{ckb(item.amount)}</span>}
+          {item.amount != null && <span className={`font-mono font-semibold ${item.tone === 'money' ? 'text-money' : 'text-ink'}`}>{pay(item.amount)}</span>}
           {item.payMs != null && item.type === 'payment.paid' && <span className="font-mono text-ink-2">in {seconds(item.payMs)}</span>}
         </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
@@ -84,7 +84,7 @@ function FeedRow({ item, fresh }: { item: FeedItem; fresh: boolean }) {
           {item.worker?.isDemo && <DemoTag />}
           {item.worker?.isJudge && <span className={`${PILL} bg-sunk text-ink-2`}>judge</span>}
           {item.answerType && <span>answer: {ANSWER_TYPE_WORDS[item.answerType]}</span>}
-          {item.fee != null && item.fee > 0 && <span>fee {ckb(item.fee)}</span>}
+          {item.fee != null && item.fee > 0 && <span>fee {pay(item.fee)}</span>}
           {item.detail && <span className="text-ink-2">{item.detail}</span>}
           <Links links={item.links} />
         </p>
@@ -105,8 +105,8 @@ function PayLines({ data }: { data: InsidePayLinesRes }) {
       {!data.walletReachable && <p className="mb-3 rounded-control bg-wait-soft px-3 py-2 text-sm text-wait" role="status">{data.message}</p>}
       <dl className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Pay lines" value={String(data.totals.payLines)} sub={`${data.totals.ready} ready`} />
-        <Stat label="Our side, ready to pay out" value={ckb(data.totals.ours)} />
-        <Stat label="Other side" value={ckb(data.totals.theirs)} />
+        <Stat label="Our side, ready to pay out" value={pay(data.totals.ours)} />
+        <Stat label="Other side" value={pay(data.totals.theirs)} />
         <Stat label="Wallets connected now" value={data.server?.connectedWallets == null ? 'not known' : String(data.server.connectedWallets)} />
       </dl>
       {data.payLines.length === 0 ? (
@@ -132,8 +132,8 @@ function PayLines({ data }: { data: InsidePayLinesRes }) {
                     <span className={`${PILL} ${STATE_LOOK[l.state]}`}>{l.state}</span>
                     {l.rawState && <span className="block font-mono text-[11px] text-ink-3">{l.rawState}</span>}
                   </td>
-                  <td className="py-2 pr-3 text-right font-mono text-ink">{ckb(l.ours)}</td>
-                  <td className="py-2 pr-3 text-right font-mono text-ink">{ckb(l.theirs)}</td>
+                  <td className="py-2 pr-3 text-right font-mono text-ink">{pay(l.ours, l.coin)}</td>
+                  <td className="py-2 pr-3 text-right font-mono text-ink">{pay(l.theirs, l.coin)}</td>
                   <td className="py-2"><Links links={l.links} /></td>
                 </tr>
               ))}

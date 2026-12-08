@@ -62,6 +62,47 @@ export const COINS: Record<CoinId, CoinInfo> = {
 export type AnswerType = 'yes_no' | 'choice' | 'number';
 export const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
 
+// ---- Who may answer, and what kind of request it is ----
+/**
+ * Languages a task can ask for. Only people who said they speak it see the task. Self-declared: agreement
+ * between several speakers (workers: 3) and hidden checks are what keep it honest. (our choice of list:
+ * languages where AI judges are least reliable, plus a few big ones)
+ */
+export const LANGUAGES = {
+  hi: { name: 'Hindi', native: 'हिन्दी' },
+  ta: { name: 'Tamil', native: 'தமிழ்' },
+  bn: { name: 'Bengali', native: 'বাংলা' },
+  mr: { name: 'Marathi', native: 'मराठी' },
+  te: { name: 'Telugu', native: 'తెలుగు' },
+  kn: { name: 'Kannada', native: 'ಕನ್ನಡ' },
+  ml: { name: 'Malayalam', native: 'മലയാളം' },
+  gu: { name: 'Gujarati', native: 'ગુજરાતી' },
+  pa: { name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+  ur: { name: 'Urdu', native: 'اردو' },
+  en: { name: 'English', native: 'English' },
+  id: { name: 'Indonesian', native: 'Bahasa Indonesia' },
+  sw: { name: 'Swahili', native: 'Kiswahili' },
+  yo: { name: 'Yoruba', native: 'Yorùbá' },
+  ha: { name: 'Hausa', native: 'Hausa' },
+  tl: { name: 'Filipino', native: 'Filipino' },
+  vi: { name: 'Vietnamese', native: 'Tiếng Việt' },
+  pt: { name: 'Portuguese', native: 'Português' },
+  es: { name: 'Spanish', native: 'Español' },
+  ar: { name: 'Arabic', native: 'العربية' },
+} as const;
+export type LanguageCode = keyof typeof LANGUAGES;
+export const LANGUAGE_CODES = Object.keys(LANGUAGES) as LanguageCode[];
+/** How many languages one worker can list. */
+export const MAX_WORKER_LANGUAGES = 6;
+
+/**
+ * question: the usual. signoff: an AI asks a person "OK to do this?" before an action it cannot undo
+ * (send this email, pay this invoice). Always yes/no (true = approve), with a short deadline.
+ */
+export type AskPurpose = 'question' | 'signoff';
+/** A sign-off's deadline, in seconds: long enough to read, short enough that the AI is not left waiting. */
+export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
+
 /**
  * How fast a person is likely to answer (GET /api/ask/estimate, and in every ask reply).
  * Real people only; our demo worker is reported apart (demoOnline).
@@ -160,7 +201,11 @@ export interface WorkerView {
   /** What our hub can still pay over this pay line after what it already owes (shannons); null when unknown.
    *  A pay line cannot be topped up, so tasks costing more are not offered: cash out and a fresh line opens. */
   payLineRoom: number | null;
+  /** Languages this worker said they speak; tasks for other languages are not shown. */
+  languages: LanguageCode[];
 }
+/** PUT /api/worker/languages */
+export interface LanguagesReq { languages: LanguageCode[] }
 
 export interface EarningsView {
   today: number;
@@ -189,6 +234,12 @@ export interface TaskView {
   workersNeeded: number;
   /** Asked by an AI (paid by that AI). Our own tasks and hidden checks are both false, so checks stay hidden. */
   fromAi: boolean;
+  /** Only speakers of this language see the task; null = anyone. */
+  language: LanguageCode | null;
+  /** signoff: approve or reject an action an AI is about to take (answerType is always yes_no). */
+  purpose: AskPurpose;
+  /** When the task closes (sign-offs show a countdown); null = no set end. */
+  expiresAt: number | null;
 }
 
 /** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
@@ -355,6 +406,12 @@ export interface AskReq {
   /** The coin the AI pays in (its pay line's coin). Absent means CKB, as before coins existed. Refused with
    *  422 wrong_coin when it is not the coin we pay workers in, so an AI never pays the wrong coin. */
   coin?: CoinId;
+  /** Only people who speak this language may answer. */
+  language?: LanguageCode;
+  /** 'signoff': approve/reject an action before the AI takes it. Needs answerType yes_no (true = approve). */
+  purpose?: AskPurpose;
+  /** Sign-offs only: how long people have to decide (SIGNOFF_DEADLINE). Default 120. */
+  deadlineSeconds?: number;
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
 export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate }

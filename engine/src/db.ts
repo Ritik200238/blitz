@@ -51,6 +51,10 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE UNIQUE INDEX IF NOT EXISTS workers_invite_code ON workers(invite_code)');
   // How a question was asked: 1 = by a prepaid key, so its answers are paid by our hub and charged to the key.
   add('tasks', 'prepaid', 'INTEGER NOT NULL DEFAULT 0');
+  // Native-speaker tasks and sign-offs (contract.ts LANGUAGES, AskPurpose).
+  add('tasks', 'language', 'TEXT');
+  add('tasks', 'purpose', "TEXT NOT NULL DEFAULT 'question'");
+  add('workers', 'languages', "TEXT NOT NULL DEFAULT '[]'");
 }
 
 /** Tests only: start from an empty in-memory database. */

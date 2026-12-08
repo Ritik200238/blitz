@@ -4,7 +4,7 @@
 // server (/api/be-the-ai), which only listens to a judge code or the admin password.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SHANNONS_PER_CKB, type AnswerType, type AnswerValue } from '@/lib/contract';
+import { LANGUAGE_CODES, LANGUAGES, SHANNONS_PER_CKB, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { SpeedEstimate } from '@/components/speed-estimate';
 
@@ -56,6 +56,9 @@ export default function BeTheAiPage() {
   const [options, setOptions] = useState<string[]>(['', '']);
   const [maxPrice, setMaxPrice] = useState(String(PRICE_BY_TYPE.yes_no / SHANNONS_PER_CKB));
   const [workers, setWorkers] = useState<1 | 3>(1);
+  const [language, setLanguage] = useState<LanguageCode | ''>('');
+  const [signoff, setSignoff] = useState(false);
+  const [deadline, setDeadline] = useState(String(SIGNOFF_DEADLINE.defaultSeconds));
   const [guessYesNo, setGuessYesNo] = useState<boolean | null>(null);
   const [guessChoice, setGuessChoice] = useState<number | null>(null);
   const [guessNumber, setGuessNumber] = useState('');
@@ -145,6 +148,8 @@ export default function BeTheAiPage() {
     : answerType === 'choice' && new Set(cleanOptions.map((o) => o.toLowerCase())).size !== cleanOptions.length ? 'Two options are the same.'
     : !Number.isFinite(maxShannons) || maxShannons <= 0 ? 'Set a max price.'
     : answerType === 'number' && guessNumber.trim() !== '' && !Number.isFinite(Number(guessNumber)) ? "The AI's guess must be a number."
+    : signoff && answerType === 'yes_no' && !(Number.isInteger(Number(deadline)) && Number(deadline) >= SIGNOFF_DEADLINE.minSeconds && Number(deadline) <= SIGNOFF_DEADLINE.maxSeconds)
+      ? `The deadline must be ${SIGNOFF_DEADLINE.minSeconds} to ${SIGNOFF_DEADLINE.maxSeconds} seconds.`
     : null;
 
   const ask = async () => {
@@ -156,6 +161,11 @@ export default function BeTheAiPage() {
     const body: AskBody = { question: question.trim(), answerType, maxPrice: maxShannons, workers };
     if (answerType === 'choice') body.options = cleanOptions;
     if (guess !== null) body.guess = guess;
+    if (language !== '') body.language = language;
+    if (signoff && answerType === 'yes_no') {
+      body.purpose = 'signoff';
+      body.deadlineSeconds = Math.round(Number(deadline));
+    }
     setBusy(true);
     setProblem(null);
     setView(null);
@@ -288,6 +298,38 @@ export default function BeTheAiPage() {
               </div>
               <p className="mt-1 text-sm text-ink-3">{workers === 3 ? `Most common answer wins. Up to ${money(price * 3)} in total.` : 'Paid right after the check.'}</p>
             </fieldset>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
+              <label htmlFor="lang" className={LABEL}>Who may answer</label>
+              <select id="lang" className={INPUT} value={language} onChange={(e) => setLanguage(e.target.value as LanguageCode | '')}>
+                <option value="">Anyone</option>
+                {LANGUAGE_CODES.map((c) => (
+                  <option key={c} value={c}>Only {LANGUAGES[c].name} speakers</option>
+                ))}
+              </select>
+              <p className="mt-1 text-sm text-ink-3">For how a text sounds to native speakers: something another AI cannot judge.</p>
+            </div>
+            {answerType === 'yes_no' && (
+              <fieldset>
+                <legend className={LABEL}>Sign-off before an action</legend>
+                <div className="flex gap-2">
+                  <Chip on={!signoff} onClick={() => setSignoff(false)}>Normal question</Chip>
+                  <Chip on={signoff} onClick={() => setSignoff(true)}>Sign-off</Chip>
+                </div>
+                {signoff && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <label htmlFor="deadline" className="text-sm text-ink-2">Decide within</label>
+                    <input id="deadline" className={`${INPUT} w-24 font-mono`} inputMode="numeric" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+                    <span className="text-sm text-ink-2">seconds</span>
+                  </div>
+                )}
+                <p className="mt-1 text-sm text-ink-3">
+                  {signoff ? 'The person sees Approve / Don’t approve and a countdown. No decision in time means not approved.' : 'Ask a person “OK to do this?” before the AI acts.'}
+                </p>
+              </fieldset>
+            )}
           </div>
 
           <SpeedEstimate type={answerType} />

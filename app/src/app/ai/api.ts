@@ -1,6 +1,6 @@
 // Calls and shapes for the "Be the AI" page. Self-contained: this page uses no worker session and no wallet.
 // The shapes mirror engine/src/routes/be-the-ai.ts (they are not in the shared contract file).
-import type { AnswerType, AnswerValue } from '@/lib/contract';
+import type { AnswerType, AnswerValue, LanguageCode } from '@/lib/contract';
 
 export interface Step {
   step: string;
@@ -42,6 +42,11 @@ export interface AskBody {
   maxPrice: number;
   workers: 1 | 3;
   guess?: AnswerValue;
+  /** Only speakers of this language answer. */
+  language?: LanguageCode;
+  /** A sign-off: approve or not, with a deadline. */
+  purpose?: 'signoff';
+  deadlineSeconds?: number;
 }
 
 /** Who is asking. Sent as headers only, never in the address bar. */

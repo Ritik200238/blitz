@@ -6,6 +6,7 @@
 // own tasks alike), the AI's guess or a known answer. That is why right
 // answers live in their own table and why this file never reads it.
 import {
+  COINS,
   type CoinId,
   EST_SECONDS_BY_TYPE,
   TEST_MAX_ATTEMPTS,
@@ -24,7 +25,11 @@ import { getDb, now } from '../db.ts';
 import { spareRoom } from '../flows/payline-room.ts';
 import type { WorkerRow } from '../session.ts';
 import { parseJson } from '../util.ts';
-import { earningsFor } from './earnings.ts';
+import { earningsFor, hourlyUsd } from './earnings.ts';
+import { config } from '../config.ts';
+
+/** Dollars per whole coin: fixed for a dollar coin, the market figure in the settings for CKB, else null. */
+const usdPerCoin = (coin: CoinId): number | null => COINS[coin]?.usdPerCoin ?? (coin === 'ckb' ? config.USD_PER_CKB : null);
 import { trustOf } from '../checks/hidden.ts';
 
 /** answers.check_reason of an answer that came in after its task closed (pay if screened out). */
@@ -114,6 +119,8 @@ interface PaymentJoinRow {
   ai_guess: string | null;
   value: string | null;
   check_reason: string | null;
+  duration_ms: number | null;
+  task_prepaid: number;
   task_kind: string;
   is_demo: number;
 }
@@ -121,7 +128,7 @@ interface PaymentJoinRow {
 const PAYMENT_JOIN = `
   SELECT p.id, p.coin, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
-         a.value, a.check_reason, t.kind AS task_kind,
+         a.value, a.check_reason, a.duration_ms, t.kind AS task_kind, t.prepaid AS task_prepaid,
          w.is_demo
   FROM payments p
   JOIN tasks t ON t.id = p.task_id
@@ -152,7 +159,17 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
     answerType,
     options: answerType === 'choice' ? parseJson<string[]>(r.options) : null,
     isDemoWorker: r.is_demo === 1,
-    basis: r.check_reason === SCREENED_OUT ? 'screened_out' : r.payer !== 'ai' && r.task_kind === 'ai' ? 'ai_went_quiet' : 'answer',
+    basis:
+      r.check_reason === SCREENED_OUT
+        ? 'screened_out'
+        : r.payer !== 'ai' && r.task_kind === 'ai'
+          ? r.task_prepaid === 1
+            ? 'prepaid'
+            : 'ai_went_quiet'
+          : 'answer',
+    workMs: r.duration_ms,
+    hourlyUsd: r.duration_ms === null ? null : hourlyUsd(r.amount, r.duration_ms, usdPerCoin(r.coin as CoinId)),
+    minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
   };
 }
 

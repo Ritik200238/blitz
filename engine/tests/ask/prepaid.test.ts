@@ -1,6 +1,7 @@
 // Prepaid AI keys (flows/prepaid.ts): ask with just a key, our hub pays the workers, the balance pays for it.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createPayment } from '../../src/accounts/pay.ts';
+import { paymentView } from '../../src/accounts/views.ts';
 import { UNITS_PER_COIN } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { setHubForTests, type Hub, type InvoiceStatus } from '../../src/fiber/hub.ts';
@@ -75,6 +76,8 @@ describe('prepaid keys', () => {
     expect(done.status).toBe(200);
     expect(done.json).toMatchObject({ status: 'settled', paid: YES, receipts: [paymentId], answers: [true], prepaid: true });
     expect(done.header).toBeNull(); // no 402, no invoice
+    // The receipt says who paid: the AI's prepaid balance, through our hub (not "the AI went quiet").
+    expect(paymentView(paymentId)?.basis).toBe('prepaid');
     expect(prepaidBalance(c.id)).toMatchObject({ balance: UNITS_PER_COIN - YES, held: 0, available: UNITS_PER_COIN - YES });
     // Asking again gives the same answer and charges nothing more.
     expect((await status(c, taskId)).json.paid).toBe(YES);

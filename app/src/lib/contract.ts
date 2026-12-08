@@ -221,8 +221,15 @@ export interface PaymentView {
   options: string[] | null;
   isDemoWorker: boolean;
   /** What the pay is for: the answer itself; a fee for time when the task closed mid-way (screened_out);
-   *  or an AI's question our server paid because the AI did not pay in time (ai_went_quiet, PRD feature 15). */
-  basis: 'answer' | 'screened_out' | 'ai_went_quiet';
+   *  an AI's question our server paid because the AI did not pay in time (ai_went_quiet, PRD feature 15);
+   *  or an AI's question paid by our hub from that AI's prepaid balance (prepaid). */
+  basis: 'answer' | 'screened_out' | 'ai_went_quiet' | 'prepaid';
+  /** How long the person spent on this task (opening it to sending the answer), ms. null if not recorded. */
+  workMs: number | null;
+  /** This task's pay per hour of that time, in US dollars. null when the coin has no dollar value or no time was recorded. */
+  hourlyUsd: number | null;
+  /** The hourly pay we aim for, in US dollars (MINIMUM_HOURLY_USD). */
+  minimumHourlyUsd: number;
 }
 
 // ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----

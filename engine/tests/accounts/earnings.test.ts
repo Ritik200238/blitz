@@ -207,6 +207,10 @@ describe('GET /api/worker/payments', () => {
       options: null,
       isDemoWorker: false,
       basis: 'answer',
+      // 4 CKB for 1 s of work at $0.0009 per CKB: $0.0036 a second, $12.96 an hour.
+      workMs: 1000,
+      hourlyUsd: 12.96,
+      minimumHourlyUsd: 8,
     });
     expect(payments[0]).toMatchObject({ state: 'awaiting_invoice', fee: null, payMs: null, paidAt: null, paymentHash: null, aiGuess: null, payer: 'server' });
     expect(text).not.toContain('secret-preimage');

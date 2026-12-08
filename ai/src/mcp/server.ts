@@ -40,7 +40,7 @@ const askInput = {
   options: z.array(z.string().trim().min(1).max(80)).min(2).max(6).optional().describe('Only for choice: 2 to 6 short options.'),
   context: z.string().max(2000).optional().describe('Extra text shown under the question, such as the sentence to judge.'),
   // The name stays maxPriceCkb so existing callers keep working; the amount is in the pay coin (AI_COIN).
-  maxPriceCkb: z.number().positive().describe('The most to pay ONE person, in whole coins of the pay coin (the status tool names it). A yes/no question costs 0.3 CKB, 0.03 RUSD or 0.000003 cWBTC.'),
+  maxPriceCkb: z.number().positive().describe('The most to pay ONE person, in whole coins of the pay coin (the status tool names it). A yes/no question costs 0.3 CKB, 0.03 RUSD or 0.000003 cWBTC; a photo adds 2 CKB, 0.25 RUSD or 0.00003 cWBTC.'),
   workers: z.union([z.literal(1), z.literal(3)]).optional().describe('1 (default) or 3. With 3 people the answer most of them gave wins; each is paid.'),
   guess: z.union([z.boolean(), z.number()]).optional().describe('Your own guess, in the same form as the answer (for choice: the option position from 0). Never shown to the worker.'),
   language: z

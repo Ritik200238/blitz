@@ -5,7 +5,8 @@ import { UNITS_PER_COIN } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { setHubForTests, type Hub, type InvoiceStatus } from '../../src/fiber/hub.ts';
 import { grantBalance, prepaidBalance, setPrepaid, topupStep } from '../../src/flows/prepaid.ts';
-import { addAnswer, ask, call, events, newClient, paid, setTaskState, status, taskRow, YES, type Client } from './helpers.ts';
+import { createAskHuman } from '../../../ai/src/index.ts';
+import { addAnswer, app, ask, call, events, newClient, paid, setTaskState, status, taskRow, YES, type Client } from './helpers.ts';
 
 const Q = { question: 'Is this sentence natural English?', answerType: 'yes_no', maxPrice: YES };
 
@@ -168,5 +169,44 @@ describe('prepaid keys', () => {
     expect(((await granted.json()) as { available: number }).available).toBe(3 * UNITS_PER_COIN);
     const res = await ask({ id: key.id, apiKey: key.apiKey, headers: { authorization: `Bearer ${key.apiKey}`, 'content-type': 'application/json' } }, Q);
     expect(res.status).toBe(202);
+  });
+
+  it('the real AI kit with just a key and no node: asks, gets the answer, the balance pays', async () => {
+    const c = prepaidClient(1);
+    const blitz = createAskHuman({
+      engineUrl: 'http://blitz.test',
+      apiKey: c.apiKey,
+      limit: { maxPerPayment: UNITS_PER_COIN, maxPerWindow: UNITS_PER_COIN, windowSeconds: 3600 },
+      fetch: ((url: string, init?: RequestInit) => app.request(url, init)) as typeof fetch,
+    });
+    expect(blitz.node).toBeNull();
+    const steps: string[] = [];
+    const asking = blitz.askHuman({ question: 'Is the sky blue?', answerType: 'yes_no', maxPrice: YES }, { pollMs: 5, onStep: (s) => steps.push(s.step) });
+    // A person answers while the kit waits.
+    let taskId: string | undefined;
+    for (let i = 0; i < 200 && !taskId; i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+      taskId = (getDb().prepare("SELECT id FROM tasks WHERE kind = 'ai'").get() as { id: string } | undefined)?.id;
+    }
+    pass(taskId!, false);
+    const result = await asking;
+    expect(result).toMatchObject({ ok: true, answer: false, paid: YES, votes: 1 });
+    expect(steps).toContain('charged');
+    expect(prepaidBalance(c.id).balance).toBe(UNITS_PER_COIN - YES);
+    const st = await blitz.status();
+    expect(st).toMatchObject({ payWith: 'prepaid', payLine: null, prepaid: { prepaid: true, available: UNITS_PER_COIN - YES } });
+  });
+
+  it('the AI kit with no node and a key that needs one: refuses before anyone works', async () => {
+    const own = newClient('Own node');
+    const blitz = createAskHuman({
+      engineUrl: 'http://blitz.test',
+      apiKey: own.apiKey,
+      limit: { maxPerPayment: UNITS_PER_COIN, maxPerWindow: UNITS_PER_COIN, windowSeconds: 3600 },
+      fetch: ((url: string, init?: RequestInit) => app.request(url, init)) as typeof fetch,
+    });
+    const result = await blitz.askHuman({ question: 'Is the sky blue?', answerType: 'yes_no', maxPrice: YES }, { pollMs: 5 });
+    expect(result).toMatchObject({ ok: false, reason: 'needs_node' });
+    expect(getDb().prepare("SELECT state FROM tasks WHERE kind = 'ai'").get()).toEqual({ state: 'cancelled' });
   });
 });

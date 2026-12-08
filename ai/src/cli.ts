@@ -16,13 +16,14 @@ import { parseArgs } from 'node:util';
 import { ConfigError, loadConfig } from './config.ts';
 import { ckb, createAskHuman } from './index.ts';
 import type { AskQuestion, AskResult, Step } from './client/types.ts';
-import { ckbText, describeStep, moneyNote, setMoneyUnit } from './words.ts';
+import { ckbText, describeStep, moneyNote, setMoneyUnit, waitText } from './words.ts';
 import type { AnswerType, AnswerValue } from './wire.ts';
 import { isAnswerType } from './answers.ts';
 
 const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
        [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]
        --balance            show this key's prepaid balance
+       --speed [--type t]   how many people are online and how fast they usually answer
        --topup <coins>      get an invoice that adds <coins> to the prepaid balance (pay it from any Fiber wallet)`;
 
 function die(message: string): never {
@@ -63,6 +64,27 @@ async function viaService(question: AskQuestion, serviceUrl: string, token: stri
     await new Promise((r) => setTimeout(r, 300));
     view = (await (await fetch(`${serviceUrl}/ask/${view.taskId}`, { headers })).json()) as View;
   }
+}
+
+/** --speed: the answer-speed estimate, before asking. */
+async function speedCommand(type: string | undefined): Promise<number> {
+  if (type !== undefined && !isAnswerType(type)) return die('--type must be yes_no, choice or number');
+  let config;
+  try {
+    config = loadConfig();
+  } catch (e) {
+    if (e instanceof ConfigError) return die(e.message);
+    throw e;
+  }
+  const e = await createAskHuman(config.blitz).api.estimate(type);
+  if (e === null) return die('Could not read the estimate from the Blitz server.');
+  const who = e.online > 0 ? `${e.online} ${e.online === 1 ? 'person' : 'people'} online now` : e.demoOnline ? 'Nobody online now; our demo worker answers if nobody does' : 'Nobody online now';
+  const usual =
+    e.usualMs === null
+      ? 'not enough answers yet to say how fast'
+      : `usually answered in about ${waitText(e.usualMs)} (last day, ${e.sample} questions, ${e.byPerson} answered first by a person)`;
+  console.log(`${who}; ${usual}.`);
+  return 0;
 }
 
 /** --balance and --topup: a prepaid key's money at Blitz. */
@@ -121,6 +143,7 @@ async function main(): Promise<number> {
         json: { type: 'boolean', default: false },
         help: { type: 'boolean', short: 'h', default: false },
         balance: { type: 'boolean', default: false },
+        speed: { type: 'boolean', default: false },
         topup: { type: 'string' },
       },
     });
@@ -129,6 +152,7 @@ async function main(): Promise<number> {
   }
   const { values, positionals } = parsed;
   if (values.balance || values.topup !== undefined) return prepaidCommand(values.topup);
+  if (values.speed) return speedCommand(values.type);
   if (values.help || positionals.length !== 1 || !values.type || !values.max) return die(USAGE);
   if (!isAnswerType(values.type)) return die('--type must be yes_no, choice or number');
   const answerType = values.type;

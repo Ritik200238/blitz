@@ -5,7 +5,7 @@
 //   if (r.ok) use(r.answer);   // true | false, an option's position, or a number. Never text.
 //
 // See README.md.
-import { BlitzApi, type PrepaidView } from './api.ts';
+import { BlitzApi, type Estimate, type PrepaidView } from './api.ts';
 import { askHuman as runAsk, type AskOptions } from './client/ask-human.ts';
 import type { AskQuestion, AskResult } from './client/types.ts';
 import { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
@@ -43,6 +43,8 @@ export interface WalletStatus {
   payLine: { ready: boolean; balance: number; channels: number } | null;
   /** The prepaid balance; null when there is no node and the server does not answer, or for a node key. */
   prepaid: PrepaidView | null;
+  /** How fast a person is likely to answer right now (any kind of question); null when the server does not answer. */
+  estimate: Estimate | null;
 }
 
 export interface AskHuman {
@@ -98,7 +100,13 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
           // The server is down: null.
         }
       }
-      return { limit: limit.status(), payWith: node ? 'node' : 'prepaid', payLine, prepaid };
+      let estimate: Estimate | null = null;
+      try {
+        estimate = await api.estimate();
+      } catch {
+        // The server is down: null.
+      }
+      return { limit: limit.status(), payWith: node ? 'node' : 'prepaid', payLine, prepaid, estimate };
     },
   };
 }
@@ -106,7 +114,7 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
 export { askHuman as askHumanWith, type AskDeps, type AskOptions } from './client/ask-human.ts';
 export type { AskNo, AskOk, AskQuestion, AskResult, Reason, Receipt, Step, StepCode } from './client/types.ts';
 export { REASON_TEXT } from './client/types.ts';
-export { BlitzApi, ServerUnreachableError, type PrepaidView } from './api.ts';
+export { BlitzApi, ServerUnreachableError, type Estimate, type PrepaidView } from './api.ts';
 export { FiberNode, NodeRpcError, NodeUnreachableError } from './node-rpc.ts';
 export { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 export { isValidAnswer } from './answers.ts';

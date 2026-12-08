@@ -8,7 +8,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { ckb, toCkb, type AskHuman, type AskOptions } from '../index.ts';
 import type { AskQuestion, AskResult, Step } from '../client/types.ts';
-import { ckbText, describeStep, moneyNote, moneySymbol } from '../words.ts';
+import { ckbText, describeStep, moneyNote, moneySymbol, waitText } from '../words.ts';
 import type { AnswerType, AnswerValue } from '../wire.ts';
 
 export interface McpServerOptions {
@@ -70,6 +70,8 @@ const statusOutput = {
   wallet: z.object({ ready: z.boolean(), balanceCkb: z.number(), channels: z.number() }).nullable(),
   payWith: z.enum(['node', 'prepaid']),
   prepaidAvailableCkb: z.number().nullable(),
+  peopleOnline: z.number().nullable(),
+  usualAnswerSeconds: z.number().nullable(),
 };
 
 const NETWORK = 'CKB testnet over Fiber (practice money)';
@@ -208,7 +210,7 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
-      const { limit, payLine, payWith, prepaid } = await blitz.status();
+      const { limit, payLine, payWith, prepaid, estimate } = await blitz.status();
       const wallet = payLine === null ? null : { ready: payLine.ready, balanceCkb: toCkb(payLine.balance), channels: payLine.channels };
       const window = limit.windowSeconds === 3600 ? 'hour' : `${limit.windowSeconds} s`;
       const summary = [
@@ -221,6 +223,11 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
           : wallet === null
             ? " The AI's wallet does not answer, so asks will be refused."
             : ` Wallet: ${wallet.balanceCkb} ${moneySymbol()}${wallet.ready ? '' : ' (not ready)'}.`,
+        estimate === null
+          ? ''
+          : ` People online now: ${estimate.online}${estimate.online === 0 && estimate.demoOnline ? ' (our demo worker answers if nobody does)' : ''}; ${
+              estimate.usualMs === null ? 'not enough answers yet to say how fast' : `usually answered in about ${waitText(estimate.usualMs)}`
+            }.`,
         ` The limit lives in this server process and starts again when it restarts. ${moneyNote()}`,
       ].join('');
       const structured = {
@@ -234,6 +241,8 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
         wallet,
         payWith,
         prepaidAvailableCkb: prepaid === null ? null : toCkb(prepaid.available),
+        peopleOnline: estimate === null ? null : estimate.online,
+        usualAnswerSeconds: estimate === null || estimate.usualMs === null ? null : Math.round(estimate.usualMs / 1000),
       };
       return { content: [{ type: 'text', text: JSON.stringify(structured, null, 2) }], structuredContent: structured };
     },

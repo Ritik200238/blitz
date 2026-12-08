@@ -25,6 +25,15 @@ export const ckbText = (units: number | undefined): string => `${(units ?? 0) / 
 export const moneyText = ckbText;
 
 /** " 3 people online now, usually answered in about 12 s." Empty when the server sent no estimate. */
+/** 40 s, 3 min, 2 h: a wait in the unit a person would use. */
+export function waitText(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 90) return `${s} s`;
+  const min = Math.round(s / 60);
+  if (min < 90) return `${min} min`;
+  return `${Math.round((min / 60) * 10) / 10} h`;
+}
+
 function speedText(s: Step): string {
   if (s.online === undefined) return '';
   const who =
@@ -33,7 +42,7 @@ function speedText(s: Step): string {
       : s.demoOnline
         ? ' Nobody online now; our demo worker answers if nobody does'
         : ' Nobody online now';
-  const usual = s.usualMs === undefined ? ', not enough answers yet to say how fast' : `, usually answered in about ${Math.max(1, Math.round(s.usualMs / 1000))} s`;
+  const usual = s.usualMs === undefined ? ', not enough answers yet to say how fast' : `, usually answered in about ${waitText(s.usualMs)}`;
   return `${who}${usual}.`;
 }
 

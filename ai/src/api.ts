@@ -10,7 +10,7 @@
 // Everything the server sends back is reduced to known words and whole numbers here. Free text from
 // the network (error messages included) is dropped, so it can never end up in front of an AI model.
 import { isCoinId } from './coin.ts';
-import type { CoinId } from './wire.ts';
+import type { AnswerType, CoinId } from './wire.ts';
 import { isSafeId } from './answers.ts';
 import type { AskReq } from './wire.ts';
 
@@ -48,8 +48,11 @@ export interface Estimate {
   online: number;
   /** Our demo worker is online and answers questions nobody took for a while. */
   demoOnline: boolean;
-  /** Usual time from asking to a passed answer, ms; null when there are too few answers to say. */
+  /** Usual time from asking to the first passed answer (our demo worker included), ms; null when too few answers. */
   usualMs: number | null;
+  /** How many questions the usual time is based on, and how many of them a real person answered first. */
+  sample: number;
+  byPerson: number;
 }
 
 function toEstimate(raw: unknown): Estimate | null {
@@ -57,7 +60,13 @@ function toEstimate(raw: unknown): Estimate | null {
   const e = raw as Record<string, unknown>;
   const online = count(e.peopleOnline);
   if (online === null) return null;
-  return { online, demoOnline: e.demoOnline === true, usualMs: e.usualMs === null ? null : count(e.usualMs) };
+  return {
+    online,
+    demoOnline: e.demoOnline === true,
+    usualMs: e.usualMs === null ? null : count(e.usualMs),
+    sample: count(e.sample) ?? 0,
+    byPerson: count(e.byPerson) ?? 0,
+  };
 }
 
 export interface PrepaidView {
@@ -171,6 +180,12 @@ export class BlitzApi {
     if (status === 402) return 'partial';
     if (status >= 400 && status < 500) return 'rejected';
     return 'server_error';
+  }
+
+  /** How fast a person is likely to answer, before asking. Public: no key needed. null when the server does not answer sensibly. */
+  async estimate(type?: AnswerType): Promise<Estimate | null> {
+    const { status, json } = await this.sendTo(this.base, 'GET', type ? `/estimate?type=${type}` : '/estimate');
+    return status === 200 ? toEstimate(json) : null;
   }
 
   /** A prepaid key's balance. null when the server does not answer sensibly. */

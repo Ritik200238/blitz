@@ -30,6 +30,15 @@ export function useAskEstimate(type: AnswerType | null): AskEstimate | null {
   return estimate;
 }
 
+/** 40 s, 3 min, 2 h: a wait in the unit a person would use. */
+function waitWords(ms: number): string {
+  const sec = Math.max(1, Math.round(ms / 1000));
+  if (sec < 90) return `${sec} s`;
+  const min = Math.round(sec / 60);
+  if (min < 90) return `${min} min`;
+  return `${Math.round((min / 60) * 10) / 10} h`;
+}
+
 /** The two facts in plain words. */
 export function speedWords(e: AskEstimate): { online: string; usual: string } {
   const online =
@@ -41,7 +50,7 @@ export function speedWords(e: AskEstimate): { online: string; usual: string } {
   const usual =
     e.usualMs === null
       ? 'Not enough answers yet to say how fast'
-      : `Usually answered in about ${Math.max(1, Math.round(e.usualMs / 1000))} s`;
+      : `Usually answered in about ${waitWords(e.usualMs)}${e.byPerson < e.sample ? ' (some by our demo worker, when nobody else took it)' : ''}`;
   return { online, usual };
 }
 

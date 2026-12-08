@@ -27,8 +27,8 @@ const GOOD_TO_KNOW = [
     text: 'The coins you earn here have no real value yet. Everything else is real: the tasks, the checks and the one-second payments.',
   },
   {
-    title: 'A computer with Chrome or Edge',
-    text: 'The wallet runs inside the page, and phones cannot keep it running yet.',
+    title: 'Chrome on a computer or an Android phone',
+    text: 'The wallet runs inside the page. On a phone, keep Blitz on screen while you work: a phone pauses pages in the background.',
   },
   {
     title: 'Keep the page open to be paid',

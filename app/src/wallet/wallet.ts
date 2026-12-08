@@ -56,7 +56,7 @@ const BOOT_LIMIT_MS = 120_000;
 const MAX_FAILED_CHECKS = 5;
 
 const PLAIN = {
-  unsupported: 'This browser cannot run the wallet on this page. Please use an up-to-date Chrome, Edge or Firefox on a computer.',
+  unsupported: 'This browser cannot run the wallet on this page. Please use an up-to-date Chrome, on a computer or an Android phone.',
   secondTab: 'Your wallet is already open in another tab. Close the other tab, then try again here.',
   damagedKeys: 'The wallet saved in this browser is damaged and cannot be opened. Nothing was changed.',
   watcherDown: 'The safety watcher cannot be reached right now, so the wallet did not start. Please try again in a minute.',

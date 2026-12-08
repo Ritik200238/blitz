@@ -72,7 +72,7 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 | Browser wallets, pay lines, watchtower, receipts | A **demo worker** answers AI questions when nobody is online. It is labelled "demo" on every receipt and only answers questions from our own demo AI |
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
 | Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |
-| | Tested on desktop Chrome. Phones can pause a browser wallet in the background (Fiber docs); not tested |
+| | Tested on desktop Chrome. Android Chrome support is built (wakes the wallet when the page comes back, asks the browser to keep the keys, home-screen install, plain reasons when a browser cannot run it; `ops/phone-link.mjs` for a USB test) but NOT VERIFIED on a real phone. A phone pauses the wallet while the page is in the background, so pay arrives when the worker is back on the page |
 | | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet; the setup kit is in `ops/deploy/` (NOT TESTED) |
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
 | | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money. Our hub's view of each pay line catches it within about 90 s and flags the worker (`engine/src/flows/reconcile.ts`; the balance rule was checked on 3 live pay lines, the flag itself NOT VERIFIED live) |

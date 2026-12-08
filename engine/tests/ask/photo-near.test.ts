@@ -194,6 +194,34 @@ describe('who sees photo tasks', () => {
   });
 });
 
+describe('plain pictures and stuck payments', () => {
+  it('two different pictures with no detail are not called the same; an exact copy still is', async () => {
+    const one = await photoQuestion();
+    const two = await photoQuestion();
+    const a = await photoWorker();
+    const b = await photoWorker();
+    const plain = (v: number) => makePhoto({ pixels: new Uint8Array(320 * 240 * 4).fill(v) }).bytes;
+    await startTask(a, one.taskId);
+    await startTask(b, two.taskId);
+    expect((await upload(a, one.taskId, plain(10))).status).toBe(200);
+    expect((await upload(b, two.taskId, plain(10))).status).toBe(409);
+    expect((await upload(b, two.taskId, plain(200))).status).toBe(200);
+  });
+
+  it('no photo outlives twice the keeping time, even when its payment never finished', async () => {
+    const { taskId } = await photoQuestion();
+    const w = await photoWorker();
+    await startTask(w, taskId);
+    const p = (await (await upload(w, taskId, makePhoto().bytes)).json()) as PhotoRes;
+    await answerTask(w, taskId, { value: true, photoId: p.photoId });
+    deleteOldPhotos(now() + (2 * PHOTO_RULES.keepDays - 1) * 24 * 60 * 60_000);
+    const kept = () => (getDb().prepare('SELECT delete_reason FROM photos WHERE id = ?').get(p.photoId) as { delete_reason: string | null }).delete_reason;
+    expect(kept()).toBeNull();
+    deleteOldPhotos(now() + (2 * PHOTO_RULES.keepDays + 1) * 24 * 60 * 60_000);
+    expect(kept()).toBe('max_age');
+  });
+});
+
 describe('a photo task is held longer', () => {
   it('stays with the person who opened it for 15 minutes, not 5', async () => {
     const { taskId } = await photoQuestion();

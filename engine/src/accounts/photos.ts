@@ -26,6 +26,8 @@ export const CLOCK_SLACK_MS = 5 * 60_000;
 export const SAME_PHOTO_BITS = 4;
 /** Retakes allowed per person per task, so one person cannot fill our disk. (our choice) */
 export const MAX_UPLOADS_PER_TASK = 8;
+/** No photo is kept longer than this, whatever happened to its payment. */
+export const MAX_KEEP_DAYS = 2 * PHOTO_RULES.keepDays;
 /** A photo nobody's answer used is deleted after this long. */
 export const UNUSED_PHOTO_MS = 60 * 60_000;
 const MIN_SIDE = 160;
@@ -132,6 +134,16 @@ export function dHash(rgba: Uint8Array, width: number, height: number): string {
   return bits.toString(16).padStart(16, '0');
 }
 
+/**
+ * A picture with almost no detail (a plain wall, the sky, a dark night) hashes to nearly all 0s or all 1s, so two
+ * honest, different photos would look "the same". Such a hash is not compared; the exact-copy check still is.
+ */
+const MIN_DETAIL_BITS = 8;
+export function hasDetail(dhash: string): boolean {
+  const ones = hammingDistance(dhash, '0000000000000000');
+  return ones >= MIN_DETAIL_BITS && ones <= 64 - MIN_DETAIL_BITS;
+}
+
 export function hammingDistance(a: string, b: string): number {
   let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
   let n = 0;
@@ -201,12 +213,14 @@ export function savePhoto(w: WorkerRow, taskId: string, body: Uint8Array, takenA
   const exact = db.prepare(`SELECT 1 FROM photos WHERE sha256 = @sha AND ${others}`).get({ sha: sha256, task: taskId, w: w.id });
   const near =
     exact ??
-    (db.prepare(`SELECT dhash FROM photos WHERE ${others}`).all({ task: taskId, w: w.id }) as { dhash: string }[]).find(
-      (p) => hammingDistance(p.dhash, fp.dhash) <= SAME_PHOTO_BITS,
-    );
+    (hasDetail(fp.dhash)
+      ? (db.prepare(`SELECT dhash FROM photos WHERE ${others}`).all({ task: taskId, w: w.id }) as { dhash: string }[]).find(
+          (p) => hammingDistance(p.dhash, fp.dhash) <= SAME_PHOTO_BITS,
+        )
+      : undefined);
   if (near) {
     logEvent('photo.refused', { workerId: w.id, taskId }, { why: exact ? 'same_bytes' : 'looks_same' });
-    return fail(409, 'photo_seen', 'This photo was sent before. Please take a new photo for this task.');
+    return fail(409, 'photo_seen', 'This looks like a photo that was sent before. Please take your own, from where you stand, a little differently.');
   }
 
   const id = newId('ph');
@@ -246,6 +260,7 @@ const DAY_MS = 24 * 60 * 60_000;
  *  - paid: PHOTO_RULES.keepDays after the payment (the AI has had it; it keeps its own copy)
  *  - not paid and never will be: the answer failed, or the task ended without paying this answer
  *  - never used by an answer: after UNUSED_PHOTO_MS
+ *  - anything older than MAX_KEEP_DAYS (a payment that never finished must not keep a picture for ever)
  */
 export function deleteOldPhotos(at: number = now()): number {
   const db = getDb();
@@ -261,13 +276,14 @@ export function deleteOldPhotos(at: number = now()): number {
        AND (answer_id IS NULL OR answer_id NOT IN (SELECT answer_id FROM payments WHERE state != 'failed'))`,
     ],
     ['unused', 'answer_id IS NULL AND created_at <= @unusedBefore'],
+    ['max_age', 'created_at <= @oldest'],
   ];
   let deleted = 0;
   db.transaction(() => {
     for (const [why, where] of rules) {
       const r = db
         .prepare(`UPDATE photos SET data = NULL, deleted_at = @at, delete_reason = @why WHERE data IS NOT NULL AND ${where}`)
-        .run({ at, why, paidBefore: at - PHOTO_RULES.keepDays * DAY_MS, unusedBefore: at - UNUSED_PHOTO_MS });
+        .run({ at, why, paidBefore: at - PHOTO_RULES.keepDays * DAY_MS, unusedBefore: at - UNUSED_PHOTO_MS, oldest: at - MAX_KEEP_DAYS * DAY_MS });
       deleted += r.changes;
     }
   })();

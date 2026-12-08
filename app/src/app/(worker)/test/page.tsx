@@ -47,7 +47,10 @@ function TestFlow() {
   const startRef = useArrivalFocus();
 
   // Each new screen of this page (intro, questions, result) is read from its top.
-  useEffect(() => window.scrollTo({ top: 0 }), [phase.name]);
+  // Braces matter: newer Chrome's scrollTo returns a promise, and React would try to call it as a clean-up.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [phase.name]);
 
   // Someone who already passed has no business here, unless they are looking at their result.
   const alreadyPassed = worker?.testState === 'passed' && phase.name !== 'result';
@@ -231,9 +234,11 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
           </span>
           {score}
         </p>
-        <h1 id="result-title" className="mt-2 text-3xl font-black tracking-tight sm:text-4xl" role="status">
-          You passed. Paid tasks are open.
-        </h1>
+        <div role="status">
+          <h1 id="result-title" className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
+            You passed. Paid tasks are open.
+          </h1>
+        </div>
 
         {denied && worker ? (
           <div className="mt-6">
@@ -263,9 +268,11 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
     return (
       <section aria-labelledby="result-title" className="anim-rise">
         <p className="text-sm font-semibold text-ink-3">{score}</p>
-        <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl" role="status">
-          Not quite. You can try again.
-        </h1>
+        <div role="status">
+          <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">
+            Not quite. You can try again.
+          </h1>
+        </div>
         <p className="mt-3 text-lg leading-8 text-ink-2">
           The test needs all {res.total} right. You have{' '}
           <strong className="font-semibold text-ink">
@@ -289,9 +296,11 @@ function OutOfTries({ score }: { score?: string }) {
   return (
     <section aria-labelledby="result-title" className="anim-rise">
       {score && <p className="text-sm font-semibold text-ink-3">{score}</p>}
-      <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl" role="status">
-        Thank you for trying
-      </h1>
+      <div role="status">
+        <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">
+          Thank you for trying
+        </h1>
+      </div>
       <div className="mt-3 space-y-3 text-lg leading-8 text-ink-2">
         <p>
           The test needs all {TEST_QUESTIONS} answers right, and both tries are used. So this wallet cannot take

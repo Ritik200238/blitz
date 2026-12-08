@@ -16,9 +16,9 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       <p className="text-brand">
         <Wordmark />
       </p>
-      <h1 className="mt-6 text-3xl font-black tracking-tight" role="alert">
-        This screen hit a problem
-      </h1>
+      <div role="alert">
+        <h1 className="mt-6 text-3xl font-black tracking-tight">This screen hit a problem</h1>
+      </div>
       <p className="mt-3 leading-7 text-ink-2">
         It is a fault in the page, not something you did. Your wallet and everything you earned are saved in this
         browser and are not affected.

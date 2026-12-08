@@ -157,6 +157,22 @@ export function paymentView(paymentId: string): PaymentView | null {
   return r ? toPaymentView(r) : null;
 }
 
+/**
+ * Every paid payment, newest paid first, for the public receipts list. The cursor is "<paidAt>.<id>" of the
+ * last row shown. Only what each receipt page already shows publicly.
+ */
+export function paidPaymentViews(opts: { peopleOnly: boolean; after: { paidAt: number; id: string } | null; limit: number }): PaymentView[] {
+  const where = [
+    "p.state = 'paid'",
+    opts.peopleOnly ? 'w.is_demo = 0' : '1',
+    opts.after ? '(p.paid_at < @at OR (p.paid_at = @at AND p.id < @id))' : '1',
+  ].join(' AND ');
+  const rows = getDb()
+    .prepare(`${PAYMENT_JOIN} WHERE ${where} ORDER BY p.paid_at DESC, p.id DESC LIMIT @limit`)
+    .all({ at: opts.after?.paidAt ?? 0, id: opts.after?.id ?? '', limit: opts.limit }) as PaymentJoinRow[];
+  return rows.map(toPaymentView).filter((p): p is PaymentView => p !== null);
+}
+
 /** One worker's payments, newest first. */
 export function paymentViewsForWorker(workerId: string, limit = 200): PaymentView[] {
   const rows = getDb()

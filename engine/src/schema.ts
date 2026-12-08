@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS payments_worker ON payments(worker_id, state);
 CREATE INDEX IF NOT EXISTS payments_hash ON payments(payment_hash);
 CREATE INDEX IF NOT EXISTS payments_task ON payments(task_id);
+CREATE INDEX IF NOT EXISTS payments_paid ON payments(state, paid_at); -- the public receipts list
 
 CREATE TABLE IF NOT EXISTS ai_clients (
   id TEXT PRIMARY KEY,                       -- 'ai_' + random

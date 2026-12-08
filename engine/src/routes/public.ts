@@ -1,7 +1,7 @@
 // Public routes, mounted at /api. No login: only things anyone may see.
 import { Hono } from 'hono';
-import type { ConfigRes, ReceiptRes, SwapProof } from '../contract.ts';
-import { paymentView } from '../accounts/views.ts';
+import { RECEIPTS_PAGE_SIZE, type ConfigRes, type ReceiptRes, type ReceiptsRes, type SwapProof } from '../contract.ts';
+import { paidPaymentViews, paymentView } from '../accounts/views.ts';
 import { config } from '../config.ts';
 import { getDb } from '../db.ts';
 import { fail, isPaused } from '../session.ts';
@@ -22,6 +22,51 @@ publicRoutes.get('/config', (c) =>
     paused: isPaused(),
   }),
 );
+
+/** "<paidAt>.<id>" -> parts, or null for anything else (a bad cursor just starts from the top). */
+function readCursor(raw: string | undefined): { paidAt: number; id: string } | null {
+  const m = raw ? /^(\d{1,15})\.([A-Za-z0-9_-]{1,64})$/.exec(raw) : null;
+  return m ? { paidAt: Number(m[1]), id: m[2]! } : null;
+}
+
+/** Totals change only when a payment is paid: worked out at most every few seconds, not per visitor. */
+const TOTALS_MS = 5_000;
+let totalsCache: { at: number; peopleOnly: boolean; totals: ReceiptsRes['totals'] }[] = [];
+
+function receiptTotals(peopleOnly: boolean): ReceiptsRes['totals'] {
+  const at = Date.now();
+  const hit = totalsCache.find((t) => t.peopleOnly === peopleOnly && at - t.at < TOTALS_MS);
+  if (hit) return hit.totals;
+  const db = getDb();
+  const scope = peopleOnly ? 'AND w.is_demo = 0' : '';
+  const sums = db
+    .prepare(
+      `SELECT COUNT(*) AS paid, COALESCE(SUM(p.amount), 0) AS amount,
+              COALESCE(SUM(w.is_demo = 0), 0) AS byPeople, COALESCE(SUM(w.is_demo = 1), 0) AS byDemo
+         FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.state = 'paid' ${scope}`,
+    )
+    .get() as { paid: number; amount: number; byPeople: number; byDemo: number };
+  const timed = (db.prepare(`SELECT COUNT(*) AS n FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.state = 'paid' AND p.pay_ms IS NOT NULL ${scope}`).get() as { n: number }).n;
+  // The lower middle value: for an even count this is one of the two middle times, never an average of them.
+  const median = timed === 0 ? null : (db
+    .prepare(`SELECT p.pay_ms AS ms FROM payments p JOIN workers w ON w.id = p.worker_id WHERE p.state = 'paid' AND p.pay_ms IS NOT NULL ${scope} ORDER BY p.pay_ms LIMIT 1 OFFSET ?`)
+    .get(Math.floor((timed - 1) / 2)) as { ms: number }).ms;
+  const totals = { ...sums, medianPayMs: median };
+  totalsCache = [...totalsCache.filter((t) => t.peopleOnly !== peopleOnly), { at, peopleOnly, totals }];
+  return totals;
+}
+
+/** Every paid task, newest first. Public, like each receipt: anyone can browse what was really paid. */
+publicRoutes.get('/receipts', (c) => {
+  const peopleOnly = c.req.query('people') === '1';
+  const receipts = paidPaymentViews({ peopleOnly, after: readCursor(c.req.query('after')), limit: RECEIPTS_PAGE_SIZE });
+  const last = receipts.length === RECEIPTS_PAGE_SIZE ? receipts[receipts.length - 1]! : null;
+  return c.json<ReceiptsRes>({
+    receipts,
+    next: last && last.paidAt !== null ? `${last.paidAt}.${last.id}` : null,
+    totals: receiptTotals(peopleOnly),
+  });
+});
 
 /**
  * A receipt for one finished payment. Public so anyone can check that real tasks were really paid.

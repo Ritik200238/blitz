@@ -239,6 +239,16 @@ export interface SwapProof {
 /** proof is null when a piece is missing (payments made before proofs were kept). */
 export interface ReceiptRes { payment: PaymentView; workerPubkey: string; proof: SwapProof | null }
 
+/** GET /api/receipts?people=1&after=<cursor>: every paid task, newest first, for anyone to browse. */
+export const RECEIPTS_PAGE_SIZE = 30;
+export interface ReceiptsRes {
+  receipts: PaymentView[];
+  /** Pass as `after` for the next page; null when there is no more. */
+  next: string | null;
+  /** Over all paid payments (with people=1: only those paid to real people, not the demo worker). */
+  totals: { paid: number; amount: number; medianPayMs: number | null; byPeople: number; byDemo: number };
+}
+
 // ---- "Ask a human" (AI side). Calls send `Authorization: Bearer <api key>`. ----
 export interface AskReq {
   question: string;

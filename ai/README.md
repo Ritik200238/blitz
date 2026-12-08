@@ -133,9 +133,10 @@ money, checks the receipt): `npm run e2e:mcp`.
 | `AI_RPC_TOKEN` | only if the node needs one | none |
 | `AI_SERVICE_PORT` | demo AI program port | `8450` |
 | `AI_SERVICE_TOKEN` | if set, callers must send it | none |
-| `AI_MAX_PER_PAYMENT_CKB` | limit for one payment | `1` |
-| `AI_MAX_PER_HOUR_CKB` | limit for one hour, with fees | `10` |
-| `AI_MAX_FEE_CKB` | most one payment may cost in fees | `0.01` |
+| `AI_COIN` | the coin to ask and pay in: `ckb`, `rusd` or `cwbtc` (`ops/write-env.mjs` sets it) | `ckb` |
+| `AI_MAX_PER_PAYMENT` | limit for one payment, in whole coins (old name `AI_MAX_PER_PAYMENT_CKB` still works) | `1` (RUSD: `0.2`) |
+| `AI_MAX_PER_HOUR` | limit for one hour, with fees, in whole coins | `10` (RUSD: `2`) |
+| `AI_MAX_FEE` | most one payment may cost in fees, in whole coins | `0.01` |
 | `BLITZ_APP_URL` | the app, for receipt links (MCP server) | `http://localhost:3000` |
 
 Make a key (shown once; only its hash is stored). Use `--demo` for the demo AI that serves judges:

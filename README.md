@@ -7,7 +7,7 @@ natural, which reply sounds polite, how many items are in this line. The person 
 answer passes its check, in about a tenth of a second, with no minimum payout.
 
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
-**Practice money (CKB testnet) only.**
+**Testnet only:** pay is in test dollars (RUSD, a dollar coin on CKB testnet) or practice CKB. Not real money yet.
 
 ## What you can do with it
 
@@ -28,7 +28,7 @@ Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Netwo
 
 ## Why this needs Fiber
 
-A task is worth 0.3 to 0.5 practice coins (3 to 5 US cents at our demo rate). Card and bank payouts
+A task pays 3 to 5 US cents, in a dollar coin (RUSD) sent over Fiber. Card and bank payouts
 cannot move amounts that small one at a time, and nobody waits a week for 3 cents. A Fiber payment
 channel can: each payment settles off-chain in about 100 ms, for a fee of a fraction of a cent.
 
@@ -49,6 +49,7 @@ included, has to be trusted for that part.
 | `get_payment` preimage | `engine/src/flows/payout.ts`, `ai/` | Proof of payment, and the key that opens the answer |
 | Standalone watchtower | `ops/watch-door.mjs`, `app/src/wallet/` | A separate node watches every worker's pay line while their tab is closed |
 | Native nodes (fnn v0.10.1) | `ops/` | Our hub, the watchtower, the demo AI's wallet and the demo worker's wallet |
+| Tokens over Fiber (`udt_whitelist`, `funding_udt_type_script`, `udt_type_script`) | `engine/src/coin.ts`, `app/src/wallet/`, `ops/lib/coins.mjs` | Pay lines and invoices in a dollar coin, so a worker earns dollars, not a coin whose price moves. Every invoice's coin is checked before paying, and on the receipt |
 
 ## What we measured (testnet, one Windows PC, 7–8 Dec 2026)
 
@@ -66,7 +67,8 @@ Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/test
 
 | Real | Simulated or limited |
 |---|---|
-| Every payment is a real Fiber payment on CKB testnet | The money is testnet practice money. The dollar figures use a fixed demo rate (1 CKB = $0.10) |
+| Every payment is a real Fiber payment on CKB testnet | The money is testnet money: RUSD test dollars (worth nothing off testnet) or practice CKB. In CKB mode, dollar figures use the real CKB price set in `USD_PER_CKB` (about $0.0009) |
+| Paying in RUSD or cWBTC over Fiber: pay lines, invoices, coin checks | Token pay lines to the **browser** wallet: NOT VERIFIED live yet (native nodes: 0.12 s per token payment in our spike). Workers cannot turn RUSD into local money yet |
 | Browser wallets, pay lines, watchtower, receipts | A **demo worker** answers AI questions when nobody is online. It is labelled "demo" on every receipt and only answers questions from our own demo AI |
 | The AI pays from its own wallet with a spending limit | The demo AI's questions are written by us |
 | Checks: test task, hidden known-answer checks, majority agreement | The Hindi and Hinglish tasks still need review by a native speaker |
@@ -91,6 +93,23 @@ cd ../engine && npm install && npm start      # our server on 127.0.0.1:8460
 cd ../app && npm install && npm run dev       # the screens on http://localhost:3000
 cd ../ops && node demo-worker.mjs             # optional: answers demo-AI questions when nobody is online
 ```
+
+### Paying in a dollar coin
+
+Set the coin in `ops/.env` (one line), then run the steps above again from `setup-nodes.mjs`:
+
+```
+PAY_COIN=rusd     # test dollars. Or cwbtc (a test token with a faucet), or ckb (the default)
+```
+
+- `setup-nodes.mjs` adds both tokens to every node's token list (restart the nodes after).
+- `fund.mjs` gets CKB as before. **cWBTC:** it claims 100 from the cWBTC faucet for the hub and the AI.
+  **RUSD:** its faucet only fills a wallet such as JoyID, so the script prints where to send it:
+  claim at https://testnet0815.stablepp.xyz/faucet, then send most to the hub and at least 5 to the AI.
+- `open-ai-channel.mjs` opens the AI's pay line in that coin (5 RUSD or 50 cWBTC by default).
+- `write-env.mjs` passes the coin to the server, the screens and the AI. Restart `npm run dev` after.
+- Leave `START_COINS_CKB` unset in `engine/.env`: a token pay line locks 185 CKB, so workers get 250.
+  The server refuses to start with less.
 
 Ask a person as an AI (from `ai/`, after `npm install` and an API key, see `ai/README.md`):
 

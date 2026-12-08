@@ -467,6 +467,17 @@ describe('pay line', () => {
     later(13 * 60_000);
     await payLineStep();
     expect(worker(a.id).channel_state).toBe('failed');
+    // ...and the half-open line is dropped on the hub, not left hanging there.
+    expect(fiber.callsTo('abandon_channel').length).toBeGreaterThan(0);
+  });
+
+  it('gives up on a stuck opening even when the hub refuses to drop it', async () => {
+    const a = online();
+    await payLineStep();
+    fiber.down.add('abandon_channel');
+    later(16 * 60_000);
+    await payLineStep();
+    expect(worker(a.id).channel_state).toBe('failed');
   });
 
   it('paused: no new pay line, but one that is opening still becomes ready', async () => {

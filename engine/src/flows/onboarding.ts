@@ -490,7 +490,14 @@ async function watchOpening(): Promise<void> {
       }
       openFailed(w, w.channel_attempts, why);
     } else if (age > OPEN_GIVE_UP_MS) {
-      // Still half-open. We do not abandon it on the hub (not something we tested); we only stop waiting.
+      // Still half-open. Drop it on the hub too, or it hangs there for good (seen live: one stayed 7 hours).
+      for (const ch of channels) {
+        try {
+          await hub.abandonChannel(ch.channel_id);
+        } catch {
+          /* the node refuses when the funding may already be on its way: then it is left to finish */
+        }
+      }
       getDb().prepare("UPDATE workers SET channel_state = 'failed', channel_error = ? WHERE id = ?").run('the pay line did not become ready in time', w.id);
       logEvent('payline.failed', { workerId: w.id }, { error: 'not ready in time', seconds: Math.round(age / 1000), final: false });
     }

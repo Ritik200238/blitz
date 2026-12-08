@@ -136,6 +136,9 @@ export class FakeFiber {
       }
       case 'shutdown_channel':
         return null;
+      case 'abandon_channel':
+        for (const [peer, list] of this.channels) this.channels.set(peer, list.filter((c) => c.channel_id !== p.channel_id));
+        return null;
       case 'open_channel': {
         const err = this.openErrors.shift();
         if (err) throw new RpcError('rpc', method, err, -32000);

@@ -125,6 +125,11 @@ export interface Hub {
   openChannel(p: OpenChannelParams): Promise<{ temporary_channel_id: string }>;
   /** Close without the peer's help (fnn shutdown_channel, force). Used only for a restored wallet (flows/recover.ts). */
   forceCloseChannel(channelId: string): Promise<void>;
+  /**
+   * Drop a channel that is still being opened (fnn abandon_channel). The node itself refuses once coins could be
+   * at stake (our funding signature sent, or the funding on-chain), so calling it can never lose money.
+   */
+  abandonChannel(channelId: string): Promise<void>;
   /** Open channels, optionally only those with one peer. `includeClosed` adds the closed ones. */
   listChannels(filter?: { pubkey?: string; includeClosed?: boolean }): Promise<FiberChannel[]>;
   /** Channels still being opened, plus those whose opening failed (they carry failure_detail). */
@@ -168,6 +173,10 @@ export function makeHub(call: RpcCall): Hub {
 
     forceCloseChannel: async (channelId) => {
       await call('shutdown_channel', [{ channel_id: channelId, force: true }]);
+    },
+
+    abandonChannel: async (channelId) => {
+      await call('abandon_channel', [{ channel_id: channelId }]);
     },
 
     listChannels: async (filter = {}) => {

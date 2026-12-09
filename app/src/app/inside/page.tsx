@@ -311,7 +311,7 @@ export default function InsidePage() {
       <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-black text-ink">What is happening right now</h1>
+            <h1 className="text-5xl font-extrabold text-ink">What is happening right now</h1>
             <p className="mt-1 max-w-2xl text-ink-2">Everything here is live and uses test money. This page can only look: nothing on it can pay, pause or change anything.</p>
           </div>
           <nav className="flex gap-4 text-sm font-medium text-ink-2" aria-label="Other pages">
@@ -334,7 +334,7 @@ export default function InsidePage() {
             </p>
 
             <section className={CARD} aria-labelledby="h-numbers">
-              <h2 id="h-numbers" className="text-xl font-black text-ink">The numbers</h2>
+              <h2 id="h-numbers" className="text-3xl font-extrabold text-ink">The numbers</h2>
               <p className="mb-3 text-sm text-ink-2">Counted from our own records of every answer and every payment. Pay time is measured from the moment our server starts a payment to the moment it has arrived.</p>
               {summary ? (
                 <div className="flex flex-col gap-4">
@@ -357,7 +357,7 @@ export default function InsidePage() {
             </section>
 
             <section className={CARD} aria-labelledby="h-funnel">
-              <h2 id="h-funnel" className="text-xl font-black text-ink">Sign-up funnel (last 7 days, today included)</h2>
+              <h2 id="h-funnel" className="text-3xl font-extrabold text-ink">Sign-up funnel (last 7 days, today included)</h2>
               <p className="mb-3 text-sm text-ink-2">How many new people reach each step, from making a wallet to their first pay, and how long each step usually takes. Our demo robot is left out. Visits are a rough count, one per browser per day: nothing about a visitor is kept.</p>
               {funnel ? (
                 <div className="flex flex-col gap-5">
@@ -375,7 +375,7 @@ export default function InsidePage() {
             </section>
 
             <section className={CARD} aria-labelledby="h-feed">
-              <h2 id="h-feed" className="text-xl font-black text-ink">Live feed</h2>
+              <h2 id="h-feed" className="text-3xl font-extrabold text-ink">Live feed</h2>
               <p className="mb-2 text-sm text-ink-2">Each line is one thing that just happened: a worker joined, an answer passed its check, a payment arrived. Workers are shown by a short wallet id. Answers are never shown here.</p>
               {feed.length === 0
                 ? <p className="text-sm text-ink-3">Nothing has happened yet. Do a task in another tab and watch it appear here.</p>
@@ -384,14 +384,14 @@ export default function InsidePage() {
             </section>
 
             <section className={CARD} aria-labelledby="h-lines">
-              <h2 id="h-lines" className="text-xl font-black text-ink">Pay lines</h2>
+              <h2 id="h-lines" className="text-3xl font-extrabold text-ink">Pay lines</h2>
               <p className="mb-3 text-sm text-ink-2">A pay line is an open money link between our server and one worker or one AI. Money moves along it in under a second. &ldquo;Our side&rdquo; is what we can still pay out; &ldquo;their side&rdquo; is what they hold.</p>
               {payLines ? <PayLines data={payLines} /> : <p className="text-sm text-ink-3">Asking our server&apos;s wallet…</p>}
               <Hood>pay line = Fiber payment channel; our server = our hub node. Read live with <code>list_channels</code>, <code>list_peers</code> and <code>node_info</code>, through a client that refuses every method that is not a read. An AI pays a worker through our server: AI → hub → worker.</Hood>
             </section>
 
             <section className={CARD} aria-labelledby="h-watcher">
-              <h2 id="h-watcher" className="text-xl font-black text-ink">Safety watcher</h2>
+              <h2 id="h-watcher" className="text-3xl font-extrabold text-ink">Safety watcher</h2>
               <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in. What it collects from a pay line closed by force lands in its own wallet (that is how Fiber&apos;s watchtower works today), so our server reads the exact amount from the chain and sends the same back to the worker&apos;s address.</p>
               {watcher ? (
                 <div className="flex flex-col gap-2">

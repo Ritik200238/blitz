@@ -73,7 +73,7 @@ function Earnings() {
 
   return (
     <section aria-labelledby="earnings-title">
-      <h1 id="earnings-title" className="text-3xl font-black tracking-tight sm:text-4xl">
+      <h1 id="earnings-title" className="text-5xl font-extrabold sm:text-6xl">
         Earnings
       </h1>
       <p className="mt-2 leading-7 text-ink-2">
@@ -104,7 +104,7 @@ function Earnings() {
         <Trust worker={worker} />
         {worker.inviteCode && (
           <Card>
-            <h2 className="font-semibold">Invite a friend</h2>
+            <h2 className="text-2xl font-extrabold">Invite a friend</h2>
             <p className="mt-1 text-sm leading-6 text-ink-2">
               Share your own link. We count who joins by it, so you can see it worked. There is no reward for
               invites yet.
@@ -121,7 +121,7 @@ function Earnings() {
         )}
 
         <div className="pt-4">
-          <h2 className="text-xl font-black tracking-tight">Receipts</h2>
+          <h2 className="text-3xl font-extrabold">Receipts</h2>
           <p className="mt-1 text-sm leading-6 text-ink-2">
             Every payment has a public receipt you can share. It shows the question, your answer and how fast you
             were paid.
@@ -164,7 +164,7 @@ function Earnings() {
         </div>
 
         <div className="pt-4">
-          <h2 className="text-xl font-black tracking-tight">Where your money is</h2>
+          <h2 className="text-3xl font-extrabold">Where your money is</h2>
           <p className="mt-1 flex items-start gap-2 text-sm leading-6 text-ink-2">
             <ShieldIcon className="mt-0.5 size-5 text-money" />
             <span>
@@ -219,7 +219,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
     return (
       <Card>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 className="font-semibold">Hourly pay</h2>
+          <h2 className="text-2xl font-extrabold">Hourly pay</h2>
           <span className="rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-2">At our dollar prices</span>
         </div>
         {atDollar === null ? (
@@ -252,7 +252,7 @@ function Hourly({ earnings: e }: { earnings: EarningsView }) {
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="font-semibold">Hourly pay</h2>
+        <h2 className="text-2xl font-extrabold">Hourly pay</h2>
         <span className="rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-ink-2">
           {SCREEN_COIN.usdPerCoin === 1 ? 'In test dollars' : 'At the real CKB price'}
         </span>
@@ -314,7 +314,7 @@ function Trust({ worker }: { worker: WorkerView }) {
   }
   return (
     <Card>
-      <h2 className="font-semibold">Trust</h2>
+      <h2 className="text-2xl font-extrabold">Trust</h2>
       <p className="mt-2 text-sm leading-6">
         Your level: <strong className="font-semibold">{TRUST_LEVELS.find((l) => l.level === worker.level.level)!.name}</strong>
         {worker.level.percent !== null && ` · ${worker.level.passed} good answers, ${worker.level.percent}%`}.{' '}

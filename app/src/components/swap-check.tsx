@@ -110,7 +110,7 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
 
   return (
     <section className="border-t-2 border-sunk mt-6 pt-5" aria-labelledby="swap-check-title">
-      <h2 id="swap-check-title" className="flex items-center gap-2 text-lg font-black tracking-tight">
+      <h2 id="swap-check-title" className="flex items-center gap-2 text-2xl font-extrabold">
         <ShieldIcon className="size-5 text-money" />
         Check it yourself
       </h2>

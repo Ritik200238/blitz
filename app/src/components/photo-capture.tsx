@@ -51,7 +51,7 @@ export function PhotoCapture({ taskId, onPhoto, onClosed, disabled }: PhotoCaptu
 
   return (
     <section aria-labelledby={`photo-${taskId}`} className="border-2 border-dashed border-line-strong p-4">
-      <h3 id={`photo-${taskId}`} className="font-semibold">
+      <h3 id={`photo-${taskId}`} className="text-2xl font-extrabold">
         Add a photo as proof
       </h3>
       <p className="mt-1 text-sm leading-6 text-ink-2">

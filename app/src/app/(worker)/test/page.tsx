@@ -82,7 +82,7 @@ function TestFlow() {
     return (
       <section aria-labelledby="test-title">
         <p className="text-sm font-semibold text-ink-3">Step 1 of 2, before paid tasks</p>
-        <h1 id="test-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">
+        <h1 id="test-title" className="mt-1 text-5xl font-extrabold sm:text-6xl">
           {secondTry ? 'One more try at the short test' : 'A short test first'}
         </h1>
         <p className="mt-3 text-lg leading-8 text-ink-2">
@@ -235,7 +235,7 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
           {score}
         </p>
         <div role="status">
-          <h1 id="result-title" className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">
+          <h1 id="result-title" className="mt-2 text-5xl font-extrabold sm:text-6xl">
             You passed. Paid tasks are open.
           </h1>
         </div>
@@ -269,7 +269,7 @@ function Result({ res, onRetry }: { res: TestPostRes; onRetry(): void }) {
       <section aria-labelledby="result-title" className="anim-rise">
         <p className="text-sm font-semibold text-ink-3">{score}</p>
         <div role="status">
-          <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">
+          <h1 id="result-title" className="mt-1 text-5xl font-extrabold sm:text-6xl">
             Not quite. You can try again.
           </h1>
         </div>
@@ -297,7 +297,7 @@ function OutOfTries({ score }: { score?: string }) {
     <section aria-labelledby="result-title" className="anim-rise">
       {score && <p className="text-sm font-semibold text-ink-3">{score}</p>}
       <div role="status">
-        <h1 id="result-title" className="mt-1 text-3xl font-black tracking-tight sm:text-4xl">
+        <h1 id="result-title" className="mt-1 text-5xl font-extrabold sm:text-6xl">
           Thank you for trying
         </h1>
       </div>

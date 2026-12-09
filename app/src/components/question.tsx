@@ -26,7 +26,7 @@ export function Question({ task, value, onChange, disabled, sendRef }: QuestionP
           <p dir="auto" className="mt-1 whitespace-pre-line break-words text-lg leading-8">{task.context}</p>
         </div>
       )}
-      <h2 id={titleId} className="break-words text-2xl font-black leading-snug tracking-tight">
+      <h2 id={titleId} className="break-words text-4xl font-extrabold leading-[1.05]">
         {task.question}
       </h2>
       {task.near && (

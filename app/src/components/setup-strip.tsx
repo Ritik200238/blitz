@@ -140,7 +140,7 @@ function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, wait
         <StepChip n={3} label="Paid in about a second" state="todo" />
       </ol>
 
-      <h2 id="setup-title" className="mt-4 font-semibold leading-6">
+      <h2 id="setup-title" className="mt-4 text-2xl font-extrabold">
         {title}
       </h2>
       <p className="mt-1 text-sm leading-6 text-ink-2">{why}</p>

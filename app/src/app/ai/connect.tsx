@@ -42,7 +42,7 @@ else console.log('no answer:', r.reason);`;
 
   return (
     <section id="connect" aria-labelledby="connect-title" className="scroll-mt-6">
-      <h2 id="connect-title" className="text-xl font-black text-ink">Connect your own AI</h2>
+      <h2 id="connect-title" className="text-3xl font-extrabold text-ink">Connect your own AI</h2>
       <p className="mt-1 text-ink-2">
         One call from your code, or one tool inside an assistant that speaks MCP. With a prepaid key you run no Fiber
         node; with your own node, the answer stays locked until your wallet pays. Keys are made by the Blitz team for now.

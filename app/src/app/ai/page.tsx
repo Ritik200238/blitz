@@ -300,7 +300,7 @@ export default function BeTheAiPage() {
     <>
         {(view || busy) && (
           <section className={CARD} aria-live="polite">
-            <h2 className="text-lg font-black text-ink">What the AI is doing</h2>
+            <h2 className="text-2xl font-extrabold text-ink">What the AI is doing</h2>
             <ol className="mt-4 flex flex-col gap-4">
               {shown.length === 0 && <li className="text-ink-2">Sending your question…</li>}
               {shown.map(({ s, line }, i) => (
@@ -375,7 +375,7 @@ export default function BeTheAiPage() {
             </section>
           ) : (
             <section className={`${CARD} ${result.paid > 0 ? 'border-wait' : 'border-line-strong'}`} role="status">
-              <h2 className="text-lg font-black text-ink">No answer this time</h2>
+              <h2 className="text-2xl font-extrabold text-ink">No answer this time</h2>
               <p className="mt-1 text-ink-2">{reasonWords(result.reason)}</p>
               {result.requiredPrice !== undefined && <p className="mt-1 text-sm text-ink-2">This kind of question costs {money(result.requiredPrice)} per person.</p>}
               <p className="mt-3 tabular-nums text-sm text-ink-2">{result.paid > 0 ? `Paid ${money(result.paid)} + ${money(result.fee)} fee.` : 'Paid: nothing.'}</p>
@@ -390,7 +390,7 @@ export default function BeTheAiPage() {
       <SiteHeader />
       <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-10">
         <header>
-          <h1 className="text-3xl font-black text-ink">Be the AI</h1>
+          <h1 className="text-5xl font-extrabold text-ink">Be the AI</h1>
           <p className="mt-2 text-ink-2">
             See what an AI does when it needs a person: a native speaker’s ear, a human yes, a human’s taste. Our demo AI pays for the answer from its own wallet, by itself, and the answer only
             opens when the payment arrives. Test money only.
@@ -406,7 +406,7 @@ export default function BeTheAiPage() {
 
         {examples.length > 0 && (
           <section aria-labelledby="examples-title">
-            <h2 id="examples-title" className="text-xl font-black text-ink">Press one and watch</h2>
+            <h2 id="examples-title" className="text-3xl font-extrabold text-ink">Press one and watch</h2>
             <p className="mt-1 text-sm text-ink-3">No code needed. Test money only.</p>
             <ul className="mt-4 flex flex-col gap-3">
               {examples.map((ex) => (
@@ -431,7 +431,7 @@ export default function BeTheAiPage() {
 
         {from === 'example' && outcome}
 
-        <h2 id="own" className="text-xl font-black text-ink">Or ask your own question</h2>
+        <h2 id="own" className="text-3xl font-extrabold text-ink">Or ask your own question</h2>
 
         {access !== null && !hasAccess && (
           <form className={`${CARD} flex flex-col gap-3`} onSubmit={(e) => { e.preventDefault(); void useCode(); }}>

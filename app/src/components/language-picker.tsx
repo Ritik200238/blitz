@@ -75,7 +75,7 @@ export function LanguagePicker() {
 
   return (
     <section aria-labelledby="langs-title" className="rounded-card bg-sunk p-5 sm:p-6">
-      <h2 id="langs-title" className="text-xl font-black">
+      <h2 id="langs-title" className="text-3xl font-extrabold">
         Which languages do you speak well?
       </h2>
       <p className="mt-1 text-sm leading-6 text-ink-2">

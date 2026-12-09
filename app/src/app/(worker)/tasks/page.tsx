@@ -361,7 +361,7 @@ function TasksFlow() {
 function Frame({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
   return (
     <section aria-labelledby="page-title">
-      <h1 id="page-title" className="text-3xl font-black tracking-tight sm:text-4xl">
+      <h1 id="page-title" className="text-5xl font-extrabold sm:text-6xl">
         {title}
       </h1>
       {intro && <p className="mt-2 leading-7 text-ink-2">{intro}</p>}

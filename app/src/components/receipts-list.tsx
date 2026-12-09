@@ -53,7 +53,7 @@ export function ReceiptsList() {
       <SiteHeader />
 
       <main className="mx-auto max-w-3xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
-        <h1 className="text-3xl font-black tracking-tight">Every paid task</h1>
+        <h1 className="text-5xl font-extrabold">Every paid task</h1>
         <p className="mt-2 leading-7 text-ink-2">
           Each one was a real Fiber payment to a person&rsquo;s browser wallet, in test money. Open any of them to
           see the receipt and check it in your own browser.

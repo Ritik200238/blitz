@@ -50,7 +50,7 @@ export default function JudgePage() {
       <SiteHeader />
       <main className="mx-auto flex w-full max-w-xl flex-col justify-center gap-6 px-5 py-10">
         <header>
-          <h1 className="text-3xl font-black text-ink">Try it yourself</h1>
+          <h1 className="text-5xl font-extrabold text-ink">Try it yourself</h1>
         </header>
 
         {phase.step === 'checking' && <p className={`${CARD} text-ink-2`} role="status">Checking your judge code…</p>}

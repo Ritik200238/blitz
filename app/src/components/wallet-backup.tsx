@@ -26,7 +26,7 @@ export function WalletBackup() {
 
   return (
     <div className="rounded-card border border-line bg-card p-5">
-      <h2 className="font-semibold">Back up this wallet</h2>
+      <h2 className="text-2xl font-extrabold">Back up this wallet</h2>
       <p className="mt-2 text-sm leading-6 text-ink-2">
         Your wallet lives only in this browser. Save its backup file, and you can open the same wallet in another
         browser. We never see the file.

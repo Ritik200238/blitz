@@ -30,7 +30,7 @@ export default function RestorePage() {
 
   return (
     <main className="mx-auto max-w-md px-4 py-10">
-      <h1 className="text-3xl font-black tracking-tight">Restore a wallet</h1>
+      <h1 className="text-5xl font-extrabold">Restore a wallet</h1>
       <p className="mt-3 leading-7 text-ink-2">
         Choose your backup file. This browser then opens that wallet. A wallet already here is kept, not deleted.
       </p>

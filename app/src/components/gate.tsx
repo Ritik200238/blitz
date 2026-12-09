@@ -71,7 +71,7 @@ function StartProgress() {
 
   return (
     <section aria-labelledby="start-title">
-      <h1 id="start-title" className="text-3xl font-black tracking-tight sm:text-4xl">
+      <h1 id="start-title" className="text-5xl font-extrabold sm:text-6xl">
         Getting you set up
       </h1>
       <p className="mt-2 text-ink-2">Three short steps. You do not need to do anything.</p>
@@ -175,7 +175,7 @@ function BlockerView({ blocker }: { blocker: Blocker }) {
   if (blocker.kind === 'second_tab') {
     return (
       <section aria-labelledby="blocker-title">
-        <h1 id="blocker-title" className="text-3xl font-black tracking-tight">
+        <h1 id="blocker-title" className="text-5xl font-extrabold">
           Blitz is already open in another tab
         </h1>
         <p className="mt-3 text-ink-2">
@@ -192,7 +192,7 @@ function BlockerView({ blocker }: { blocker: Blocker }) {
   if (blocker.kind === 'wallet_error') {
     return (
       <section aria-labelledby="blocker-title">
-        <h1 id="blocker-title" className="text-3xl font-black tracking-tight">
+        <h1 id="blocker-title" className="text-5xl font-extrabold">
           Your wallet could not start
         </h1>
         <p className="mt-3 text-ink-2">
@@ -213,7 +213,7 @@ function BlockerView({ blocker }: { blocker: Blocker }) {
 
   return (
     <section aria-labelledby="blocker-title">
-      <h1 id="blocker-title" className="text-3xl font-black tracking-tight">
+      <h1 id="blocker-title" className="text-5xl font-extrabold">
         We could not sign you in
       </h1>
       <Notice tone="bad" className="mt-6" title="What our server said">
@@ -255,7 +255,7 @@ function UnsupportedView() {
 
   return (
     <section aria-labelledby="blocker-title">
-      <h1 id="blocker-title" className="text-3xl font-black tracking-tight">
+      <h1 id="blocker-title" className="text-5xl font-extrabold">
         This browser cannot run your wallet
       </h1>
       <p className="mt-3 text-ink-2">Blitz pays you into a wallet that runs inside the page. {reason}</p>

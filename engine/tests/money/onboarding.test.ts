@@ -12,6 +12,7 @@ vi.hoisted(() => {
 const onChain = vi.hoisted(() => ({ ckb: 250 }));
 vi.mock('../../src/fiber/chain-balance.ts', () => ({
   onChainBalance: async (address: string) => ({ address, shannons: onChain.ckb * 1e8, blockNumber: 1, coin: 'ckb', coinUnits: null }),
+  plainCkbShannons: async () => onChain.ckb * 1e8,
 }));
 
 import { config } from '../../src/config.ts';

@@ -2,11 +2,16 @@
 // balance, before a token pay line can open. Runs in its own file because the pay coin is read at start-up.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const chain = vi.hoisted(() => ({ ckb: new Map<string, number>(), down: false }));
+const chain = vi.hoisted(() => ({ ckb: new Map<string, number>(), plain: new Map<string, number>(), down: false }));
 vi.mock('../../src/fiber/chain-balance.ts', () => ({
   onChainBalance: async (address: string) => {
     if (chain.down) throw new Error('chain down');
     return { address, shannons: Math.round((chain.ckb.get(address) ?? 0) * 1e8), blockNumber: 1, coin: 'cwbtc', coinUnits: 0 };
+  },
+  // Plain CKB only (no token cells), keyed by the lock's args.
+  plainCkbShannons: async (lock: { args: string }) => {
+    if (chain.down) throw new Error('chain down');
+    return Math.round((chain.plain.get(lock.args) ?? 0) * 1e8);
   },
 }));
 
@@ -31,6 +36,7 @@ beforeEach(() => {
   funder = new h.FakeFunder();
   funding.setFunderForTests(funder);
   chain.ckb.clear();
+  chain.plain.clear();
   chain.down = false;
 });
 afterEach(() => funding.setFunderForTests(null));
@@ -67,6 +73,69 @@ describe('top-up for a token pay line', () => {
     await ob.coinsStep();
     expect(funder.sends).toHaveLength(1);
     expect(h.events().map((e) => e.type)).toContain('coins.topped_up');
+  });
+
+  describe('after a token pay line closed', () => {
+    const argsOf = (id: string) => JSON.parse((db.getDb().prepare('SELECT lock_script FROM workers WHERE id = ?').get(id) as { lock_script: string }).lock_script).args as string;
+    const closed = async (over: Record<string, unknown> = {}) => {
+      const w = oldWorker({ coins_coin: 'cwbtc', channel_state: 'closed', channel_outpoint: '0x' + 'aa'.repeat(36), ...over });
+      const { noteSync } = await import('../../src/accounts/presence.ts');
+      noteSync(w.id);
+      chain.ckb.set(addressOf(w.id), 251); // the total looks like enough...
+      chain.plain.set(argsOf(w.id), 65); // ...but 186 of it sits in the token cell
+      return w;
+    };
+
+    it('tops up plain CKB once per closed line, so the new line can be joined', async () => {
+      const w = await closed();
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(1);
+      expect(funder.sends[0].outputs).toEqual([{ lock: expect.any(Object), shannons: 185 * h.CKB }]);
+      expect(row(w.id).coins_state).toBe('sent');
+      funder.commit(funder.sends[0].txHash);
+      await ob.coinsStep();
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(1);
+      expect(row(w.id).coins_state).toBe('confirmed');
+      // The next closed line of the same person gets its own top-up.
+      db.getDb().prepare('UPDATE workers SET channel_outpoint = ? WHERE id = ?').run('0x' + 'bb'.repeat(36), w.id);
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(2);
+    });
+
+    it('also covers a new line that was already tried and failed for want of plain CKB', async () => {
+      const w = await closed({ channel_state: 'failed', channel_attempts: 20 });
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(1);
+      expect(db.getDb().prepare('SELECT channel_state, channel_attempts FROM workers WHERE id = ?').get(w.id)).toEqual({ channel_state: 'none', channel_attempts: 0 });
+    });
+
+    it('sends nothing when the plain CKB is already enough', async () => {
+      const w = await closed();
+      chain.plain.set(argsOf(w.id), 200);
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(0);
+    });
+
+    it('waits while the money of a forced close is on its way back, or the page is closed', async () => {
+      const { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE } = await import('../../src/contract.ts');
+      await closed({ channel_error: FORCED_CLOSE_MESSAGE });
+      await closed({ channel_error: FORCED_CLOSE_STUCK_MESSAGE, channel_outpoint: '0x' + 'cc'.repeat(36) });
+      const gone = oldWorker({ coins_coin: 'cwbtc', channel_state: 'closed', channel_outpoint: '0x' + 'dd'.repeat(36) });
+      chain.plain.set(argsOf(gone.id), 0);
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(0);
+    });
+
+    it('a send that certainly failed is tried again', async () => {
+      const w = await closed();
+      funder.nextError = new funding.FundingError('no money', false);
+      await ob.coinsStep();
+      expect(row(w.id).coins_state).toBe('confirmed');
+      ob.resetOnboardingForTests();
+      await ob.coinsStep();
+      expect(funder.sends).toHaveLength(1);
+    });
   });
 
   it('never sends less than a CKB cell can hold', async () => {

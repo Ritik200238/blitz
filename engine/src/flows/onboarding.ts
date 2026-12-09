@@ -8,9 +8,9 @@
 //                                closed -> opening again (a new pay line, so pay still owed and new work can be paid)
 // All state lives in the database, so a restart continues where it stopped.
 import { inPayCoin, PAY } from '../coin.ts';
-import { FORCED_CLOSE_MESSAGE, UNITS_PER_COIN } from '../contract.ts';
+import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE, UNITS_PER_COIN } from '../contract.ts';
 import { config, TOKEN_START_MIN_CKB } from '../config.ts';
-import { onChainBalance } from '../fiber/chain-balance.ts';
+import { onChainBalance, plainCkbShannons } from '../fiber/chain-balance.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getFunder, FundingError, lockScriptProblem, type CoinOutput, type TxStatus } from '../fiber/funding.ts';
@@ -429,12 +429,94 @@ async function topUpForCoin(): Promise<void> {
   }
 }
 
+/**
+ * A token pay line closed (cash-out, or a forced close whose money came back): the wallet's CKB is back, but
+ * inside its token cell, which Fiber cannot use to join a new line (see plainCkbShannons). Seen live on testnet
+ * 2026-12-09: the new line was refused 14 times ("Funding failed"). Each closed line gets ONE top-up of plain
+ * CKB, only while the person's page is open and a new line is due, never while a forced close's money is still
+ * on its way back (the refund comes first).
+ */
+async function topUpForReopen(): Promise<void> {
+  if (!PAY.udt || sendHeldBecause()) return;
+  const db = getDb();
+  const at = now();
+  const due = workersWhere(
+    `${MAY_SET_UP} AND blocked = 0 AND coins_state = 'confirmed' AND coins_coin = ? AND channel_state IN ('closed', 'failed')
+       AND channel_outpoint IS NOT NULL AND COALESCE(channel_error, '') NOT IN (?, ?)
+       AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.worker_id = workers.id AND r.state IN ('due', 'sending', 'sent'))
+       AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = 'reopen_topup:' || workers.channel_outpoint)`,
+    PAY.id,
+    FORCED_CLOSE_MESSAGE,
+    FORCED_CLOSE_STUCK_MESSAGE,
+  )
+    // 'failed' with an old line's outpoint: a new line was already tried without enough plain CKB.
+    .filter((w) => syncedRecently(w.id, at) && (w.channel_state === 'failed' || dueForReopen(w.id, at)))
+    .slice(0, MAX_COIN_OUTPUTS);
+  if (due.length === 0) return;
+
+  const batch: { worker: WorkerRow; lock: FiberScript; ckb: number }[] = [];
+  for (const w of due) {
+    const lock = parseJson<FiberScript>(w.lock_script);
+    if (!lock || lockScriptProblem(lock)) continue;
+    let plain: number;
+    try {
+      plain = (await plainCkbShannons(lock)) / 1e8;
+    } catch {
+      return; // the chain cannot be asked: try again on the next pass
+    }
+    if (plain >= REOPEN_NEEDS_CKB) {
+      db.prepare("INSERT INTO settings (key, value) VALUES (?, '0') ON CONFLICT(key) DO NOTHING").run(`reopen_topup:${w.channel_outpoint}`);
+      continue;
+    }
+    batch.push({ worker: w, lock, ckb: Math.max(MIN_TOPUP_CKB, Math.ceil(config.START_COINS_CKB - plain)) });
+  }
+  if (batch.length === 0) return;
+
+  const ids = batch.map((b) => b.worker.id);
+  const marks = ids.map(() => '?').join(',');
+  db.transaction(() => {
+    for (const b of batch) db.prepare("INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING").run(`reopen_topup:${b.worker.channel_outpoint}`);
+    // 'sending' holds back other sends and the new pay line until this transaction is known. Earlier tries
+    // failed for want of this CKB, so they start over.
+    db.prepare(
+      `UPDATE workers SET coins_state = 'sending', coins_tx = NULL, coins_sent_at = ?, channel_attempts = 0,
+         channel_state = CASE WHEN channel_state = 'failed' THEN 'none' ELSE channel_state END WHERE id IN (${marks})`,
+    ).run(now(), ...ids);
+  })();
+  try {
+    const sent = await getFunder().sendCoins(
+      batch.map((b) => ({ lock: b.lock, shannons: ckbToShannons(b.ckb) })),
+      (txHash, signed) => {
+        db.transaction(() => {
+          keepSigned(txHash, signed);
+          db.prepare(`UPDATE workers SET coins_tx = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(txHash, ...ids);
+        })();
+      },
+    );
+    db.prepare(`UPDATE workers SET coins_state = 'sent', coins_tx = ?, coins_sent_at = ? WHERE id IN (${marks}) AND coins_state = 'sending'`).run(sent.txHash, now(), ...ids);
+    for (const b of batch) logEvent('coins.topped_up', { workerId: b.worker.id }, { tx: sent.txHash, ckb: b.ckb, coin: PAY.id, reopen: true });
+  } catch (e) {
+    if (e instanceof FundingError && e.maybeSent) {
+      logEvent('coins.unclear', {}, { workers: ids.length, error: short(e), reopen: true });
+      return;
+    }
+    // Certainly not sent: tried again later.
+    db.transaction(() => {
+      for (const b of batch) db.prepare('DELETE FROM settings WHERE key = ?').run(`reopen_topup:${b.worker.channel_outpoint}`);
+      db.prepare(`UPDATE workers SET coins_state = 'confirmed', coins_tx = NULL WHERE id IN (${marks}) AND coins_state = 'sending'`).run(...ids);
+    })();
+    nextSendAt = now() + SEND_BACKOFF_MS;
+    logEvent('coins.error', {}, { workers: ids.length, error: short(e), reopen: true });
+  }
+}
+
 /** One pass of the coins lane. */
 export async function coinsStep(): Promise<void> {
   await settleSending();
   await confirmSent();
   await sendToWaiting();
   await topUpForCoin();
+  await topUpForReopen();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -549,7 +631,8 @@ async function moneyIsBack(w: WorkerRow): Promise<boolean> {
   if (!lock) return false;
   let ckb: number;
   try {
-    ckb = (await onChainBalance(w.address, lock, now())).shannons / 1e8;
+    // Only plain CKB can fund a line (see plainCkbShannons): a token cell's CKB does not count.
+    ckb = (PAY.udt ? await plainCkbShannons(lock) : (await onChainBalance(w.address, lock, now())).shannons) / 1e8;
   } catch {
     return false; // the chain cannot be asked: look again on the next pass
   }

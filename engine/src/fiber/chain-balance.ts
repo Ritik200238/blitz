@@ -27,6 +27,20 @@ export async function onChainBalance(address: string, lock: Lock, at: number): P
   return res;
 }
 
+/**
+ * Plain CKB under a lock: cells with no type script and no data. Only these can fund a new pay line: Fiber's
+ * funding builder skips cells that carry a token (fiber-lib ckb/funding/funding_tx.rs, UDT inputs are only
+ * collected when the wallet puts in token units, and ours put in none). After a token pay line closes, the
+ * wallet's CKB comes back inside its token cell, so the total balance says "enough" while a new line fails.
+ */
+export async function plainCkbShannons(lock: Lock): Promise<number> {
+  rpc ??= makeRpc(config.CKB_RPC_URL, { timeoutMs: 15_000 });
+  const r = await rpc<{ capacity: string }>('get_cells_capacity', [
+    { script: lock, script_type: 'lock', filter: { script_len_range: ['0x0', '0x1'], output_data_len_range: ['0x0', '0x1'] } },
+  ]);
+  return Number(BigInt(r.capacity));
+}
+
 /** The pay token held under a lock: indexer get_cells filtered by the token's type script, amounts summed. */
 async function tokenBalance(call: RpcCall, lock: Lock, udt: Lock): Promise<number> {
   let total = 0n;

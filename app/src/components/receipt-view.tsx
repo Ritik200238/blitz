@@ -174,7 +174,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
   const agree = p.aiGuess !== null && p.aiGuess === p.answer;
 
   return (
-    <article className="overflow-hidden rounded-card border-2 border-sunk bg-card" aria-labelledby="receipt-title">
+    <article className="overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card" aria-labelledby="receipt-title">
       <div className="px-6 pb-8 pt-6 sm:px-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 id="receipt-title" className="text-sm font-bold text-ink-2">
@@ -194,7 +194,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           <>
             <div className="-mx-6 mt-4 bg-sun px-6 py-6 sm:-mx-8 sm:px-8">
             <p className="flex flex-wrap items-baseline gap-x-3">
-              <span className="text-5xl font-semibold tracking-tight tabular-nums sm:text-6xl">
+              <span className="font-display text-7xl font-extrabold leading-[0.9] tabular-nums [font-stretch:62%] sm:text-8xl">
                 +{big.num}
               </span>
               <span className="text-lg font-semibold">{big.word}</span>
@@ -272,19 +272,19 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
             </Row>
           )}
           <Row term="Worker's wallet">
-            <span className="font-mono" title={receipt.workerPubkey}>
+            <span className="font-typewriter font-bold" title={receipt.workerPubkey}>
               {shortId(receipt.workerPubkey, 8, 6)}
             </span>
           </Row>
           {p.paymentHash && (
             <Row term="Payment proof code">
-              <span className="font-mono" title={p.paymentHash}>
+              <span className="font-typewriter font-bold" title={p.paymentHash}>
                 {shortId(p.paymentHash, 10, 6)}
               </span>
             </Row>
           )}
           <Row term="Receipt number">
-            <span className="break-all font-mono">{p.id}</span>
+            <span className="break-all font-typewriter font-bold">{p.id}</span>
           </Row>
         </dl>
 

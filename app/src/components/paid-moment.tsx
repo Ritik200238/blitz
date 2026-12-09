@@ -14,7 +14,7 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
   const payMs = payment.payMs;
   const style = { '--pay-ms': `${Math.max(80, payMs ?? 300)}ms` } as CSSProperties;
   return (
-    <div className="anim-pop overflow-hidden rounded-card border-2 border-sun bg-card" style={style}>
+    <div className="anim-pop overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card" style={style}>
       <div className="bg-sun px-6 pb-6 pt-7 sm:px-8">
         <div className="flex items-start justify-between gap-4">
           <p className="font-bold">Paid</p>
@@ -32,7 +32,7 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
         </div>
 
         <p className="mt-1 flex flex-wrap items-baseline gap-x-3" role="status">
-          <span className="text-6xl font-black leading-none tracking-tight tabular-nums sm:text-7xl">+{big.num}</span>
+          <span className="font-display text-8xl font-extrabold leading-[0.85] tabular-nums [font-stretch:62%] sm:text-9xl">+{big.num}</span>
           <span className="text-lg font-bold">{big.word}</span>
           {big.usdText !== null && (
             <span className="text-sm">
@@ -44,7 +44,7 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
         <div className="mt-5 h-2 overflow-hidden rounded-full bg-ink/15" aria-hidden="true">
           <div className="sweep-fill h-full rounded-full bg-ink" />
         </div>
-        <p className="mt-3 text-2xl font-black tracking-tight">
+        <p className="mt-3 font-typewriter text-xl font-bold">
           {payMs !== null ? (
             <>
               Paid in <span className="tabular-nums">{seconds(payMs)}</span>

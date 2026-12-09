@@ -25,7 +25,10 @@ import { makeRpc, type RpcCall } from './rpc.ts';
 
 export interface CoinOutput {
   lock: FiberScript;
+  /** CKB in this cell. With `udt` it must be at least the cell's own size (refund.ts works it out). */
   shannons: number;
+  /** A token cell instead of a plain one (only refunds use this: flows/refund.ts). Units in the token's smallest unit. */
+  udt?: { script: FiberScript; cellDep: { txHash: string; index: string; depType: 'code' | 'dep_group' }; units: string };
 }
 
 /** CKB's own words for where a transaction is. */
@@ -153,13 +156,29 @@ class CccFunder implements Funder {
       let signed: ccc.Transaction;
       let fee: bigint;
       try {
+        const script = (s: FiberScript) => ccc.Script.from({ codeHash: s.code_hash, hashType: s.hash_type, args: s.args });
         const tx = ccc.Transaction.from({
           outputs: outputs.map((o) => ({
-            lock: ccc.Script.from({ codeHash: o.lock.code_hash, hashType: o.lock.hash_type, args: o.lock.args }),
+            lock: script(o.lock),
+            type: o.udt ? script(o.udt.script) : undefined,
             capacity: BigInt(o.shannons),
           })),
-          outputsData: outputs.map(() => '0x'),
+          outputsData: outputs.map((o) => (o.udt ? ccc.hexFrom(ccc.numLeToBytes(BigInt(o.udt.units), 16)) : '0x')),
         });
+        // Token outputs: take enough of the wallet's token cells and give the rest back to the wallet as change.
+        const tokens = new Map<string, NonNullable<CoinOutput['udt']>>();
+        for (const o of outputs) if (o.udt) tokens.set(script(o.udt.script).hash(), o.udt);
+        if (tokens.size > 0) {
+          const own = (await signer.getRecommendedAddressObj()).script;
+          for (const u of tokens.values()) {
+            const type = script(u.script);
+            tx.addCellDeps({ outPoint: { txHash: u.cellDep.txHash, index: u.cellDep.index }, depType: u.cellDep.depType === 'dep_group' ? 'depGroup' : 'code' });
+            await tx.completeInputsByUdt(signer, type);
+            const change = (await tx.getInputsUdtBalance(client, type)) - tx.getOutputsUdtBalance(type);
+            if (change < 0n) throw new Error(`the funding wallet does not hold enough of token ${type.args.slice(0, 18)}`);
+            if (change > 0n) tx.addOutput({ lock: own, type }, ccc.numLeToBytes(change, 16));
+          }
+        }
         await tx.completeInputsByCapacity(signer);
         await tx.completeFeeBy(signer, FEE_RATE);
         signed = await signer.signTransaction(tx);

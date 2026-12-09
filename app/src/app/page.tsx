@@ -72,23 +72,15 @@ const COPY = 'font-typewriter text-lg leading-8 text-ink-2';
 export default function Home() {
   return (
     <div className="flex min-h-dvh flex-col">
-      <p className="overflow-hidden whitespace-nowrap bg-black py-2.5 font-typewriter text-[0.8rem] font-bold text-white" aria-label="Blitz pays in test money for now. The tasks, checks and payments are real.">
-        <span aria-hidden="true">
-          {[0, 1, 2].map((i) => (
-            <span key={i}>
-              <span className="mx-10">Test money for now: the tasks, checks and payments are real</span>
-              <span className="mx-10">Paid over Fiber in about a second</span>
-              <span className="mx-10">Works in Chrome, no sign-up, nothing to install</span>
-            </span>
-          ))}
-        </span>
+      <p className="bg-black px-4 py-2.5 text-center font-typewriter text-[0.8rem] font-bold text-white">
+        Test money for now: the tasks, checks and payments are real. Paid over Fiber in about a second.
       </p>
       <SiteHeader wide />
 
       <main className="flex-1">
         <div className={`${WRAP} grid items-center gap-8 pb-20 pt-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-12 lg:pb-28 lg:pt-10`}>
           <section aria-labelledby="hero-title">
-            <h1 id="hero-title" className="text-[clamp(4.6rem,13.5vw,8.25rem)] font-extrabold leading-[0.92] lg:text-[clamp(5rem,9vw,8.25rem)]">
+            <h1 id="hero-title" className="text-[clamp(3.4rem,17.5vw,8.25rem)] font-extrabold leading-[0.92] lg:text-[clamp(5rem,9vw,8.25rem)]">
               <span className="block">AI asks.</span>
               <span className="block">You answer.</span>
               <span className="u block w-max max-w-full">Get paid.</span>
@@ -118,7 +110,7 @@ export default function Home() {
               <b className="text-ink">So it pays you to.</b>
             </p>
           </div>
-          <div className="relative mx-auto aspect-[560/430] w-full max-w-[35rem]" role="img" aria-label="A diagram: what an AI knows, and what only you know. Where they meet, you get paid in about 0.3 seconds.">
+          <div className="relative mx-auto aspect-[560/430] w-full max-w-[35rem]" role="img" aria-label="A diagram: what an AI knows, and what only you know. Where they meet, you get paid.">
             <svg viewBox="0 0 560 430" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
               <g filter="url(#wob)" fill="none" stroke="#4a3ee0" strokeWidth="4">
                 <circle cx="200" cy="215" r="165" />
@@ -132,8 +124,8 @@ export default function Home() {
             <p className="absolute right-[10%] top-[43%] text-center font-hand text-[clamp(1.2rem,2.6vw,1.7rem)] leading-none text-brand" aria-hidden="true">
               what only<br />you know
             </p>
-            <p className="absolute left-1/2 top-[41%] -translate-x-1/2 text-center font-display text-[clamp(1.8rem,4vw,2.6rem)] font-extrabold leading-[0.9] text-white [font-stretch:62%]" aria-hidden="true">
-              PAID<br />0.3 s
+            <p className="absolute left-1/2 top-[44%] -translate-x-1/2 text-center font-display text-[clamp(1.3rem,3.2vw,2.1rem)] font-extrabold leading-[0.9] text-white [font-stretch:62%]" aria-hidden="true">
+              YOU<br />GET<br />PAID
             </p>
           </div>
         </section>
@@ -145,8 +137,8 @@ export default function Home() {
             </h2>
             <p className="mt-5 font-typewriter text-ink-3">Example questions, at our real task prices. Test money for now.</p>
           </div>
-          <div className="mt-10 overflow-x-auto">
-          <ul className={`${WRAP} flex snap-x gap-5 pb-4 pt-1`}>
+          <div className="mt-10 overflow-x-auto" tabIndex={0} role="region" aria-label="Example questions, scroll sideways">
+          <ul className={`${WRAP} flex snap-x gap-5 pb-4 pt-1 after:w-5 after:shrink-0 after:content-['']`}>
             {ASKS.map((a) => (
               <li key={a.q} className={`hard flex min-h-[19rem] w-[17rem] shrink-0 snap-start flex-col justify-between rounded-3xl border-[2.6px] border-ink p-6 ${TONE[a.tone]}`}>
                 <span lang={a.lang} className={`font-display font-extrabold [font-stretch:62%] ${a.lang ? 'break-words text-[1.7rem] leading-[1.15]' : 'text-[2.15rem] leading-[0.98]'}`}>
@@ -215,10 +207,10 @@ export default function Home() {
           </div>
         </section>
 
-        <section aria-labelledby="final-title" className="bg-ink text-white">
+        <section aria-labelledby="final-title" className="on-dark bg-ink text-white">
           <div className={`${WRAP} py-24`}>
             <h2 id="final-title" className="max-w-4xl text-balance text-[clamp(3.8rem,9vw,8rem)] font-extrabold leading-[0.92] text-white">
-              Your first answer pays in a second.
+              Your answer pays in about a second.
             </h2>
             <p className="mt-7 max-w-lg font-typewriter text-lg leading-8 text-white/80">One link. No sign-up. Open it, pass the short test, and start earning.</p>
             <div className="mt-9 flex flex-wrap items-center gap-4">
@@ -232,7 +224,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="bg-ink text-white">
+      <footer className="on-dark bg-ink text-white">
         <nav aria-label="All pages" className={`${WRAP} flex flex-wrap gap-x-8 gap-y-3 border-t border-white/15 py-8 font-typewriter font-bold`}>
           {FOOTER_LINKS.map((d) => (
             <Link key={d.href} href={d.href} className="rounded-control underline-offset-4 hover:underline">

@@ -100,8 +100,15 @@ export const WalletIcon = (p: IconProps) => (
 );
 
 /** The name is the logo. */
-export function Wordmark({ className = 'text-2xl' }: { className?: string }) {
-  return <span className={`font-black tracking-tight ${className}`}>Blitz</span>;
+export function Wordmark({ className = 'text-4xl' }: { className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 font-display font-black leading-none tracking-tight [font-stretch:62%] ${className}`}>
+      <svg viewBox="0 0 24 24" className="h-[0.8em] fill-brand" aria-hidden="true">
+        <path d="M14 2 5 14h6l-2 8 10-13h-6z" />
+      </svg>
+      Blitz
+    </span>
+  );
 }
 
 export function Spinner({ className = 'size-4' }: { className?: string }) {

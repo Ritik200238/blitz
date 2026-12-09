@@ -1,4 +1,5 @@
-// One button. A screen gets exactly one `primary` (`sun` on blue); everything else is quieter.
+// One button. A screen gets exactly one `primary` (`sun` on a dark background); everything else is quieter.
+// The outline is drawn a little wobbly behind the label (.sk in globals.css), so the text itself stays sharp.
 
 import Link from 'next/link';
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode, Ref } from 'react';
@@ -8,17 +9,18 @@ type Variant = 'primary' | 'secondary' | 'quiet' | 'sun' | 'ghost';
 type Size = 'lg' | 'md';
 
 const BASE =
-  'inline-flex items-center justify-center gap-2 rounded-full text-center font-bold select-none sm:whitespace-nowrap ' +
-  'transition-[background-color,border-color,color,transform] duration-100 ease-out ' +
-  'active:translate-y-px disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:pointer-events-none';
+  'relative inline-flex items-center justify-center gap-2 rounded-full text-center font-bold select-none sm:whitespace-nowrap ' +
+  'transition-[background-color,color,transform,box-shadow] duration-100 ease-out ' +
+  "before:pointer-events-none before:absolute before:inset-0 before:rounded-full before:border-[2.6px] before:border-[var(--btn-line,transparent)] before:[filter:url(#wob)] before:content-[''] " +
+  'active:translate-x-[3px] active:translate-y-[3px] disabled:opacity-50 disabled:pointer-events-none aria-disabled:opacity-50 aria-disabled:pointer-events-none';
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-brand text-on-brand hover:bg-brand-deep',
-  secondary: 'bg-sunk text-ink hover:bg-line',
+  primary: 'bg-brand text-on-brand shadow-[5px_5px_0_var(--ink)] [--btn-line:var(--ink)] hover:bg-brand-deep active:shadow-[2px_2px_0_var(--ink)]',
+  secondary: 'bg-card text-brand [--btn-line:var(--brand)] hover:bg-sunk',
   quiet: 'text-ink-2 hover:bg-sunk hover:text-ink',
-  // The two below are for use on the blue background.
-  sun: 'bg-sun text-ink hover:brightness-95',
-  ghost: 'text-on-brand ring-2 ring-inset ring-white/55 hover:bg-white/10',
+  // The two below are for use on a dark background.
+  sun: 'bg-sun text-ink shadow-[5px_5px_0_#fff] [--btn-line:#fff] hover:brightness-95 active:shadow-[2px_2px_0_#fff]',
+  ghost: 'text-on-brand [--btn-line:rgb(255_255_255/0.75)] hover:bg-white/10',
 };
 // Both sizes clear the 44px touch target.
 const SIZE: Record<Size, string> = {

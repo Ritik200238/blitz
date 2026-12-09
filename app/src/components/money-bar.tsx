@@ -10,12 +10,12 @@ import { coinsLabel } from '@/lib/format';
 import { ShieldIcon, Wordmark } from './ui/icons';
 import { Money } from './ui/money';
 
-// Dots on blue: green fine, yellow working or careful, pink broken. The words beside them say the same.
+// Dots: green fine, amber working or careful, red broken. The words beside them say the same.
 const DOT: Record<StatusTone, string> = {
-  ok: 'bg-[#5ef2a0]',
-  busy: 'bg-sun anim-breathe',
-  warn: 'bg-sun',
-  bad: 'bg-[#ff9d94]',
+  ok: 'bg-money',
+  busy: 'bg-[#e0a100] anim-breathe',
+  warn: 'bg-[#e0a100]',
+  bad: 'bg-bad',
 };
 
 export function MoneyBar({ testWallet }: { testWallet: boolean }) {
@@ -29,7 +29,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
   const watcherWord = walletRunning ? 'on' : walletState.status === 'idle' || walletState.status === 'starting' ? 'starting' : 'off';
 
   return (
-    <header className="on-blue sticky top-0 z-30 bg-brand text-on-brand">
+    <header className="sticky top-0 z-30 border-b-2 border-line bg-paper text-ink">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
         <Link href="/" className="rounded-control">
           <Wordmark />
@@ -38,29 +38,29 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
         {/* Earned: first row on a phone, far right on a computer. */}
         <Link
           href={canWork ? '/earnings' : '/start'}
-          className="order-2 ml-auto rounded-control px-2 py-1 text-right hover:bg-white/15 md:order-last md:ml-0"
+          className="order-2 ml-auto rounded-control px-2 py-1 text-right hover:bg-sunk md:order-last md:ml-0"
           aria-label={
             worker
               ? `Earned: ${coinsLabel(worker.earnings.total)}. Open earnings.`
               : 'Earned: loading'
           }
         >
-          <span className="block text-xs font-semibold text-white/80">
+          <span className="block text-xs font-semibold text-ink-3">
             Earned, test money
           </span>
           {worker ? (
             // Re-keyed on change so the new total flashes green once: money just arrived.
             <span key={worker.earnings.total} className="anim-flash block rounded-sm text-base font-black">
-              <Money units={worker.earnings.total} rate={rate} unit="short" usdClassName="text-white/75" />
+              <Money units={worker.earnings.total} rate={rate} unit="short" usdClassName="text-ink-3" />
               {worker.queuedPayments > 0 && (
-                <span className="font-semibold text-sun">
+                <span className="font-semibold text-wait">
                   {' '}
                   and <Money units={worker.queuedAmount} rate={null} unit="short" className="font-normal" /> waiting
                 </span>
               )}
             </span>
           ) : (
-            <span className="block text-sm font-semibold text-white/80">…</span>
+            <span className="block text-sm font-semibold text-ink-3">…</span>
           )}
         </Link>
 
@@ -77,7 +77,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
                   href={item.href}
                   aria-current={here ? 'page' : undefined}
                   className={`rounded-full px-4 py-2 font-bold ${
-                    here ? 'bg-white text-brand' : 'text-white hover:bg-white/15'
+                    here ? 'bg-brand text-on-brand' : 'text-ink hover:bg-sunk'
                   }`}
                 >
                   {item.label}
@@ -86,7 +86,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
             })}
         </nav>
 
-        <div className="order-4 ml-auto flex items-center gap-x-4 text-xs text-white/85 md:order-none">
+        <div className="order-4 ml-auto flex items-center gap-x-4 text-xs text-ink-2 md:order-none">
           {testWallet && (
             <span className="rounded-full bg-sun px-2 py-0.5 font-bold text-ink">
               Test wallet
@@ -100,7 +100,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
             className="flex items-center gap-1"
             title="The safety watcher guards the money on your pay line while this page is closed. We run it ourselves, as a separate program from the one that pays you."
           >
-            <ShieldIcon className={`size-4 ${walletRunning ? 'text-[#5ef2a0]' : 'text-white/60'}`} />
+            <ShieldIcon className={`size-4 ${walletRunning ? 'text-money' : 'text-ink-3'}`} />
             <span className="max-sm:hidden">Safety watcher {watcherWord}</span>
             <span className="sm:hidden">Watcher {watcherWord}</span>
           </span>

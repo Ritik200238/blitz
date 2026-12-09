@@ -6,10 +6,10 @@ import { Wordmark } from './ui/icons';
 export function ShellSkeleton() {
   return (
     <div className="min-h-dvh">
-      <header className="bg-brand text-on-brand">
+      <header className="border-b-2 border-line bg-paper">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4 sm:px-6">
           <Wordmark />
-          <span className="ml-auto h-8 w-40 rounded-full bg-white/20" />
+          <span className="ml-auto h-8 w-40 rounded-full bg-sunk" />
         </div>
       </header>
       <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6" aria-busy="true">

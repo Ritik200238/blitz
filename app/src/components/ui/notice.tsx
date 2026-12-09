@@ -7,10 +7,10 @@ import { AlertIcon, CheckIcon, ClockIcon, InfoIcon } from './icons';
 export type Tone = 'info' | 'wait' | 'good' | 'bad';
 
 const BOX: Record<Tone, string> = {
-  info: 'border-line bg-card text-ink',
-  wait: 'border-wait/30 bg-wait-soft text-ink',
-  good: 'border-money/30 bg-money-soft text-ink',
-  bad: 'border-bad/30 bg-bad-soft text-ink',
+  info: 'border-line-strong bg-card text-ink',
+  wait: 'border-wait/40 bg-wait-soft text-ink',
+  good: 'border-money/40 bg-money-soft text-ink',
+  bad: 'border-bad/40 bg-bad-soft text-ink',
 };
 const ICON: Record<Tone, ReactNode> = {
   info: <InfoIcon className="mt-0.5 size-5 text-ink-2" />,
@@ -34,7 +34,7 @@ export function Notice({ tone = 'info', title, children, actions, live, classNam
   const announce = live ?? (tone === 'bad' ? 'assertive' : 'polite');
   return (
     <div
-      className={`flex gap-3 rounded-card border p-4 sm:p-5 ${BOX[tone]} ${className}`}
+      className={`flex gap-3 rounded-card border-2 p-4 sm:p-5 ${BOX[tone]} ${className}`}
       role={announce === 'assertive' ? 'alert' : announce === 'polite' ? 'status' : undefined}
     >
       {ICON[tone]}

@@ -18,7 +18,7 @@ import { ConnectYourAi } from './connect';
 
 const CARD = 'rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5';
 const BTN = 'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-bold transition-colors disabled:pointer-events-none disabled:opacity-50';
-const BTN_PRIMARY = `${BTN} bg-brand text-on-brand hover:bg-brand-deep`;
+const BTN_PRIMARY = `${BTN} bg-brand text-on-brand shadow-[4px_4px_0_var(--ink)] hover:bg-brand-deep active:translate-x-[2px] active:translate-y-[2px] active:shadow-[2px_2px_0_var(--ink)]`;
 const BTN_SECOND = `${BTN} bg-sunk text-ink hover:bg-line`;
 const INPUT = 'h-11 w-full rounded-control border border-line-strong bg-card px-3 text-base text-ink placeholder:text-ink-3';
 const LABEL = 'mb-1 block text-sm font-medium text-ink-2';

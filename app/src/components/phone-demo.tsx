@@ -10,27 +10,35 @@ const [NUM, ...WORD] = PAY.split(' ');
 
 export function PhoneDemo() {
   return (
-    <figure className="mx-auto w-full max-w-[22.5rem]">
+    <figure className="relative mx-auto w-full max-w-[24rem] pb-20 pt-20">
+      {/* A soft yellow patch behind the phone. */}
+      <div className="absolute inset-x-0 bottom-6 top-12 -rotate-6 rounded-[40%_60%_55%_45%/50%_45%_55%_50%] bg-cream" aria-hidden="true" />
+      <p className="absolute left-4 top-4 z-10 -rotate-6 font-hand text-2xl leading-none text-brand" aria-hidden="true">
+        an AI is<br />asking you ↓
+      </p>
+      <p className="absolute right-3 top-6 z-10 rotate-6 text-center font-hand text-2xl leading-none text-brand" aria-hidden="true">
+        that’s<br />your pay ✦
+      </p>
       <div className="relative">
-        <div className="rounded-[2.75rem] bg-card p-6 text-ink shadow-[0_40px_80px_rgb(5_10_70/0.35)]" aria-hidden="true">
-          <p className="flex items-baseline justify-between text-ink-3">
+        <div className="hard relative rotate-[2.5deg] rounded-[1.9rem] border-[3px] border-ink bg-card p-5 text-ink" aria-hidden="true">
+          <p className="flex items-center justify-between font-typewriter text-sm font-bold text-ink-3">
             <span>An AI is asking</span>
-            <b className="text-xl text-ink">{PAY}</b>
+            <b className="rounded-full bg-sun px-3 py-0.5 text-ink">{PAY}</b>
           </p>
-          <p className="mt-3 text-3xl font-black leading-[1.08] tracking-tight">Is this pharmacy open right now?</p>
-          <img src="/photos/pharmacy-dilijan.jpg" alt="" width={800} height={662} className="mt-4 h-56 w-full rounded-card bg-sunk object-cover object-[50%_70%]" />
-          <p className="mt-4 grid grid-cols-2 gap-3 text-center text-xl font-bold">
-            <span className="demo-yes rounded-control py-4">Yes</span>
-            <span className="rounded-control bg-sunk py-4">No</span>
+          <p className="mt-3 font-display text-4xl font-extrabold leading-[0.98] [font-stretch:62%]">Is this pharmacy open right now?</p>
+          <img src="/photos/pharmacy-dilijan.jpg" alt="" width={800} height={662} className="mt-4 h-48 w-full rounded-2xl bg-sunk object-cover object-[50%_70%]" />
+          <p className="mt-4 grid grid-cols-2 gap-3 text-center font-typewriter text-lg font-bold">
+            <span className="demo-yes rounded-2xl border-[2.4px] border-ink py-3">Yes</span>
+            <span className="rounded-2xl border-[2.4px] border-ink py-3">No</span>
           </p>
-          <p className="mt-3 rounded-full bg-ink py-4 text-center font-bold text-white">Send answer</p>
+          <p className="mt-3 rounded-2xl bg-ink py-3.5 text-center font-typewriter text-lg font-bold text-white">Send answer</p>
         </div>
-        <div className="demo-paid absolute right-0 top-44 rounded-[1.75rem] bg-sun px-7 py-5 text-ink shadow-[0_24px_50px_rgb(5_10_70/0.3)] sm:-right-20" aria-hidden="true">
-          <b className="block text-5xl font-black leading-none tracking-tight tabular-nums">+{NUM}</b>
-          <span className="font-bold">{WORD.length > 0 ? `${WORD.join(' ')} ` : ''}received in 0.3 s</span>
+        <div className="demo-paid sticker absolute -bottom-[3.4rem] left-2 z-10 -rotate-6 rounded-2xl px-5 py-3" aria-hidden="true">
+          <b className="block font-display text-4xl font-extrabold leading-none tabular-nums [font-stretch:62%]">+{NUM}{WORD.length > 0 ? ` ${WORD.join(' ')}` : ''}</b>
+          <span className="mt-1 block font-typewriter text-xs font-bold">received in 0.3 s</span>
         </div>
       </div>
-      <figcaption className="mt-5 text-center text-sm text-white/80">
+      <figcaption className="mt-16 text-center font-typewriter text-sm text-ink-3">
         <span className="sr-only">
           An AI asks: is this pharmacy open right now? A person taps yes and receives {PAY} in 0.3 seconds.{' '}
         </span>

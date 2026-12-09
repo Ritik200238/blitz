@@ -195,7 +195,7 @@ function TasksFlow() {
           <ArrowLeftIcon className="size-4" />
           All tasks
         </Button>
-        <article className="mt-3 rounded-card border-2 border-sunk bg-card p-5 sm:p-7">
+        <article className="mt-3 rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5 sm:p-7">
           <TaskTags task={task} className="mb-3" countdown={false} />
           <p className="mb-4 flex flex-wrap gap-x-4 text-sm text-ink-3">
             <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>

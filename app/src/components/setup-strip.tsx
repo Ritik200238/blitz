@@ -130,7 +130,7 @@ function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, wait
   return (
     <section
       aria-labelledby="setup-title"
-      className="rounded-card border border-line-strong bg-card p-4 sm:p-5"
+      className="rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-4 sm:p-5"
     >
       <ol className="flex items-center gap-2 text-xs font-semibold text-ink-3" aria-label="Setting up your pay">
         <StepChip n={1} label="Starting coins" state={stage === 'coins' ? 'active' : 'done'} />

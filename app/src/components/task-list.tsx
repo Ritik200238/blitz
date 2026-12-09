@@ -18,7 +18,7 @@ interface TaskListProps {
 
 export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
   return (
-    <ul className="divide-y-2 divide-sunk overflow-hidden rounded-card border-2 border-sunk bg-card">
+    <ul className="divide-y-2 divide-line overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card">
       {tasks.map((task) => {
         const opening = openingId === task.id;
         return (
@@ -72,7 +72,7 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
 /** Same shape as the real rows, so nothing jumps when the tasks arrive. */
 export function TaskListSkeleton() {
   return (
-    <div className="divide-y-2 divide-sunk overflow-hidden rounded-card border-2 border-sunk bg-card" aria-hidden="true">
+    <div className="divide-y-2 divide-line overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card" aria-hidden="true">
       {[0, 1, 2].map((i) => (
         <div key={i} className="flex items-center gap-4 px-4 py-4 sm:px-5">
           <div className="flex-1 space-y-2">

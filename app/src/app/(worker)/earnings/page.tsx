@@ -348,7 +348,7 @@ function Trust({ worker }: { worker: WorkerView }) {
 }
 
 function Card({ children }: { children: ReactNode }) {
-  return <div className="rounded-card border border-line bg-card p-5">{children}</div>;
+  return <div className="rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5">{children}</div>;
 }
 
 const BASIS_WORDS = {
@@ -369,7 +369,7 @@ const STATE_WORDS: Record<PaymentView['state'], string> = {
 
 function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number | null }) {
   return (
-    <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-card">
+    <ul className="divide-y divide-line overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card">
       {payments.map((p) => (
         <li key={p.id}>
           <Link

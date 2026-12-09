@@ -16,7 +16,7 @@ import { answerWords, money, reasonWords, seconds, stepLine, type Tone } from '.
 import { SiteHeader } from '@/components/site-header';
 import { ConnectYourAi } from './connect';
 
-const CARD = 'rounded-card border border-line bg-card p-5';
+const CARD = 'rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5';
 const BTN = 'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-bold transition-colors disabled:pointer-events-none disabled:opacity-50';
 const BTN_PRIMARY = `${BTN} bg-brand text-on-brand hover:bg-brand-deep`;
 const BTN_SECOND = `${BTN} bg-sunk text-ink hover:bg-line`;
@@ -327,7 +327,7 @@ export default function BeTheAiPage() {
 
         {result && asked && (
           result.ok && result.answer !== undefined ? (
-            <section className="overflow-hidden rounded-card border-2 border-sun" aria-label="The answer">
+            <section className="overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)]" aria-label="The answer">
               <div className="bg-sun px-6 pb-6 pt-6">
                 <p className="text-sm font-bold text-ink">Unlocked by the payment</p>
                 {robot && (

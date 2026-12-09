@@ -86,7 +86,7 @@ export function CashOut() {
   }
 
   return (
-    <div className="rounded-card border border-line bg-card p-5">
+    <div className="rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5">
       <h3 className="text-2xl font-extrabold">Cash out</h3>
       <p className="mt-1 text-sm leading-6 text-ink-2">
         Closes your pay line and sends everything on it to your own wallet address. There is no minimum.

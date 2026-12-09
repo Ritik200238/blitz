@@ -183,7 +183,7 @@ function TestFlow() {
         ))}
       </div>
 
-      <article className="mt-6 rounded-card border border-line bg-card p-5 sm:p-7">
+      <article className="mt-6 rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5 sm:p-7">
         <Question task={task} value={value} onChange={choose} disabled={sending} sendRef={sendRef} />
 
         {error && (

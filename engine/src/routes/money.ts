@@ -5,7 +5,7 @@
 import { PAY } from '../coin.ts';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { noteSync } from '../accounts/presence.ts';
+import { inFront, noteSync, noteVisible } from '../accounts/presence.ts';
 import { invoiceRequestFor, paymentView, workerView } from '../accounts/views.ts';
 import type { InvoiceReq, InvoiceRequest, InvoiceRes, PaymentView, SyncReq, SyncRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
@@ -32,6 +32,7 @@ const invoiceBody = z.object({
     fee_rate: z.string().regex(quantity),
     tlc_expiry_delta: z.string().regex(quantity),
   }),
+  visible: z.boolean().optional(),
 });
 
 const syncBody = z.object({
@@ -41,6 +42,7 @@ const syncBody = z.object({
     .nullable(),
   utcOffsetMin: z.number().int().min(-12 * 60).max(14 * 60).optional(),
   settled: z.array(z.string().regex(hex(32))).max(200),
+  visible: z.boolean().optional(),
 });
 
 async function body<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
@@ -70,7 +72,10 @@ moneyRoutes.post('/invoices', async (c) => {
   }
   // Our own tasks and hidden checks: the hub pays now and we answer when the money has arrived (about 1 s).
   // AI tasks: stored; the "ask" part hands the offer to the AI.
-  if (!accepted.already && accepted.payment.payer === 'server') await payFromHub(accepted.payment.id);
+  // Not while the page is off screen: a wallet frozen mid-payment gets its pay line closed by force. The invoice
+  // stays stored, and the ticker pays it once the page is back in front (payStragglers).
+  noteVisible(w.id, req.visible);
+  if (!accepted.already && accepted.payment.payer === 'server' && inFront(w.id)) await payFromHub(accepted.payment.id);
 
   const view = paymentView(accepted.payment.id);
   if (!view) return fail(409, 'broken_payment', 'This payment has no answer attached.');
@@ -84,6 +89,7 @@ moneyRoutes.post('/sync', async (c) => {
   const db = getDb();
 
   noteSync(w.id, now(), req.hubConnected && (req.payLine === null || req.payLine.state === 'none'));
+  noteVisible(w.id, req.visible, now());
   const connected = req.hubConnected ? 1 : 0;
   db.prepare('UPDATE workers SET hub_connected = ?, last_seen_at = ?, utc_offset_min = COALESCE(?, utc_offset_min) WHERE id = ?').run(connected, now(), req.utcOffsetMin ?? null, w.id);
   if (connected !== w.hub_connected) logEvent(connected ? 'worker.online' : 'worker.offline', { workerId: w.id });
@@ -101,7 +107,8 @@ moneyRoutes.post('/sync', async (c) => {
 
   const res: SyncRes = {
     worker: workerView(freshWorker(w.id)),
-    invoiceRequests: waiting.map((p) => invoiceRequestFor(p.id)).filter((r): r is InvoiceRequest => r !== null),
+    // No new invoice while the page is off screen: an AI pays an invoice the moment it gets it.
+    invoiceRequests: inFront(w.id) ? waiting.map((p) => invoiceRequestFor(p.id)).filter((r): r is InvoiceRequest => r !== null) : [],
     recentPayments: recent.map((p) => paymentView(p.id)).filter((v): v is PaymentView => v !== null),
     paused: isPaused(),
   };

@@ -25,7 +25,30 @@ export function syncedRecently(workerId: string, at = Date.now()): boolean {
   return at - (lastSync.get(workerId) ?? 0) <= ONLINE_WINDOW_MS;
 }
 
+// ---- Is the page on screen? ----
+// Fiber closes a pay line by force when the wallet does not answer a payment step within 30 s
+// (fiber/channel.rs PEER_CHANNEL_RESPONSE_TIMEOUT, v0.10.1), and a phone freezes a page soon after it leaves the
+// screen. So a payment to a person starts only while their page says it is in front, and said so very recently.
+
+/** A page in front syncs every ~2 s; one whose last "in front" is older than this has probably been frozen. */
+export const IN_FRONT_WINDOW_MS = 8_000;
+/** The page's last word on being on screen. No entry: a page or script that never says (counted as in front). */
+const front = new Map<string, { visible: boolean; at: number }>();
+
+export function noteVisible(workerId: string, visible: boolean | undefined, at = Date.now()): void {
+  if (visible === undefined) return;
+  front.set(workerId, { visible, at });
+}
+
+/** May a payment to this person start now? */
+export function inFront(workerId: string, at = Date.now()): boolean {
+  const f = front.get(workerId);
+  if (!f) return true;
+  return f.visible && at - f.at <= IN_FRONT_WINDOW_MS;
+}
+
 export function resetPresenceForTests(): void {
   lastSync.clear();
   noLine.clear();
+  front.clear();
 }

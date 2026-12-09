@@ -462,6 +462,8 @@ export interface InvoiceReq {
   ciphertext: string;
   iv: string;
   lastHop: LastHop;
+  /** false when the page is not on screen. Our server then pays it only once the page is back in front. */
+  visible?: boolean;
 }
 export interface InvoiceRes { payment: PaymentView }
 
@@ -473,6 +475,12 @@ export interface SyncReq {
   utcOffsetMin?: number;
   /** Invoices the wallet has seen settle since last sync (backstop for AI-paid tasks). */
   settled: string[]; // payment hashes
+  /**
+   * false when the page is not on screen (another tab, a locked phone). A wallet that stops answering in the middle
+   * of a payment gets its pay line closed by force after 30 s (Fiber's rule), so no payment starts then.
+   * Left out by older pages and by scripts: counted as on screen.
+   */
+  visible?: boolean;
 }
 export interface SyncRes {
   worker: WorkerView;

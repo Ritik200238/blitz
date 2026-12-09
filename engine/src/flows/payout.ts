@@ -22,6 +22,7 @@ import { RpcError } from '../fiber/rpc.ts';
 import type { WorkerRow } from '../session.ts';
 import { errorText as short, fromHex, normHash, normPubkey, sleep } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
+import { inFront } from '../accounts/presence.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Settings
@@ -352,14 +353,16 @@ export async function resumePaying(): Promise<void> {
 export async function payStragglers(): Promise<void> {
   const rows = getDb()
     .prepare(
-      `SELECT p.id, w.pubkey FROM payments p JOIN workers w ON w.id = p.worker_id
+      `SELECT p.id, w.id AS worker_id, w.pubkey FROM payments p JOIN workers w ON w.id = p.worker_id
        WHERE p.state = 'invoiced' AND p.payer = 'server' AND p.invoiced_at < ? ORDER BY p.invoiced_at`,
     )
-    .all(now() - RESUME_AFTER_MS) as { id: string; pubkey: string }[];
+    .all(now() - RESUME_AFTER_MS) as { id: string; worker_id: string; pubkey: string }[];
   if (rows.length === 0) return;
   const peers = await getHub().listPeers();
   for (const r of rows) {
     if (inHand.has(r.id) || !peerConnected(peers, r.pubkey)) continue; // offline: the expiry sweep recycles it later
+    // Off screen: a wallet frozen mid-payment gets its pay line closed by force (accounts/presence.ts). Paid once back.
+    if (!inFront(r.worker_id)) continue;
     await payFromHub(r.id, 5_000);
   }
 }

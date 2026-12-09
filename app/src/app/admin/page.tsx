@@ -114,6 +114,11 @@ export default function AdminPage() {
             </p>
             <p className="mt-1 text-sm text-ink-2">
               {status.workers} workers, {status.openTasks} open tasks, {status.flagged} flagged, {status.judgeCodes} judge codes
+              {(status.refundsStuck ?? 0) > 0 && (
+                <span className="font-semibold text-bad">
+                  {' '}· {status.refundsStuck} force-closed refund{status.refundsStuck === 1 ? '' : 's'} need you (events: refund.failed, refund.blocked, refund.error)
+                </span>
+              )}
             </p>
           </div>
           {status.paused

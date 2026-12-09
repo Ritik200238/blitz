@@ -2,7 +2,7 @@
 // The states where a worker cannot do paid tasks. Each one gets its own plain explanation:
 // what happened, why, what it means for their money, and what they can do.
 
-import { HIDDEN_CHECK_MIN_PERCENT, HIDDEN_CHECK_MIN_SEEN, FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE, type WorkerView } from '@/lib/contract';
+import { HIDDEN_CHECK_MIN_PERCENT, HIDDEN_CHECK_MIN_SEEN, FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE, type WorkerView } from '@/lib/contract';
 import { ButtonLink } from './ui/button';
 import { Money } from './ui/money';
 import { Notice } from './ui/notice';
@@ -81,7 +81,7 @@ export function Blocked({ worker }: { worker: WorkerView }) {
  */
 export function PayLineClosed({ worker }: { worker: WorkerView }) {
   const closing = worker.payLineState === 'closing';
-  const waiting = worker.payLineError === FORCED_CLOSE_MESSAGE;
+  const waiting = worker.payLineError === FORCED_CLOSE_MESSAGE || worker.payLineError === FORCED_CLOSE_STUCK_MESSAGE;
   const forced = waiting || worker.payLineError === FORCED_CLOSE_RETURNED_MESSAGE;
   return (
     <Notice

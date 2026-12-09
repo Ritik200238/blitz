@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { FORCED_CLOSE_MESSAGE, type OnChainRes } from '@/lib/contract';
+import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE, type OnChainRes } from '@/lib/contract';
 import { useSession } from '@/lib/session';
 import { Money } from './ui/money';
 import { ExternalIcon, Spinner } from './ui/icons';
@@ -17,7 +17,7 @@ export function OnChainBalance() {
   const [problem, setProblem] = useState(false);
   const { worker } = useSession();
   // Only an agreed close that has finished brings that CKB back; after a forced close it never arrives.
-  const cameBack = worker?.payLineState === 'closed' && worker.payLineError !== FORCED_CLOSE_MESSAGE;
+  const cameBack = worker?.payLineState === 'closed' && worker.payLineError !== FORCED_CLOSE_MESSAGE && worker.payLineError !== FORCED_CLOSE_STUCK_MESSAGE;
 
   useEffect(() => {
     let alive = true;

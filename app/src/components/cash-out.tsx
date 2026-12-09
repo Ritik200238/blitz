@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { useWallet } from '@/wallet/react';
 import { OnChainBalance } from './on-chain-balance';
 import { useSession } from '@/lib/session';
-import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE } from '@/lib/contract';
+import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE } from '@/lib/contract';
 import { shortId } from '@/lib/format';
 import { Button } from './ui/button';
 import { ExternalIcon } from './ui/icons';
@@ -59,8 +59,9 @@ export function CashOut() {
   };
 
   // A line closed the slow way: nothing has reached the address yet, whatever the wallet's own view says.
-  if (worker.payLineError === FORCED_CLOSE_MESSAGE) return <ClosedByForce address={address} returned={false} />;
-  if (worker.payLineError === FORCED_CLOSE_RETURNED_MESSAGE) return <ClosedByForce address={address} returned />;
+  if (worker.payLineError === FORCED_CLOSE_MESSAGE) return <ClosedByForce address={address} stage="waiting" />;
+  if (worker.payLineError === FORCED_CLOSE_STUCK_MESSAGE) return <ClosedByForce address={address} stage="stuck" />;
+  if (worker.payLineError === FORCED_CLOSE_RETURNED_MESSAGE) return <ClosedByForce address={address} stage="returned" />;
 
   if (line.state === 'closed' || step.name === 'done') {
     return <Finished closed={line.state === 'closed'} txHash={step.name === 'done' ? step.txHash : null} address={address} />;
@@ -151,11 +152,16 @@ export function CashOut() {
 }
 
 /** After a forced close our safety watcher collects the money (about 4 hours) and our server sends it back. */
-function ClosedByForce({ address, returned }: { address: string; returned: boolean }) {
+function ClosedByForce({ address, stage }: { address: string; stage: 'waiting' | 'stuck' | 'returned' }) {
   return (
-    <Notice tone={returned ? 'info' : 'wait'} title="Your pay line was closed by force">
-      {returned ? (
+    <Notice tone={stage === 'returned' ? 'info' : 'wait'} title="Your pay line was closed by force">
+      {stage === 'returned' ? (
         <p>Its money is back at your wallet address. A new pay line opens by itself while this page is open.</p>
+      ) : stage === 'stuck' ? (
+        <p>
+          Our server could not send the money on that line back to your wallet address by itself. Nothing is lost: our
+          team sees this and sends it by hand. This is a test network: no real money is involved.
+        </p>
       ) : (
         <p>
           This happens when your wallet stops answering in the middle of a payment, for example when the page is shut.

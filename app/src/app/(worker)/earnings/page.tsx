@@ -172,8 +172,8 @@ function Earnings() {
                 ? 'Your wallet lives in this browser.'
                 : 'In your wallet, on your pay line, in this browser.'}{' '}
               A safety watcher guards your pay line while this page is closed. To be plain about it: we run the watcher ourselves, as a separate program from the server
-              that pays you. If a pay line is ever closed by force, the money on it goes to that watcher, and sending
-              it on to you is not built yet. Cashing out sends it to your own address.
+              that pays you. If a pay line is ever closed by force, that watcher collects the money on it after about 4 hours,
+              and our server sends it back to your own address. Cashing out sends it to your own address at once.
             </span>
           </p>
           <div className="mt-3">

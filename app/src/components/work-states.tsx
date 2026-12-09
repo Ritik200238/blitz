@@ -2,7 +2,7 @@
 // The states where a worker cannot do paid tasks. Each one gets its own plain explanation:
 // what happened, why, what it means for their money, and what they can do.
 
-import { HIDDEN_CHECK_MIN_PERCENT, HIDDEN_CHECK_MIN_SEEN, FORCED_CLOSE_MESSAGE, type WorkerView } from '@/lib/contract';
+import { HIDDEN_CHECK_MIN_PERCENT, HIDDEN_CHECK_MIN_SEEN, FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE, type WorkerView } from '@/lib/contract';
 import { ButtonLink } from './ui/button';
 import { Money } from './ui/money';
 import { Notice } from './ui/notice';
@@ -81,10 +81,11 @@ export function Blocked({ worker }: { worker: WorkerView }) {
  */
 export function PayLineClosed({ worker }: { worker: WorkerView }) {
   const closing = worker.payLineState === 'closing';
-  const forced = worker.payLineError === FORCED_CLOSE_MESSAGE;
+  const waiting = worker.payLineError === FORCED_CLOSE_MESSAGE;
+  const forced = waiting || worker.payLineError === FORCED_CLOSE_RETURNED_MESSAGE;
   return (
     <Notice
-      tone={forced ? 'wait' : 'info'}
+      tone={waiting ? 'wait' : 'info'}
       title={closing ? 'Your pay line is closing' : forced ? 'Your pay line was closed by force' : 'Your pay line is closed'}
       actions={
         <ButtonLink href="/earnings" variant="secondary" size="md">
@@ -92,7 +93,7 @@ export function PayLineClosed({ worker }: { worker: WorkerView }) {
         </ButtonLink>
       }
     >
-      {/* After a forced close none of the usual promises hold: the message from our server says what does. */}
+      {/* After a forced close the usual words do not fit: the message from our server says what happens. */}
       {!forced && (
         <>
           <p>{closing ? 'The money on it is on its way to your own wallet address.' : 'The money that was on it went to your own wallet address.'}</p>

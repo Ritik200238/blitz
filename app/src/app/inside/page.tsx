@@ -392,7 +392,7 @@ export default function InsidePage() {
 
             <section className={CARD} aria-labelledby="h-watcher">
               <h2 id="h-watcher" className="text-xl font-black text-ink">Safety watcher</h2>
-              <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in. What it collects from a pay line closed by force stays in its own wallet today: sending it on to the worker is not built yet.</p>
+              <p className="mb-3 text-sm text-ink-2">The safety watcher guards a worker&apos;s money while their browser is closed. If anyone tried to close a pay line with an old, wrong balance, it steps in. What it collects from a pay line closed by force lands in its own wallet (that is how Fiber&apos;s watchtower works today), so our server reads the exact amount from the chain and sends the same back to the worker&apos;s address.</p>
               {watcher ? (
                 <div className="flex flex-col gap-2">
                   <p className="flex flex-wrap items-center gap-2">

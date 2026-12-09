@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { useWallet } from '@/wallet/react';
 import { OnChainBalance } from './on-chain-balance';
 import { useSession } from '@/lib/session';
-import { FORCED_CLOSE_MESSAGE } from '@/lib/contract';
+import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE } from '@/lib/contract';
 import { shortId } from '@/lib/format';
 import { Button } from './ui/button';
 import { ExternalIcon } from './ui/icons';
@@ -59,7 +59,8 @@ export function CashOut() {
   };
 
   // A line closed the slow way: nothing has reached the address yet, whatever the wallet's own view says.
-  if (worker.payLineError === FORCED_CLOSE_MESSAGE) return <ClosedByForce address={address} />;
+  if (worker.payLineError === FORCED_CLOSE_MESSAGE) return <ClosedByForce address={address} returned={false} />;
+  if (worker.payLineError === FORCED_CLOSE_RETURNED_MESSAGE) return <ClosedByForce address={address} returned />;
 
   if (line.state === 'closed' || step.name === 'done') {
     return <Finished closed={line.state === 'closed'} txHash={step.name === 'done' ? step.txHash : null} address={address} />;
@@ -149,14 +150,20 @@ export function CashOut() {
   );
 }
 
-function ClosedByForce({ address }: { address: string }) {
+/** After a forced close our safety watcher collects the money (about 4 hours) and our server sends it back. */
+function ClosedByForce({ address, returned }: { address: string; returned: boolean }) {
   return (
-    <Notice tone="wait" title="Your pay line was closed by force">
-      <p>
-        This can happen when the page is shut in the middle of a payment. The money on that line goes to our safety
-        watcher, not to your wallet address. Sending it on to you is not built yet, and until it is, this wallet cannot
-        get a new pay line. This is a test network: no real money is involved.
-      </p>
+    <Notice tone={returned ? 'info' : 'wait'} title="Your pay line was closed by force">
+      {returned ? (
+        <p>Its money is back at your wallet address. A new pay line opens by itself while this page is open.</p>
+      ) : (
+        <p>
+          This happens when your wallet stops answering in the middle of a payment, for example when the page is shut.
+          The money on that line is not lost: our safety watcher collects it in about 4 hours, and our server then sends
+          it back to your wallet address by itself. A new pay line opens after that. This is a test network: no real
+          money is involved.
+        </p>
+      )}
       <p>Your wallet address:</p>
       <p className="break-all font-mono text-xs">{address}</p>
     </Notice>

@@ -1,11 +1,15 @@
 import type { Metadata, Viewport } from 'next';
 import { VisitBeacon } from '@/components/visit-beacon';
-import { Figtree, Noto_Sans_Tamil } from 'next/font/google';
+import { Archivo, Courier_Prime, Figtree, Gochi_Hand, Noto_Sans_Tamil } from 'next/font/google';
 import './globals.css';
 
 // Downloaded at build time and served from our own site (no request to Google from the page).
 const figtree = Figtree({ subsets: ['latin', 'latin-ext'], variable: '--font-figtree', display: 'swap' });
-const tamil = Noto_Sans_Tamil({ subsets: ['tamil'], weight: ['400', '600'], variable: '--font-tamil', display: 'swap', preload: false });
+const tamil = Noto_Sans_Tamil({ subsets: ['tamil'], weight: ['400', '600', '800'], variable: '--font-tamil', display: 'swap', preload: false });
+// Headlines: Archivo's width axis, squeezed to its narrowest cut with font-stretch (globals.css).
+const archivo = Archivo({ subsets: ['latin', 'latin-ext'], axes: ['wdth'], variable: '--font-archivo', display: 'swap' });
+const courier = Courier_Prime({ subsets: ['latin', 'latin-ext'], weight: ['400', '700'], variable: '--font-courier', display: 'swap' });
+const gochi = Gochi_Hand({ subsets: ['latin'], weight: '400', variable: '--font-gochi', display: 'swap' });
 
 export const metadata: Metadata = {
   title: { default: 'Blitz: the human layer for AI agents', template: '%s | Blitz' },
@@ -18,13 +22,20 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Android Chrome: the keyboard shrinks the page instead of covering it, so answer buttons stay reachable.
   interactiveWidget: 'resizes-content',
-  themeColor: '#2536e8',
+  themeColor: '#4a3ee0',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${figtree.variable} ${tamil.variable}`}>
+    <html lang="en" className={`${figtree.variable} ${tamil.variable} ${archivo.variable} ${courier.variable} ${gochi.variable}`}>
       <body>
+        {/* The wobble behind every hand-drawn outline (.sk in globals.css). Drawn once, never visible by itself. */}
+        <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
+          <filter id="wob" x="-5%" y="-5%" width="110%" height="110%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="4" result="n" />
+            <feDisplacementMap in="SourceGraphic" in2="n" scale="5" />
+          </filter>
+        </svg>
         <VisitBeacon />
         {children}
       </body>

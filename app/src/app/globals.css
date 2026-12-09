@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 /*
-  Blitz look: one strong blue, white working surfaces, and yellow kept for the moment money arrives.
+  Blitz look: a white page, tall dark headlines, typewriter text for short copy, hand-drawn doodles in indigo, and
+  yellow kept for the moment money arrives. Working screens keep a plain readable font for long text.
   Green means money in lists, amber means "waiting", red means "this did not work".
 
   Fonts: Figtree, plus Noto Sans Tamil for the Tamil examples, served from our own site by next/font
@@ -13,16 +14,17 @@
   color-scheme: light;
   --paper: #ffffff;
   --card: #ffffff;
-  --sunk: #eef0ff;
-  --ink: #0a0f3d;
-  --ink-2: #333a6b; /* 10.6:1 on white */
-  --ink-3: #565d8f; /* 6.2:1 on white: small labels pass AA */
-  --line: #e2e5f8;
-  --line-strong: #b6bce6;
-  --brand: #2536e8; /* white on it: 7.3:1 */
-  --brand-deep: #1a28bd;
+  --sunk: #f5f3ff;
+  --ink: #0e1033;
+  --ink-2: #363a66; /* 10.5:1 on white */
+  --ink-3: #565a88; /* 6.9:1 on white: small labels pass AA */
+  --line: #e4e1fa;
+  --line-strong: #b9b3ee;
+  --brand: #4a3ee0; /* white on it: 6.9:1 */
+  --brand-deep: #3a2fc0;
   --on-brand: #ffffff;
-  --sun: #ffd43b; /* ink on it: 12.7:1 */
+  --sun: #ffe84d; /* ink on it: 14:1 */
+  --cream: #fffbe0;
   --money: #0a7a41; /* 5.4:1 on white */
   --money-soft: #e0f5e9;
   --on-money: #ffffff;
@@ -30,13 +32,14 @@
   --wait-soft: #fff1c7;
   --bad: #b42318;
   --bad-soft: #fde7e5;
-  --focus: #2536e8;
+  --focus: #4a3ee0;
 }
 
 @theme inline {
   --color-paper: var(--paper);
   --color-card: var(--card);
   --color-sunk: var(--sunk);
+  --color-cream: var(--cream);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
@@ -56,7 +59,10 @@
 
   --font-sans: var(--font-figtree), var(--font-tamil), "Segoe UI", system-ui, -apple-system, "Helvetica Neue", "Noto Sans",
     "Nirmala UI", sans-serif;
-  --font-display: var(--font-sans);
+  /* Headlines: Archivo squeezed to its tallest, narrowest cut. Short copy: Courier Prime. Notes: Gochi Hand. */
+  --font-display: var(--font-archivo), var(--font-figtree), var(--font-tamil), "Segoe UI", system-ui, sans-serif;
+  --font-typewriter: var(--font-courier), "Courier New", ui-monospace, monospace;
+  --font-hand: var(--font-gochi), "Segoe Print", cursive;
   /* Only for things people compare letter by letter: addresses, codes, proof strings. */
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
 
@@ -82,7 +88,18 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
-  /* One focus style everywhere, only for keyboard users. Blue on white, yellow on blue. */
+  /* Headlines: tall and narrow. Utilities (font-black, tracking-*) still win where a screen sets them. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-stretch: 62%;
+    font-weight: 800;
+    letter-spacing: -0.005em;
+    line-height: 1;
+    word-spacing: 0.06em;
+  }
+  /* One focus style everywhere, only for keyboard users. Indigo on white, yellow on dark. */
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
@@ -103,6 +120,47 @@
     background: var(--sun);
     color: var(--ink);
   }
+}
+
+/* ---- hand-drawn touches. The #wob filter lives once in the page layout (app/layout.tsx). ---- */
+/* A wobbly outline drawn behind the content, so the text itself is never distorted. */
+.sk {
+  position: relative;
+}
+.sk::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2.6px solid var(--sk-color, var(--brand));
+  border-radius: var(--sk-radius, 1.4rem);
+  filter: url(#wob);
+  pointer-events: none;
+}
+.sk-ink {
+  --sk-color: var(--ink);
+}
+/* A hand-drawn squiggle under a word. */
+.u {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9 C30 2 60 14 100 7 S170 4 198 8' fill='none' stroke='%234a3ee0' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E") 0 100% / 100% 14px no-repeat;
+  padding-bottom: 0.14em;
+}
+.u-yellow {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9 C30 2 60 14 100 7 S170 4 198 8' fill='none' stroke='%23ffe84d' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+/* A highlighter stroke behind a word. */
+.hl {
+  background: linear-gradient(transparent 55%, var(--sun) 55% 92%, transparent 92%);
+  padding: 0 0.12em;
+}
+/* A sticker: yellow, inked outline, hard shadow. */
+.sticker {
+  background: var(--sun);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+}
+.hard {
+  box-shadow: 5px 5px 0 var(--ink);
 }
 
 /* ---- motion: only where it says something, and never for people who asked for none ---- */
@@ -172,7 +230,7 @@
 }
 @keyframes flash {
   from {
-    color: var(--sun);
+    color: var(--money);
     transform: scale(1.14);
   }
 }

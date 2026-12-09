@@ -202,6 +202,25 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
 
+-- Money our safety watcher collected from a person's force-closed pay line, sent back to them (flows/refund.ts).
+-- One row per collecting transaction, ever: its hash is the key, so the same money can never be owed twice.
+CREATE TABLE IF NOT EXISTS refunds (
+  settle_tx TEXT PRIMARY KEY,                -- the transaction in which the watcher collected the money
+  worker_id TEXT NOT NULL REFERENCES workers(id),
+  channel_outpoint TEXT NOT NULL,            -- the pay line it came from
+  ckb_shannons INTEGER NOT NULL,             -- what the watcher's wallet gained, read from the chain
+  udt TEXT,                                  -- JSON token script, or NULL when only CKB came in
+  units TEXT NOT NULL DEFAULT '0',           -- token units gained (a big number, so text)
+  state TEXT NOT NULL DEFAULT 'due',         -- due | sending | sent | confirmed | failed
+  refund_tx TEXT,                            -- our transaction that pays it back
+  signed_tx TEXT,                            -- its signed bytes, kept so a lost one is sent again byte for byte
+  sends INTEGER NOT NULL DEFAULT 0,          -- transactions built for it (a lost one that can never commit is rebuilt)
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS refunds_worker ON refunds(worker_id);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,                      -- paused ('1'|'0'), ...
   value TEXT NOT NULL

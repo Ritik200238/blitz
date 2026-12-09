@@ -1,0 +1,324 @@
+{
+ "note": "CKB testnet, 9 Dec 2026: one pay line closed by force (w_hj4b), and the two steps that settled it. Public chain data.",
+ "watcherArgs": "0x4e0bc772f5e9b78751585c2b47fa9d0d424f030f",
+ "closeTx": "0x741ce5ae65867fa9a28bb11f8a76190c4b4e23f3a6d74b65630a045cb0f6742f",
+ "settleTx": "0x4e61008c84a8fc290d439f13aca88760283062c50b75fe5c780d2b71e284f6c6",
+ "txs": {
+  "0x741ce5ae65867fa9a28bb11f8a76190c4b4e23f3a6d74b65630a045cb0f6742f": {
+   "status": "committed",
+   "inputs": [
+    [
+     "0x68e27882a5fca87c6931048344646e5005d96ce51e3d8b947b8c07e2b38a3b6c",
+     0
+    ]
+   ],
+   "outputs": [
+    {
+     "capacity": "0x89d5f2fa9",
+     "lock": {
+      "args": "0xef6a317be38a03cfb17b83e0af603f102e48461501000000000100a000000000000000175df917f4aa16dadb548360f4b1d1fe1ae635bb3c0001",
+      "code_hash": "0x740dee83f87c6f309824d8fd3fbdd3c8380ee6fc9acc90b1a748438afcdf81d8",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x00e1f505000000000000000000000000"
+    }
+   ]
+  },
+  "0x68e27882a5fca87c6931048344646e5005d96ce51e3d8b947b8c07e2b38a3b6c": {
+   "status": "committed",
+   "inputs": [
+    [
+     "0xbb36cb9a7704dff67844778334ce56d6dbb281380322276c97dd03f634629143",
+     1
+    ],
+    [
+     "0xdece662ab6b1368c08803205b55c0cf409862f2c725a6f99500ffdd7d0dc2ae4",
+     1
+    ],
+    [
+     "0xdece662ab6b1368c08803205b55c0cf409862f2c725a6f99500ffdd7d0dc2ae4",
+     2
+    ],
+    [
+     "0xde390c72d7b3d7e87fdf6cd58e594e3b68d01e9e95659c27a7bdd6e0c55fed5b",
+     0
+    ]
+   ],
+   "outputs": [
+    {
+     "capacity": "0x89d5f3200",
+     "lock": {
+      "args": "0x25c16d439bf82aafd96e70612b2878feab9e09dd",
+      "code_hash": "0x6c67887fe201ee0c7853f1682c0b77c0e6214044c156c7558269390a8afa6d7c",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x00e1f505000000000000000000000000"
+    },
+    {
+     "capacity": "0x3663a5200",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x5c95a3fa010000000000000000000000"
+    },
+    {
+     "capacity": "0x956f7cf3e3",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    },
+    {
+     "capacity": "0x1836e200a",
+     "lock": {
+      "args": "0xdf5dc1748bae392eda2be7fecd5e25007b519651",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    }
+   ]
+  },
+  "0x4e61008c84a8fc290d439f13aca88760283062c50b75fe5c780d2b71e284f6c6": {
+   "status": "committed",
+   "inputs": [
+    [
+     "0x741ce5ae65867fa9a28bb11f8a76190c4b4e23f3a6d74b65630a045cb0f6742f",
+     0
+    ],
+    [
+     "0x1902f23c6f7c87309dae3652d8b75c8a1b6c492c71028dffb628cb181aa22aea",
+     0
+    ]
+   ],
+   "outputs": [
+    {
+     "capacity": "0x448b9b800",
+     "lock": {
+      "args": "0xef6a317be38a03cfb17b83e0af603f102e48461501000000000100a00000000000000017d4b764423f4fc97fff28c31812fde868581dcff90101",
+      "code_hash": "0x740dee83f87c6f309824d8fd3fbdd3c8380ee6fc9acc90b1a748438afcdf81d8",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x28d2f505000000000000000000000000"
+    },
+    {
+     "capacity": "0x7badfc9a9",
+     "lock": {
+      "args": "0x4e0bc772f5e9b78751585c2b47fa9d0d424f030f",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0xd80e0000000000000000000000000000"
+    },
+    {
+     "capacity": "0xe56e6ab98b",
+     "lock": {
+      "args": "0x4e0bc772f5e9b78751585c2b47fa9d0d424f030f",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    }
+   ]
+  },
+  "0x1902f23c6f7c87309dae3652d8b75c8a1b6c492c71028dffb628cb181aa22aea": {
+   "status": "committed",
+   "inputs": [
+    [
+     "0x643f80d284487befc452ef5b01bcf1b9c1b3a8eddb25ba90755d93a52ac99f66",
+     2
+    ]
+   ],
+   "outputs": [
+    {
+     "capacity": "0xe8d4a51000",
+     "lock": {
+      "args": "0x4e0bc772f5e9b78751585c2b47fa9d0d424f030f",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    },
+    {
+     "capacity": "0xe8d4a51000",
+     "lock": {
+      "args": "0x31ae72939c7924f5b954494ccc7ce9bc8a872cf7",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    },
+    {
+     "capacity": "0xe8d4a51000",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    },
+    {
+     "capacity": "0xe8d4a51000",
+     "lock": {
+      "args": "0x4cd09f74016224247d4dd1bcc8cca7e5d533b7be",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    },
+    {
+     "capacity": "0x4092f9c752a5",
+     "lock": {
+      "args": "0x3f1573b44218d4c12a91919a58a863be415a2bc3",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    }
+   ]
+  },
+  "0x39c7772eb58ce29bc7309a5d1c6b4e9c1fd6955baf09166b5acf74ffc28c958e": {
+   "status": "committed",
+   "inputs": [
+    [
+     "0x4e61008c84a8fc290d439f13aca88760283062c50b75fe5c780d2b71e284f6c6",
+     0
+    ],
+    [
+     "0x3225b3b57590c99840654acc6df2515f15ee8c2b304e284c316fbc491ea69b93",
+     2
+    ]
+   ],
+   "outputs": [
+    {
+     "capacity": "0x448b9b800",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x28d2f505000000000000000000000000"
+    },
+    {
+     "capacity": "0x36ac657f7a",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    }
+   ]
+  },
+  "0x3225b3b57590c99840654acc6df2515f15ee8c2b304e284c316fbc491ea69b93": {
+   "status": "committed",
+   "inputs": [
+    [
+     "0x529bf915f10f0b792ae54854c0a0ff4242b0ea9e48a8309cd97bd4ffdeee5da7",
+     3
+    ],
+    [
+     "0xd29a000e0d005c71ad70c7c79e4a7c9c3ba6672f36a9bf23976fb7fce9ec34df",
+     2
+    ],
+    [
+     "0x1e5ffe77251602f5ff1aa56d8314a4f26f1750afc926c370fd1e7bfa31218641",
+     0
+    ]
+   ],
+   "outputs": [
+    {
+     "capacity": "0x89d5f3200",
+     "lock": {
+      "args": "0xbd643f1ee676ca02c2c3dca71f12bcfd40e28f2e",
+      "code_hash": "0x6c67887fe201ee0c7853f1682c0b77c0e6214044c156c7558269390a8afa6d7c",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x00e1f505000000000000000000000000"
+    },
+    {
+     "capacity": "0x3663a5200",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": {
+      "args": "0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000",
+      "code_hash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+      "hash_type": "type"
+     },
+     "data": "0x00b33f71000000000000000000000000"
+    },
+    {
+     "capacity": "0x36ac6582f3",
+     "lock": {
+      "args": "0x5e20a548e08df3d833039c2ef24ebc38982d0c78",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    },
+    {
+     "capacity": "0x1836e200a",
+     "lock": {
+      "args": "0x0e5a0bf83b4d31a8621b0cb94a5ea48edadde756",
+      "code_hash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+      "hash_type": "type"
+     },
+     "type": null,
+     "data": "0x"
+    }
+   ]
+  }
+ }
+}

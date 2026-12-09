@@ -27,6 +27,7 @@ import {
   type PeerInfo,
 } from '../fiber/hub.ts';
 import { syncedRecently } from '../accounts/presence.ts';
+import { unknownRefundTxs } from './refund.ts';
 import { isPaused, type WorkerRow } from '../session.ts';
 import { ckbToShannons, errorText as short, parseJson } from '../util.ts';
 
@@ -281,6 +282,9 @@ function sendHeldBecause(): string | null {
   if (db.prepare("SELECT 1 FROM workers WHERE coins_state = 'sending' LIMIT 1").get()) return 'a send is unresolved';
   const unconfirmed = db.prepare("SELECT DISTINCT coins_tx AS tx FROM workers WHERE coins_state = 'sent' AND coins_tx IS NOT NULL").all() as { tx: string }[];
   if (unconfirmed.some((r) => !funder.knows(r.tx))) return 'an earlier transaction is not confirmed yet';
+  // Refunds (flows/refund.ts) spend from the same wallet.
+  if (db.prepare("SELECT 1 FROM refunds WHERE state = 'sending' LIMIT 1").get()) return 'a refund send is unresolved';
+  if (unknownRefundTxs().length > 0) return 'an earlier refund is not confirmed yet';
   if (unconfirmed.length >= MAX_UNCONFIRMED_SENDS) return 'too many transactions waiting for a block';
   return null;
 }

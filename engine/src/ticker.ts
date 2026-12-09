@@ -10,6 +10,7 @@ import { paymentsStep } from './flows/payout.ts';
 import { reconcileStep } from './flows/reconcile.ts';
 import { expireOverdueAsks } from './flows/ask.ts';
 import { topupStep } from './flows/prepaid.ts';
+import { refundStep } from './flows/refund.ts';
 import { deleteOldPhotos } from './accounts/photos.ts';
 
 export interface LaneDef {
@@ -135,6 +136,8 @@ const engineTicker = createTicker(
     { name: 'reconcile', everyMs: 30_000, step: reconcileStep, afterBefore: true },
     // Credit prepaid AI keys whose top-up invoice the hub was paid (flows/prepaid.ts).
     { name: 'topups', everyMs: 3_000, step: topupStep, afterBefore: true },
+    // Send money our safety watcher collected from a force-closed pay line back to the person (flows/refund.ts).
+    { name: 'refunds', everyMs: 60_000, step: refundStep, afterBefore: true },
     // Delete photos we no longer need to keep (accounts/photos.ts). Needs no node.
     { name: 'photos', everyMs: 10 * 60_000, step: async () => void deleteOldPhotos() },
   ],

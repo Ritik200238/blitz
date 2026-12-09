@@ -258,9 +258,16 @@ export type TestState = 'none' | 'passed' | 'failed';
 export type CoinsState = 'none' | 'sending' | 'sent' | 'confirmed' | 'failed' | 'denied';
 export type PayLineState = 'none' | 'opening' | 'ready' | 'closing' | 'closed' | 'failed';
 
-/** WorkerView.payLineError when the old line was closed the slow way: the screens must not say the money arrived. */
+/**
+ * WorkerView.payLineError when the old line was closed the slow way: the screens must not say the money arrived.
+ * Our safety watcher collects the person's share after about 4 hours (one epoch) into its own wallet, and our server
+ * then sends the same amount to the person's address (engine flows/refund.ts).
+ */
 export const FORCED_CLOSE_MESSAGE =
-  'Your old pay line was closed by force. The test money on it goes to our safety watcher, not back to your address, and sending it on to you is not built yet. So no new pay line can open for this wallet for now.';
+  'Your pay line was closed by force: your wallet stopped answering in the middle of a payment. The test money on it is not lost. Our safety watcher collects it in about 4 hours, our server then sends it back to your address by itself, and a new pay line opens. You do not need to do anything.';
+/** WorkerView.payLineError once the money of a force-closed line is back at the person's address. */
+export const FORCED_CLOSE_RETURNED_MESSAGE =
+  'Your pay line was closed by force. Its test money is back at your address, and a new pay line opens while this page is open.';
 
 export interface WorkerView {
   id: string;

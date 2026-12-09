@@ -265,6 +265,8 @@ export interface AdminSetBudgetReq { budgetCoins: number }
 
 /** GET /api/admin/status, POST /api/admin/pause, POST /api/admin/resume */
 export interface AdminStatusRes {
+  /** Force-closed money that is not being sent back by itself (engine flows/refund.ts): our team must look. */
+  refundsStuck?: number;
   paused: boolean;
   workers: number;
   openTasks: number;

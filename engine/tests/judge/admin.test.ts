@@ -60,7 +60,7 @@ describe('admin: the password lock', () => {
     const res = await get('/status');
     expect(res.status).toBe(200);
     const body = (await res.json()) as AdminStatusRes;
-    expect(body).toEqual({ paused: false, workers: 0, openTasks: 0, flagged: 0, judgeCodes: 0 });
+    expect(body).toEqual({ paused: false, workers: 0, openTasks: 0, flagged: 0, judgeCodes: 0, refundsStuck: 0 });
   });
 
   it('with no admin password set on the server, nobody gets in (not even with an empty one)', async () => {

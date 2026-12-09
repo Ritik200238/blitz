@@ -19,7 +19,7 @@
 // Paid from the funding wallet, not from the watcher's: the watcher's key stays inside its own node, and the engine
 // never holds it. What the watcher collected stays in its wallet (it is ours, and pays its fees).
 import { coinOfUdt } from '../coin.ts';
-import { COINS, FORCED_CLOSE_RETURNED_MESSAGE, type ScriptJson } from '../contract.ts';
+import { COINS, FORCED_CLOSE_RETURNED_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE, type ScriptJson } from '../contract.ts';
 import { config } from '../config.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -38,9 +38,8 @@ import { errorText as short, normPubkey, parseJson } from '../util.ts';
 const RETRACE_MS = 5 * 60_000;
 /** Steps followed along one commitment cell. Seen on testnet: 3 (close, the watcher's share, our server's share). */
 const MAX_STEPS = 12;
-/** Refunds sent per pass. */
-const MAX_SENDS_PER_PASS = 5;
-/** After a send that could not even be built (for example the funding wallet lacks the token) wait this long. */
+/** After a refund could not even be built (for example the funding wallet lacks the token), that refund waits this
+ *  long before its next try. Others go ahead: one that cannot be paid must not hold up the rest. */
 const SEND_BACKOFF_MS = 60_000;
 /** A broadcast with no clear answer: how long the chain may not know it before it counts as lost. */
 const UNCLEAR_SEND_GRACE_MS = 60_000;
@@ -286,6 +285,13 @@ async function discover(): Promise<void> {
       trace = await traceForcedClose(getChain(), ch.shutdown_transaction_hash!, watcher);
     } catch (e) {
       console.warn(`[refund] could not follow ${outpoint}: ${short(e)}`);
+      // Something on the chain is not as expected (for example more than the line held). Not paid by itself:
+      // our team looks (admin page), and the person is told it is not on its way by itself.
+      const key = `refund_blocked:${outpoint.toLowerCase()}`;
+      if (db.prepare("INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING").run(key).changes === 1) {
+        logEvent('refund.blocked', { workerId }, { outpoint, error: short(e) });
+        tellStuck(workerId, outpoint);
+      }
       continue;
     }
     if (!trace) continue;
@@ -341,11 +347,12 @@ export function refundOutput(r: RefundRow, lock: FiberScript): CoinOutput | stri
   return { lock, shannons, udt: { script: udt, cellDep: { txHash: d.out_point.tx_hash, index: d.out_point.index, depType: d.dep_type }, units: r.units } };
 }
 
-let nextSendAt = 0;
+/** Per refund: not tried again before this time (in memory: a restart tries at once). */
+const nextTryAt = new Map<string, number>();
 const unknownStreak = new Map<string, number>();
 
 export function resetRefundsForTests(): void {
-  nextSendAt = 0;
+  nextTryAt.clear();
   unknownStreak.clear();
   nextTraceAt.clear();
   watcherLock = null;
@@ -372,13 +379,22 @@ function lostLongEnough(tx: string, st: TxStatus): boolean {
   return n >= LOST_ANSWERS;
 }
 
-/** The money is in the person's address: say so on their screen, if that pay line is still the one they see. */
-function announce(r: RefundRow): void {
+/** Puts a message on the person's screen, if the pay line it is about is still the one they see. */
+function tellPerson(workerId: string, outpoint: string, message: string): void {
   const db = getDb();
-  const w = db.prepare('SELECT id, channel_state, channel_outpoint FROM workers WHERE id = ?').get(r.worker_id) as Pick<WorkerRow, 'id' | 'channel_state' | 'channel_outpoint'> | undefined;
-  if (w && w.channel_state === 'closed' && (w.channel_outpoint ?? '').toLowerCase() === r.channel_outpoint.toLowerCase()) {
-    db.prepare('UPDATE workers SET channel_error = ? WHERE id = ? AND channel_state = ?').run(FORCED_CLOSE_RETURNED_MESSAGE, w.id, 'closed');
+  const w = db.prepare('SELECT id, channel_state, channel_outpoint FROM workers WHERE id = ?').get(workerId) as Pick<WorkerRow, 'id' | 'channel_state' | 'channel_outpoint'> | undefined;
+  if (w && w.channel_state === 'closed' && (w.channel_outpoint ?? '').toLowerCase() === outpoint.toLowerCase()) {
+    db.prepare('UPDATE workers SET channel_error = ? WHERE id = ? AND channel_state = ?').run(message, w.id, 'closed');
   }
+}
+/** The money is in the person's address. */
+const announce = (r: RefundRow) => tellPerson(r.worker_id, r.channel_outpoint, FORCED_CLOSE_RETURNED_MESSAGE);
+/** It will not come back by itself: the screen must stop saying it will. Our team sees it on the admin page. */
+const tellStuck = (workerId: string, outpoint: string) => tellPerson(workerId, outpoint, FORCED_CLOSE_STUCK_MESSAGE);
+
+/** Refunds that will not be paid by themselves, or keep failing: for the admin page. */
+export function stuckRefunds(): number {
+  return (getDb().prepare("SELECT COUNT(*) AS n FROM refunds WHERE state = 'failed' OR (state = 'due' AND error IS NOT NULL)").get() as { n: number }).n;
 }
 
 /** A refund transaction looks lost or was refused: same bytes again; a new one only when it can never commit. */
@@ -395,8 +411,10 @@ async function sendAgainOrRebuild(r: RefundRow, why: string): Promise<void> {
   const st = await funder.status(r.refund_tx!).catch(() => null);
   if (!st || (st.state !== 'unknown' && st.state !== 'rejected')) return;
   if (r.sends >= MAX_BUILDS) {
-    set(r, { state: 'failed', error: `${why}; built ${r.sends} times, left to our team` });
-    logEvent('refund.failed', { workerId: r.worker_id }, { settleTx: r.settle_tx, tx: r.refund_tx, why });
+    if (set(r, { state: 'failed', error: `${why}; built ${r.sends} times, left to our team` })) {
+      logEvent('refund.failed', { workerId: r.worker_id }, { settleTx: r.settle_tx, tx: r.refund_tx, why });
+      tellStuck(r.worker_id, r.channel_outpoint);
+    }
     return;
   }
   if (set(r, { state: 'due', refund_tx: null, signed_tx: null, error: `${why}; its coins were spent elsewhere, so a new one is built` })) {
@@ -438,25 +456,28 @@ async function follow(): Promise<void> {
   }
 }
 
-/** Why no new refund may be built right now, or null. Same reasons as for starting coins (onboarding.ts). */
+/**
+ * Why no new refund may be built right now, or null. A refund is built only while every earlier transaction of the
+ * funding wallet is in a block, so it spends only confirmed coins: if an earlier transaction were lost, a refund
+ * built on its change could never commit and never be resolved (it would not even count as "spent elsewhere").
+ * Refunds are rare, so waiting one block costs nothing.
+ */
 function heldBecause(): string | null {
   if (isPaused()) return 'paused';
-  const funder = getFunder();
-  if (!funder.available()) return 'no funding key';
-  if (now() < nextSendAt) return 'waiting after a failed send';
-  if (rows("state = 'sending'").length > 0) return 'a send is unresolved';
-  if (unknownRefundTxs().length > 0) return 'an earlier refund is not confirmed yet';
-  const db = getDb();
-  const coins = db.prepare("SELECT DISTINCT coins_tx AS tx FROM workers WHERE coins_state IN ('sending', 'sent') AND coins_tx IS NOT NULL").all() as { tx: string }[];
-  if (coins.some((c) => !funder.knows(c.tx))) return 'an earlier starting-coins transaction is not confirmed yet';
+  if (!getFunder().available()) return 'no funding key';
+  if (rows("state IN ('sending', 'sent')").length > 0) return 'an earlier refund is not confirmed yet';
+  const coins = getDb().prepare("SELECT 1 FROM workers WHERE coins_state IN ('sending', 'sent') LIMIT 1").get();
+  if (coins) return 'a starting-coins transaction is not confirmed yet';
   return null;
 }
 
+/** Sends at most one refund per pass (see heldBecause). One that cannot be built waits; the next one is tried. */
 async function payDue(): Promise<void> {
-  const due = rows("state = 'due'");
+  const at = now();
+  const due = rows("state = 'due'").filter((r) => (nextTryAt.get(r.settle_tx) ?? 0) <= at);
   if (due.length === 0 || heldBecause()) return;
   const db = getDb();
-  for (const r of due.slice(0, MAX_SENDS_PER_PASS)) {
+  for (const r of due) {
     const w = db.prepare('SELECT lock_script FROM workers WHERE id = ?').get(r.worker_id) as { lock_script: string | null } | undefined;
     let lock: FiberScript | null = null;
     try {
@@ -466,8 +487,10 @@ async function payDue(): Promise<void> {
     }
     const out = lock ? refundOutput(r, lock) : 'the person has no address on file';
     if (typeof out === 'string') {
-      set(r, { state: 'failed', error: out });
-      logEvent('refund.failed', { workerId: r.worker_id }, { settleTx: r.settle_tx, why: out });
+      if (set(r, { state: 'failed', error: out })) {
+        logEvent('refund.failed', { workerId: r.worker_id }, { settleTx: r.settle_tx, why: out });
+        tellStuck(r.worker_id, r.channel_outpoint);
+      }
       continue;
     }
     if (!set(r, { state: 'sending', sends: r.sends + 1, error: null })) continue;
@@ -478,18 +501,20 @@ async function payDue(): Promise<void> {
         db.prepare("UPDATE refunds SET refund_tx = ?, signed_tx = ?, updated_at = ? WHERE settle_tx = ? AND state = 'sending'").run(txHash, signed, now(), r.settle_tx);
       });
       db.prepare("UPDATE refunds SET state = 'sent', updated_at = ? WHERE settle_tx = ? AND state = 'sending'").run(now(), r.settle_tx);
+      nextTryAt.delete(r.settle_tx);
       logEvent('refund.sent', { workerId: r.worker_id }, { settleTx: r.settle_tx, tx: sent.txHash, ckb: out.shannons / 1e8, units: r.units, feeShannons: sent.feeShannons });
+      return; // one per pass: the next is built once this one is in a block
     } catch (e) {
       if (e instanceof FundingError && e.maybeSent) {
         // Unknown outcome: the row stays 'sending' with its hash, and follow() finds out. Nothing new meanwhile.
         logEvent('refund.unclear', { workerId: r.worker_id }, { settleTx: r.settle_tx, error: short(e) });
         return;
       }
+      // Certainly not sent. Not counted as a build; this refund waits, the next one is tried now.
       db.prepare("UPDATE refunds SET state = 'due', refund_tx = NULL, signed_tx = NULL, sends = sends - 1, error = ?, updated_at = ? WHERE settle_tx = ? AND state = 'sending'").run(short(e), now(), r.settle_tx);
-      nextSendAt = now() + SEND_BACKOFF_MS;
+      nextTryAt.set(r.settle_tx, now() + SEND_BACKOFF_MS);
       logEvent('refund.error', { workerId: r.worker_id }, { settleTx: r.settle_tx, error: short(e) });
-      console.warn(`[refund] send failed, next try in ${SEND_BACKOFF_MS / 1000} s: ${short(e)}`);
-      return;
+      console.warn(`[refund] could not build a refund, it waits ${SEND_BACKOFF_MS / 1000} s: ${short(e)}`);
     }
   }
 }

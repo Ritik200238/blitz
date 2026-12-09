@@ -4,6 +4,7 @@
 import { Hono, type Context } from 'hono';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
+import { stuckRefunds } from '../flows/refund.ts';
 import { fail, isPaused, requireAdmin } from '../session.ts';
 import { adminBudget } from '../judge/budget.ts';
 import { createJudgeCode, listJudgeCodes, removeJudgeCode, setJudgeBudget } from '../judge/codes.ts';
@@ -49,6 +50,7 @@ function status(): AdminStatusRes {
     openTasks: n("SELECT COUNT(*) AS n FROM tasks WHERE state = 'open'"),
     flagged: countFlagged(),
     judgeCodes: n('SELECT COUNT(*) AS n FROM judge_codes'),
+    refundsStuck: stuckRefunds(),
   };
 }
 

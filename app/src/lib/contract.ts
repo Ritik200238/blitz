@@ -265,6 +265,9 @@ export type PayLineState = 'none' | 'opening' | 'ready' | 'closing' | 'closed' |
  */
 export const FORCED_CLOSE_MESSAGE =
   'Your pay line was closed by force: your wallet stopped answering in the middle of a payment. The test money on it is not lost. Our safety watcher collects it in about 4 hours, our server then sends it back to your address by itself, and a new pay line opens. You do not need to do anything.';
+/** WorkerView.payLineError when that money could not be sent back by itself; our team sees it on the admin page. */
+export const FORCED_CLOSE_STUCK_MESSAGE =
+  'Your pay line was closed by force, and our server could not send its test money back to your address by itself. Nothing is lost: our team sees this and sends it by hand.';
 /** WorkerView.payLineError once the money of a force-closed line is back at the person's address. */
 export const FORCED_CLOSE_RETURNED_MESSAGE =
   'Your pay line was closed by force. Its test money is back at your address, and a new pay line opens while this page is open.';

@@ -10,7 +10,7 @@ vi.hoisted(() => {
 });
 
 import fixture from './forced-close.fixture.json';
-import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE } from '../../src/contract.ts';
+import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_RETURNED_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { FundingError, setFunderForTests } from '../../src/fiber/funding.ts';
 import { setHubForTests, type FiberScript } from '../../src/fiber/hub.ts';
@@ -21,6 +21,7 @@ import {
   resetRefundsForTests,
   setRefundChainForTests,
   setWatcherLockForTests,
+  stuckRefunds,
   traceForcedClose,
   type ChainTx,
   type RefundChain,
@@ -267,14 +268,60 @@ describe('sending it back', () => {
     expect(funder.sends).toHaveLength(0);
   });
 
-  it('a token we do not know is not sent', async () => {
+  it('one refund that cannot be built does not hold up the others', async () => {
     forcedClosedWorker();
+    const other = addWorker({ coins_state: 'confirmed' });
+    getDb()
+      .prepare("INSERT INTO refunds (settle_tx, worker_id, channel_outpoint, ckb_shannons, udt, units, state, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, '0', 'due', ?, ?)")
+      .run('0x' + '33'.repeat(32), other.id, '0x' + '44'.repeat(36), 100 * 1e8, Date.now() + 1, Date.now() + 1);
+    funder.nextError = new FundingError('could not build the transaction: not enough token', false);
+    await refundStep(); // the token refund fails to build; the CKB one goes out in the same pass
+    expect(funder.sends).toHaveLength(1);
+    expect(funder.sends[0].outputs[0].udt).toBeUndefined();
+    funder.commit(funder.sends[0].txHash);
+    later(61_000);
+    await refundStep();
+    expect(funder.sends).toHaveLength(2);
+    expect(funder.sends[1].outputs[0].udt?.units).toBe(GAINED_UNITS.toString());
+  });
+
+  it('waits while a starting-coins transaction of the same wallet is not in a block yet', async () => {
+    forcedClosedWorker();
+    const newcomer = addWorker();
+    setWorker(newcomer.id, { coins_state: 'sent', coins_tx: '0x' + '55'.repeat(32) });
+    await refundStep();
+    expect(refunds()[0].state).toBe('due');
+    expect(funder.sends).toHaveLength(0);
+    setWorker(newcomer.id, { coins_state: 'confirmed' });
+    await refundStep();
+    expect(funder.sends).toHaveLength(1);
+  });
+
+  it('sends one refund per block, so none is ever built on an unconfirmed one', async () => {
+    forcedClosedWorker();
+    const other = addWorker({ coins_state: 'confirmed' });
+    getDb()
+      .prepare("INSERT INTO refunds (settle_tx, worker_id, channel_outpoint, ckb_shannons, udt, units, state, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, '0', 'due', ?, ?)")
+      .run('0x' + '33'.repeat(32), other.id, '0x' + '44'.repeat(36), 100 * 1e8, Date.now() + 1, Date.now() + 1);
+    await refundStep();
+    await refundStep();
+    expect(funder.sends).toHaveLength(1);
+    funder.commit(funder.sends[0].txHash);
+    await refundStep();
+    expect(funder.sends).toHaveLength(2);
+  });
+
+  it('a token we do not know is not sent', async () => {
+    const w = forcedClosedWorker();
     await refundStep();
     // Same row, other token: rewrite it as owed in an unknown token and send again.
     getDb().prepare("UPDATE refunds SET state = 'due', refund_tx = NULL, signed_tx = NULL, udt = ? WHERE 1").run(JSON.stringify({ ...CWBTC, args: '0x' + '22'.repeat(32) }));
     await refundStep();
     expect(refunds()[0].state).toBe('failed');
     expect(refunds()[0].error).toMatch(/token/);
+    // The screen stops saying it comes back by itself, and the admin page counts it.
+    expect(worker(w.id).channel_error).toBe(FORCED_CLOSE_STUCK_MESSAGE);
+    expect(stuckRefunds()).toBe(1);
   });
 
   it('starting coins wait while a refund from the same wallet is unresolved', async () => {

@@ -32,6 +32,7 @@ import { fail } from '../session.ts';
 import { newId, newToken, normHash, sha256Hex } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
 import { screenOutWaitingAnswers } from '../accounts/tasks.ts';
+import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
 import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
 
@@ -408,7 +409,9 @@ function progressOf(task: AskTaskRow): Progress {
   for (const row of live) {
     if (row.state === 'paid') continue;
     const offer = offerOf(row);
-    if (offer) offers.push({ row, offer });
+    // Not handed to the AI while the person's page is off screen: the AI pays the moment it gets an offer, and a
+    // wallet frozen mid-payment gets its pay line closed by force (accounts/presence.ts). Back on screen: offered.
+    if (offer && inFront(row.worker_id)) offers.push({ row, offer });
     else pending += 1;
   }
   const counts = getDb()

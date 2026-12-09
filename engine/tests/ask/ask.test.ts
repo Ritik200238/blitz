@@ -6,6 +6,7 @@ import { tickOnce } from '../../src/ticker.ts';
 import { SWAP_BLOCK_REASON } from '../../src/flows/after-paid.ts';
 import { lockAnswer } from '../../src/fiber/swap.ts';
 import { sha256Hex } from '../../src/util.ts';
+import { noteVisible } from '../../src/accounts/presence.ts';
 import { addAnswer, addJudgeCode, addOffer, addPayment, answerWithOffer, ask, call, events, newClient, newSecret, paid, paymentRow, judgeRow, YES, CHOICE, NUM, setTaskState, status, taskRow, type Client } from './helpers.ts';
 
 let ai: Client;
@@ -118,6 +119,19 @@ describe('status', () => {
 
     expect(await paid(ai, id, [secret])).toMatchObject({ status: 200, json: { status: 'settled', paid: YES, receipts: [paymentId] } });
     expect(await status(ai, id)).toMatchObject({ status: 200, json: { status: 'settled', paid: YES, receipts: [paymentId] } });
+  });
+
+  it('an offer is not handed to the AI while the page of the person is off screen, and is once it is back', async () => {
+    const id = await asked();
+    const answer = addAnswer(id, true);
+    const paymentId = addPayment(id, answer, YES);
+    addOffer(paymentId, { invoice: 'fibt1theinvoice', paymentHash: newSecret().paymentHash });
+    noteVisible(answer.workerId, false);
+    expect((await status(ai, id)).status).toBe(202); // the AI would pay at once, into a page that may be frozen
+    noteVisible(answer.workerId, true);
+    const offered = await status(ai, id);
+    expect(offered.status).toBe(402);
+    expect(offered.json.offers).toHaveLength(1);
   });
 
   it('an offer with a missing field is not handed out', async () => {

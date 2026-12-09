@@ -3,7 +3,7 @@
 //   2. Ten good answers open the better-paid tasks.
 //   3. Pay if screened out: a task closes while the person is on it.
 //   4. Pay when the AI goes quiet: an AI asks, gets its answer, and never pays (takes about 6 minutes).
-//   5. Back up, restore in a second browser, and send the old pay line's money home.
+//   5. Back up, restore in a second browser, and see the ways back for the old pay line's money.
 // Usage (from app/, with everything running): node tests/e2e/prd-rest.mjs [baseUrl]
 // Writes screenshots to tests/e2e/results/ (git-ignored).
 import fs from 'node:fs';
@@ -169,8 +169,10 @@ try {
   await two.goto(BASE + '/tasks');
   await two.getByText('Your old pay line stayed in the other browser').waitFor({ timeout: 120_000 });
   await two.screenshot({ path: path.join(out, 'prd-recover.png') });
-  // No button that closes the line: its money would end up with our safety watcher, not with the person.
-  check((await two.getByRole('button', { name: 'Send its money to my address' }).count()) === 0, 'no button that closes the old line');
+  // The slow way back is offered, but second: cashing out from the old browser is faster. Not pressed here: it is a
+  // forced close, and the money comes back only after about 4 hours (engine flows/refund.ts, its own tests).
+  check((await two.getByRole('button', { name: 'That browser is gone: send the money here' }).count()) === 1, 'the slow way back is offered');
+  check(await two.getByText(/Fastest: if you still have that browser/).isVisible(), 'cashing out from the old browser is offered first');
   check(workerRow(me).channel_state === 'ready' && workerRow(me).channel_id === channelBefore, 'the old pay line is left as it was');
   fs.rmSync(backup); // it holds that test wallet's keys
 } catch (e) {

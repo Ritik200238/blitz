@@ -226,6 +226,7 @@ export const api = {
   payments: () => call<PaymentsRes>('/worker/payments'),
   onChain: () => call<OnChainRes>('/worker/onchain'),
   /** A restored wallet: close the pay line it no longer holds. */
+  recoverPayLine: () => post<{ worker: WorkerView }>('/worker/pay-line/recover', {}, { timeoutMs: 30_000 }),
 
   receipt: (paymentId: string) => call<ReceiptRes>(`/receipts/${id(paymentId)}`, { auth: false }),
   receipts: (peopleOnly: boolean, after: string | null) =>

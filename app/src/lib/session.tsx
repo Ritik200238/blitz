@@ -118,6 +118,11 @@ const FAST_FOR_MS = 6_000;
  *  race with a sync that was already on its way, not a real request. Later than this, the server
  *  really wants a new one (the old invoice expired unpaid). */
 const SAME_PAYMENT_QUIET_MS = 60_000;
+/** After our wallet hands over an invoice, money may be on its way for about this long (an AI pays when it gets it). */
+const MONEY_GUARD_MS = 60_000;
+
+/** Is this page on screen? Our server starts no payment to a page that is not (engine accounts/presence.ts). */
+const onScreen = (): boolean => typeof document === 'undefined' || document.visibilityState === 'visible';
 const INVOICE_RETRY_MS = 4_000;
 
 type Made = Omit<InvoiceReq, 'paymentId'>;
@@ -149,6 +154,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [lastPaid, setLastPaid] = useState<PaidSignal | null>(null);
   const [payProblem, setPayProblem] = useState<string | null>(null);
   const [run, setRun] = useState(0);
+  const [guardUntil, setGuardUntil] = useState(0);
 
   // Things the loop needs but that must not restart it when they change.
   const infoRef = useRef<WalletInfo | null>(null);
@@ -266,9 +272,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           return null;
         }
         try {
-          const res = await api.postInvoice({ paymentId: req.paymentId, ...job.made });
+          const res = await api.postInvoice({ paymentId: req.paymentId, ...job.made, visible: onScreen() });
           job.state = 'done';
           job.at = Date.now();
+          if (res.payment.state !== 'paid' && res.payment.state !== 'failed') setGuardUntil(Date.now() + MONEY_GUARD_MS);
           notePayments([res.payment], false);
           setPayProblem(null);
           kick();
@@ -332,6 +339,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             outpoint: ws.payLine.outpoint,
           },
           settled: sending,
+          visible: onScreen(),
         });
         sending.forEach((hash) => settledBacklog.current.delete(hash));
         applySync(res);
@@ -364,6 +372,64 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await syncFlight.current; // let a sync that started before the action finish, then ask afresh
     await syncOnce();
   }, [kick, syncOnce]);
+
+  // ---- while money is on its way: keep the screen on, and ask before the page is closed ----
+  // Fiber closes a pay line by force when the wallet stops answering in the middle of a payment for 30 s, and the
+  // money then takes hours to come back. A payment itself takes about a second; these only cover that moment.
+  // guardUntil is 0 when no guard runs; the timer below sets it back to 0 when it runs out.
+  const moneyMoving = payments.some((p) => p.state === 'paying') || guardUntil > 0;
+  useEffect(() => {
+    if (guardUntil === 0) return;
+    const timer = setTimeout(() => setGuardUntil((g) => (g <= Date.now() ? 0 : g)), Math.max(0, guardUntil - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [guardUntil]);
+  useEffect(() => {
+    if (!moneyMoving) return;
+    let lock: WakeLockSentinel | null = null;
+    let done = false;
+    const grab = async () => {
+      if (lock || document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
+      try {
+        const l = await navigator.wakeLock.request('screen');
+        if (done) {
+          void l.release().catch(() => undefined);
+          return;
+        }
+        lock = l;
+        // The browser lets go of it when the page is hidden; take it again when the page is back.
+        l.addEventListener('release', () => {
+          if (lock === l) lock = null;
+        });
+      } catch {
+        // Not allowed here (battery saver, an old browser): the payment still works, only less guarded.
+      }
+    };
+    const onShow = () => {
+      if (document.visibilityState === 'visible') void grab();
+    };
+    const onLeave = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = ''; // older browsers need this to ask
+    };
+    void grab();
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('beforeunload', onLeave);
+    return () => {
+      done = true;
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('beforeunload', onLeave);
+      void lock?.release().catch(() => undefined);
+    };
+  }, [moneyMoving]);
+
+  // Back on screen: tell our server at once, so pay that waited while the page was hidden starts now.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible') kick();
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [kick]);
 
   // ---- start-up, then the loop ----
   useEffect(() => {

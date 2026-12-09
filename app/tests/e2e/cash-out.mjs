@@ -4,9 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), 'results');
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const BASE = process.argv[2] ?? 'http://localhost:3000';
 const profile = fs.readdirSync(out).filter((d) => /^profile-\d+$/.test(d)).sort().at(-1);
 if (!profile) throw new Error('run worker-flow.mjs first: it leaves a wallet that has earned something');
@@ -45,6 +47,22 @@ try {
   }
   log('chain', { txHash, status });
   if (status !== 'committed') process.exitCode = 1;
+  // Then a new pay line must open by itself while the page is open (on 9 Dec a closed token pay line could not
+  // get a new one: its CKB came back inside the token cell, which Fiber cannot use to join a line).
+  const require = createRequire(path.join(repo, 'engine', 'package.json'));
+  const db = new (require('better-sqlite3'))(path.join(repo, 'engine', 'data', 'blitz.sqlite'), { readonly: true });
+  const me = db.prepare('SELECT id, channel_outpoint FROM workers WHERE pubkey = (SELECT pubkey FROM workers ORDER BY last_seen_at DESC LIMIT 1)').get();
+  const oldLine = me.channel_outpoint;
+  await page.goto(BASE + '/tasks');
+  const t1 = Date.now();
+  let reopened = false;
+  while (Date.now() - t1 < 420_000 && !reopened) {
+    const w = db.prepare('SELECT channel_state, channel_outpoint FROM workers WHERE id = ?').get(me.id);
+    reopened = w.channel_state === 'ready' && w.channel_outpoint !== oldLine;
+    if (!reopened) await new Promise((r) => setTimeout(r, 3000));
+  }
+  log('reopen', { ok: reopened, seconds: Math.round((Date.now() - t1) / 1000) });
+  if (!reopened) process.exitCode = 1;
 } catch (e) {
   log('error', { message: String(e.message).slice(0, 400) });
   await page.screenshot({ path: path.join(out, 'cash-out-error.png'), fullPage: true }).catch(() => {});

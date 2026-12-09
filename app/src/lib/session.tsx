@@ -120,6 +120,8 @@ const FAST_FOR_MS = 6_000;
 const SAME_PAYMENT_QUIET_MS = 60_000;
 /** After our wallet hands over an invoice, money may be on its way for about this long (an AI pays when it gets it). */
 const MONEY_GUARD_MS = 60_000;
+/** A payment shown as 'paying' guards the page only if it is this recent. */
+const PAYING_GUARD_MS = 5 * 60_000;
 
 /** Is this page on screen? Our server starts no payment to a page that is not (engine accounts/presence.ts). */
 const onScreen = (): boolean => typeof document === 'undefined' || document.visibilityState === 'visible';
@@ -377,7 +379,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Fiber closes a pay line by force when the wallet stops answering in the middle of a payment for 30 s, and the
   // money then takes hours to come back. A payment itself takes about a second; these only cover that moment.
   // guardUntil is 0 when no guard runs; the timer below sets it back to 0 when it runs out.
-  const moneyMoving = payments.some((p) => p.state === 'paying') || guardUntil > 0;
+  // A payment stuck in 'paying' for long (a hub that never answers) must not keep asking forever: recent ones only.
+  const moneyMoving = payments.some((p) => p.state === 'paying' && p.createdAt > Date.now() - PAYING_GUARD_MS) || guardUntil > 0;
   useEffect(() => {
     if (guardUntil === 0) return;
     const timer = setTimeout(() => setGuardUntil((g) => (g <= Date.now() ? 0 : g)), Math.max(0, guardUntil - Date.now()) + 50);
@@ -422,14 +425,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [moneyMoving]);
 
-  // Back on screen: tell our server at once, so pay that waited while the page was hidden starts now.
+  // Tell our server at once when the page leaves the screen (so no payment starts into a page about to freeze), and
+  // when it is back (so pay that waited starts now).
   useEffect(() => {
     const onShow = () => {
       if (document.visibilityState === 'visible') kick();
+      else void syncOnce();
     };
     document.addEventListener('visibilitychange', onShow);
     return () => document.removeEventListener('visibilitychange', onShow);
-  }, [kick]);
+  }, [kick, syncOnce]);
 
   // ---- start-up, then the loop ----
   useEffect(() => {

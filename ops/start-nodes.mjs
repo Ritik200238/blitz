@@ -8,9 +8,10 @@
 //   node start-nodes.mjs            start everything that is not running yet
 //   node start-nodes.mjs hub ai     only these nodes
 //   node start-nodes.mjs --no-door  do not start the door
+//   node start-nodes.mjs --no-keep  do not start the keeper (keep-nodes.mjs, restarts whatever stops)
 import fs from 'node:fs';
 import path from 'node:path';
-import { NODES, nodeDir, rpcUrl, pidFile, logFile, fnnExe, opsEnvFile, opsDir, pickNodes, DOOR_PORT, doorPidFile, doorLogFile, nodesDir, CKB_CACHE_PORT, ckbCachePidFile, ckbCacheLogFile } from './lib/paths.mjs';
+import { NODE_NAMES, NODES, nodeDir, rpcUrl, pidFile, logFile, fnnExe, opsEnvFile, opsDir, pickNodes, DOOR_PORT, doorPidFile, doorLogFile, keeperPidFile, keeperLogFile, nodesDir, CKB_CACHE_PORT, ckbCachePidFile, ckbCacheLogFile } from './lib/paths.mjs';
 import { readEnv } from './lib/env.mjs';
 import { fiber, sleep, answers, connectAndVerify, channelsWith, isReady, strip0x, peerIdFromPubkey } from './lib/rpc.mjs';
 import { ownedPid, startDetached, portInUse } from './lib/proc.mjs';
@@ -19,6 +20,7 @@ import { payCoin, channelInCoin } from './lib/coins.mjs';
 
 const names = pickNodes(process.argv.slice(2));
 const withDoor = !process.argv.includes('--no-door');
+const withKeeper = !process.argv.includes('--no-keep') && names.length === NODE_NAMES.length;
 const password = readEnv(opsEnvFile).FIBER_SECRET_KEY_PASSWORD;
 if (!password || !fs.existsSync(fnnExe)) throw new Error('not set up yet. Run: node setup-nodes.mjs');
 
@@ -126,6 +128,16 @@ if (!(await answers(rpcUrl('hub'))) || !(await answers(rpcUrl('ai')))) {
       if (ok) console.log(`  AI -> hub pay line in ${coin.symbol} is ready on both sides`);
       else problem(`the AI -> hub pay line in ${coin.symbol} is not ready on both sides yet. Check: node status.mjs`);
     }
+  }
+}
+
+if (withKeeper) {
+  console.log('6. Keeper (starts again whatever stops)');
+  if (ownedPid(keeperPidFile)) console.log(`  already running (PID ${ownedPid(keeperPidFile)})`);
+  else {
+    const { FIBER_SECRET_KEY_PASSWORD: _drop, ...env } = process.env;
+    const pid = await startDetached({ exe: process.execPath, args: [path.join(opsDir, 'keep-nodes.mjs')], cwd: opsDir, env, logFile: keeperLogFile, pidFile: keeperPidFile, what: 'keep-nodes' });
+    console.log(`  started (PID ${pid}), log: ${keeperLogFile}`);
   }
 }
 

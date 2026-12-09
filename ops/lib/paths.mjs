@@ -52,6 +52,8 @@ export const pidFile = (name) => path.join(nodeDir(name), 'fnn.pid');
 export const logFile = (name) => path.join(nodeDir(name), 'node.log');
 export const doorPidFile = path.join(nodesDir, 'watch-door.pid');
 export const doorLogFile = path.join(nodesDir, 'watch-door.log');
+export const keeperPidFile = path.join(nodesDir, 'keep-nodes.pid');
+export const keeperLogFile = path.join(nodesDir, 'keep-nodes.log');
 export const doorUrl = `ws://127.0.0.1:${DOOR_PORT}`;
 
 /** Node names from the command line (e.g. `node start-nodes.mjs hub ai`), or all three. */

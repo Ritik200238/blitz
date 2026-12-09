@@ -99,7 +99,7 @@ async function run(n) {
     step = 'inside view';
     await page.goto(`${BASE}/inside`);
     await page.getByText('separate node: checked').waitFor({ timeout: 60_000 });
-    log('run.ok', { n, ...took, consoleErrors: errors.length });
+    log('run.ok', { n, ...took, consoleErrors: errors.length, errors: errors.slice(0, 3) });
     return { ok: true, ...took };
   } catch (e) {
     await page.screenshot({ path: path.join(out, `judge-fail-${n}.png`), fullPage: true }).catch(() => {});

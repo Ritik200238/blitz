@@ -25,6 +25,22 @@ export async function onChainBalance(lock: RpcScript): Promise<number> {
 }
 
 /**
+ * Shannons in plain cells only (no type script, no data). Only these can fund a new pay line or starting coins: the
+ * CKB inside a token cell stays with the token. Seen live on 10 Dec: our server's wallet held 1079 CKB, of which only
+ * 203 were plain, and every new pay line failed with "capacity not enough".
+ */
+export async function onChainPlainBalance(lock: RpcScript): Promise<number> {
+  const res = await chainCall<{ capacity: string }>('get_cells_capacity', [
+    {
+      script: { code_hash: lock.code_hash, hash_type: lock.hash_type, args: lock.args },
+      script_type: 'lock',
+      filter: { script_len_range: ['0x0', '0x1'], output_data_len_range: ['0x0', '0x1'] },
+    },
+  ]);
+  return hexToNumber(res?.capacity);
+}
+
+/**
  * A token's amount held on-chain under one lock: the sum over its live cells of the first 16 bytes of the
  * cell data, a little-endian u128 (the xUDT/sUDT amount layout, CKB RFC 0052). Indexer get_cells, filtered by
  * the token's type script, paged. Throws when the chain cannot be asked.

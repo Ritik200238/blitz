@@ -38,6 +38,8 @@ export interface FakeWallets {
   peers: string[];
   /** Shannons the fake chain reports for any lock script. */
   chainBalance: number;
+  /** Of that, the plain-CKB part (a call with a cell filter). Defaults to all of it. */
+  chainPlainBalance?: number;
   /** Every call that reached a fake wallet: which one, and which method. */
   calls: { to: string; method: string }[];
 }
@@ -65,7 +67,8 @@ export function installFakeWallets(): FakeWallets {
       throw new Error('connect ECONNREFUSED');
     }
     if (to === 'chain') {
-      return body.method === 'get_cells_capacity' ? ok({ capacity: hex(state.chainBalance), block_hash: '0x00', block_number: '0x1' }) : rpcError('Method not found');
+      const filtered = Boolean((body.params[0] as { filter?: unknown } | undefined)?.filter);
+      return body.method === 'get_cells_capacity' ? ok({ capacity: hex(filtered ? (state.chainPlainBalance ?? state.chainBalance) : state.chainBalance), block_hash: '0x00', block_number: '0x1' }) : rpcError('Method not found');
     }
     if (body.method === 'node_info') return ok(nodeInfo(to === 'hub' ? HUB_PUBKEY : to === 'watch' ? state.watchPubkey : AI_PUBKEY));
     if (to === 'hub' && body.method === 'list_channels') {

@@ -307,6 +307,8 @@ export interface AdminWalletMoney {
   address: string | null;
   /** Shannons (CKB) sitting on-chain at that address right now. null when the chain could not be asked. */
   onChain: number | null;
+  /** The part of that which is plain CKB, the only part that can fund a new pay line or starting coins. null when unknown. */
+  onChainPlain: number | null;
   /** The pay coin held on-chain there, in its units, when it is a token. null for CKB or when unknown. */
   onChainCoin: number | null;
   links: ExplorerLink[];

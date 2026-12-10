@@ -178,6 +178,9 @@ function TopUp({ title, what, wallet }: { title: string; what: string; wallet: A
       <p className="font-medium text-ink">{title}</p>
       <p className="text-sm text-ink-2">{what}</p>
       <p className="mt-2 text-lg font-black tabular-nums text-ink">{wallet.onChain === null ? 'Balance not known right now' : ckb(wallet.onChain)}{wallet.onChainCoin !== null && SCREEN_COIN.udt ? ` and ${pay(wallet.onChainCoin)}` : ''}</p>
+      {wallet.onChainPlain !== null && wallet.onChain !== null && wallet.onChainPlain < wallet.onChain && (
+        <p className="text-sm text-ink-2">Only {ckb(wallet.onChainPlain)} of that is plain CKB. That is what can start a new pay line or starting coins; the rest is locked inside token cells.</p>
+      )}
       {wallet.address ? (
         <>
           <p className="mt-1 break-all font-mono text-xs text-ink-2">{wallet.address}</p>

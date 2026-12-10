@@ -6,7 +6,7 @@
 import { config } from '../config.ts';
 import { getDb } from '../db.ts';
 import { ckbToShannons } from '../util.ts';
-import { onChainBalance, onChainTokenBalance } from './chain-read.ts';
+import { onChainBalance, onChainPlainBalance, onChainTokenBalance } from './chain-read.ts';
 import { inPayCoin, PAY } from '../coin.ts';
 import { UNITS_PER_COIN } from '../contract.ts';
 import { lockScriptOfPrivateKey, sameScript, testnetAddressOf } from './ckb-address.ts';
@@ -25,15 +25,17 @@ export const startOfToday = (nowMs: number) => Math.floor(nowMs / DAY_MS) * DAY_
 async function walletMoney(lock: RpcScript | null, label: string): Promise<AdminWalletMoney> {
   const address = lock ? testnetAddressOf(lock) : null;
   let onChain: number | null = null;
+  let onChainPlain: number | null = null;
   let onChainCoin: number | null = null;
   if (lock) {
     // The chain could not be asked: say "unknown", never 0.
-    [onChain, onChainCoin] = await Promise.all([
+    [onChain, onChainPlain, onChainCoin] = await Promise.all([
       onChainBalance(lock).catch(() => null),
+      onChainPlainBalance(lock).catch(() => null),
       PAY.udt ? onChainTokenBalance(lock, PAY.udt).catch(() => null) : Promise.resolve(null),
     ]);
   }
-  return { address, onChain, onChainCoin, links: compact([addressLink(address, label)]) };
+  return { address, onChain, onChainPlain, onChainCoin, links: compact([addressLink(address, label)]) };
 }
 
 export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
@@ -90,10 +92,11 @@ export async function adminBudget(nowMs: number): Promise<AdminBudgetRes> {
   const payLine = ckbToShannons(PAY.udt ? TOKEN_LINE_RESERVE_CKB : config.WORKER_CHANNEL_CKB);
   const payLineTokens = PAY.udt ? Math.round(config.WORKER_CHANNEL_COINS * UNITS_PER_COIN) : 0;
   let covered: number | null = null;
-  if (serverMoney.onChain !== null && coinsMoney.onChain !== null && startCoins > 0 && payLine > 0) {
+  // Plain CKB only: the CKB inside token cells cannot fund a new line (see onChainPlainBalance).
+  if (serverMoney.onChainPlain !== null && coinsMoney.onChainPlain !== null && startCoins > 0 && payLine > 0) {
     covered = sameWallet
-      ? Math.floor(serverMoney.onChain / (startCoins + payLine))
-      : Math.min(Math.floor(coinsMoney.onChain / startCoins), Math.floor(serverMoney.onChain / payLine));
+      ? Math.floor(serverMoney.onChainPlain / (startCoins + payLine))
+      : Math.min(Math.floor(coinsMoney.onChainPlain / startCoins), Math.floor(serverMoney.onChainPlain / payLine));
     if (payLineTokens > 0) covered = serverMoney.onChainCoin === null ? null : Math.min(covered, Math.floor(serverMoney.onChainCoin / payLineTokens));
   }
 

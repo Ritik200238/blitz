@@ -359,6 +359,19 @@ describe('admin: budget (read-only numbers)', () => {
     expect(b.newWorkersCovered).toBe(1);
   });
 
+  it('counts only plain CKB when it says how many more people we can afford', async () => {
+    config.FUNDING_PRIVATE_KEY = '0xd00c06bfd800d27397002dca6fb0993d5ba6399b4238b2f29ee9deb97593d2bc';
+    // 10 000 CKB in total, but only 400 of it is plain: the rest sits inside token cells and cannot fund a pay line.
+    wallets.chainBalance = 10_000 * 1e8;
+    wallets.chainPlainBalance = 400 * 1e8;
+    const b = (await (await get('/budget')).json()) as AdminBudgetRes;
+    expect(b.serverWallet.onChain).toBe(10_000 * 1e8);
+    expect(b.serverWallet.onChainPlain).toBe(400 * 1e8);
+    // 400 plain CKB / 185 per pay line = 2 at most on our server's side; the total would have said 54.
+    expect(b.newWorkersCovered).toBeLessThanOrEqual(2);
+    expect(b.newWorkersCovered).toBeGreaterThanOrEqual(1);
+  });
+
   it('still answers when our server\'s wallet and the chain are down', async () => {
     wallets.hubUp = false;
     wallets.chainUp = false;
@@ -371,7 +384,7 @@ describe('admin: budget (read-only numbers)', () => {
     expect(b.walletReachable).toBe(false);
     expect(b.message).toMatch(/not reachable/);
     expect(b.payLines).toEqual({ total: 2, ready: 1, opening: 1, ours: null, theirs: null });
-    expect(b.serverWallet).toEqual({ address: null, onChain: null, onChainCoin: null, links: [] });
+    expect(b.serverWallet).toEqual({ address: null, onChain: null, onChainPlain: null, onChainCoin: null, links: [] });
   });
 
   it('says "unknown", not 0, when only the chain is down', async () => {

@@ -142,6 +142,10 @@ cd ../ops && node write-env.mjs                                    # adds the pa
 cd ../ai && npm install && npm run service                         # the demo AI, on 127.0.0.1:8450
 ```
 
+### Checking the code
+
+Install all four folders first (`ops`, `engine`, `app`, `ai`: the engine's tests and type-check also read the `ai/` and `app/` code). Then, in each folder: `npx tsc --noEmit -p .`, and `npx vitest run` in `engine/` and `ai/`. From a fresh clone of this repository on 10 Dec: engine 747 tests pass (2 more are skipped when the Fiber docs folder is not next to the repo), `ai/` 83 pass, all three type-checks are clean.
+
 ### Paying in a dollar coin
 
 Set the coin in `ops/.env` (one line), then run the steps above again from `setup-nodes.mjs`:

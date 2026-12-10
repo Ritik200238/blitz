@@ -17,6 +17,10 @@ when its payment lands. The photo's fingerprint is locked inside the answer, so 
 photo. Hidden data in the photo is removed, a reused photo is refused, and it is deleted from our server 7 days
 after payment. The person's location is never stored; the AI learns only about how far from the place they were.
 
+**Judges: start here.** The whole product in three minutes, with a diagram of how the money moves and how to check
+it yourself, is the page `/guide` on the running site (source: `app/src/app/guide/page.tsx`). Three steps: do one task
+and get paid, press one ready-made question as the AI, then check the receipt in your own browser.
+
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
 **Testnet only. Not real money yet.** Pay can be in test dollars (RUSD, a dollar coin on CKB testnet), test CKB, or the
 test token cWBTC, which screens count as **test points**. The setup we run and measured today uses test points.

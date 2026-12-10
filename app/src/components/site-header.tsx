@@ -7,6 +7,7 @@ export const SITE_LINKS = [
   { href: '/start', label: 'Earn' },
   { href: '/ai', label: 'For AI builders' },
   { href: '/receipts', label: 'Receipts' },
+  { href: '/guide', label: 'Guide' },
   { href: '/judge', label: 'For judges' },
 ];
 

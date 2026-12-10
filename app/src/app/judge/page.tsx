@@ -74,6 +74,7 @@ export default function JudgePage() {
         {phase.step === 'ask' && (
           <nav aria-label="Try without a code" className="flex flex-col gap-1 text-ink-2">
             <p className="font-semibold text-ink">No code? You can still try it.</p>
+            <p><Link href="/guide" className="font-semibold underline underline-offset-2">The 3-minute guide</Link>: what to press and how to check it.</p>
             <p><Link href="/ai" className="font-semibold underline underline-offset-2">Be the AI</Link>: press a ready-made question and watch it get paid for.</p>
             <p><Link href="/start" className="font-semibold underline underline-offset-2">Do tasks</Link>: pass a short test and get paid.</p>
             <p><Link href="/receipts" className="font-semibold underline underline-offset-2">Receipts</Link>: check any past payment in your own browser.</p>

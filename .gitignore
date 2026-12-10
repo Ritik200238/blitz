@@ -33,3 +33,4 @@ playwright-report/
 /app/data/
 .DS_Store
 /app/tests/e2e/results/
+.gstack/

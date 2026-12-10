@@ -101,6 +101,13 @@ try {
     // Queued pay lands without a 'Paid in' screen, so count what the engine actually paid this worker.
     paid = Math.max(paid, db.prepare(`SELECT count(*) n FROM payments WHERE state = 'paid' AND worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1)`).get().n);
   }
+  // Leave politely: a wallet that vanishes while a payment is on its way makes Fiber close the pay line by force
+  // after 30 s. Stay until nothing for this person is in flight (up to 45 s).
+  for (let i = 0; i < 45; i++) {
+    const open = db.prepare(`SELECT COUNT(*) n FROM payments WHERE state IN ('paying', 'invoiced', 'awaiting_invoice') AND worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1)`).get().n;
+    if (open === 0) break;
+    await sleep(1000);
+  }
   await page.goto(BASE + '/earnings'); await sleep(3000); await shot(page, 'earnings');
   const pays = db.prepare(`SELECT pay_ms, amount, fee, state FROM payments ORDER BY created_at`).all();
   log('done', { paidOnScreen: paid, answered, payments: pays });

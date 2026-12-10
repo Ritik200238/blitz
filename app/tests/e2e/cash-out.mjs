@@ -51,7 +51,7 @@ try {
   // get a new one: its CKB came back inside the token cell, which Fiber cannot use to join a line).
   const require = createRequire(path.join(repo, 'engine', 'package.json'));
   const db = new (require('better-sqlite3'))(path.join(repo, 'engine', 'data', 'blitz.sqlite'), { readonly: true });
-  const me = db.prepare('SELECT id, channel_outpoint FROM workers WHERE pubkey = (SELECT pubkey FROM workers ORDER BY last_seen_at DESC LIMIT 1)').get();
+  const me = db.prepare('SELECT id, channel_outpoint FROM workers WHERE is_demo = 0 AND pubkey = (SELECT pubkey FROM workers WHERE is_demo = 0 ORDER BY last_seen_at DESC LIMIT 1)').get();
   const oldLine = me.channel_outpoint;
   await page.goto(BASE + '/tasks');
   const t1 = Date.now();

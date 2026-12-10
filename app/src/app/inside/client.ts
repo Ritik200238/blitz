@@ -94,11 +94,11 @@ export function dayAndClock(at: number): string {
 export const ANSWER_TYPE_WORDS: Record<string, string> = { yes_no: 'yes / no', choice: 'pick one', number: 'a number' };
 
 // Shared looks, so the three pages match the rest of the app (colours come from globals.css).
-export const CARD = 'rounded-card border-2 border-sunk bg-card p-5';
-export const BTN = 'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-bold transition-colors disabled:opacity-50 disabled:pointer-events-none';
+export const CARD = 'rounded-card border-2 border-ink bg-card p-5 shadow-[5px_5px_0_var(--ink)]';
+export const BTN = 'inline-flex h-11 items-center justify-center rounded-control border-2 border-ink px-5 text-sm font-bold shadow-[3px_3px_0_var(--ink)] transition-[transform,box-shadow,background-color] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-50 disabled:pointer-events-none';
 export const BTN_PRIMARY = `${BTN} bg-brand text-on-brand hover:bg-brand-deep`;
-export const BTN_SECOND = `${BTN} bg-sunk text-ink hover:bg-line`;
-export const BTN_DANGER = `${BTN} border border-bad text-bad hover:bg-bad-soft`;
-export const INPUT = 'h-11 w-full rounded-control border border-line-strong bg-card px-3 text-base text-ink placeholder:text-ink-3';
+export const BTN_SECOND = `${BTN} bg-card text-ink hover:bg-sun`;
+export const BTN_DANGER = `${BTN} border-bad! bg-card text-bad shadow-[3px_3px_0_var(--bad)] hover:bg-bad-soft`;
+export const INPUT = 'h-11 w-full rounded-control border-2 border-ink bg-card px-3 text-base text-ink placeholder:text-ink-3';
 export const LABEL = 'mb-1 block text-sm font-medium text-ink-2';
 export const PILL = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold';

@@ -48,6 +48,8 @@ describe('free test key', () => {
     const rows = getDb().prepare('SELECT api_key_hash, name FROM ai_clients WHERE id = ?').all(key.id) as { api_key_hash: string; name: string }[];
     expect(rows[0].api_key_hash).not.toContain(key.apiKey);
     expect(rows[0].name).toBe('A (self-serve)');
+    // A test AI: our labelled demo robot may answer its questions when no person does.
+    expect(getDb().prepare('SELECT is_demo FROM ai_clients WHERE id = ?').get(key.id)).toEqual({ is_demo: 1 });
     const logged = getDb().prepare("SELECT data FROM events WHERE type = 'ai_client.self_serve'").all() as { data: string }[];
     expect(JSON.stringify(logged)).not.toContain('198.51.100.9');
   });

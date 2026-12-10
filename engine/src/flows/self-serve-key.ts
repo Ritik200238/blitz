@@ -7,6 +7,10 @@
 //   - a few keys per person per day, and a cap on all self-serve keys per day,
 //   - a switch to turn it off (SELF_SERVE_KEYS=0),
 //   - every key is named and listed on the admin page; the team can turn its prepaid use off there.
+//
+// It is a TEST AI (is_demo = 1): when no person takes its question, our labelled demo robot answers, so a builder's
+// first call always gets an answer. The robot guesses at random and every receipt says so. A paying AI is never
+// given a random answer: this door only ever makes test keys with test money.
 import { createHash } from 'node:crypto';
 import { PAY } from '../coin.ts';
 import { config } from '../config.ts';
@@ -52,7 +56,7 @@ export function issueSelfServeKey(name: unknown, ip: string): SelfServeKey {
     fail(429, 'self_serve_limit', 'You already made a free test key today. Use that one, or try again tomorrow.');
   }
 
-  const made = createAiClient(`${(name as string).trim()} (self-serve)`);
+  const made = createAiClient(`${(name as string).trim()} (self-serve)`, { isDemo: true });
   setPrepaid(made.id, true);
   const { balance } = grantBalance(made.id, selfServeCoins(), 'self-serve test balance');
   logEvent(EVENT, {}, { aiClientId: made.id, person: who });

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, devices, firefox, webkit } from 'playwright';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -17,6 +17,10 @@ const out = path.join(here, 'results'); fs.mkdirSync(out, { recursive: true });
 const RUNS = Number(process.argv[2] ?? 10);
 const PARALLEL = Math.max(1, Number(process.env.PARALLEL ?? 1));
 const SKIP_AI = process.env.SKIP_AI === '1';
+// BROWSER=webkit (the engine inside Safari and every iPhone) or firefox; PHONE=1 uses an iPhone 14 screen and touch.
+const BROWSER_ENGINE = { chromium, webkit, firefox }[process.env.BROWSER ?? 'chromium'];
+const PHONE = process.env.PHONE === '1';
+const { defaultBrowserType: _ignored, ...IPHONE } = devices['iPhone 14'];
 const BASE = process.argv[3] ?? 'http://localhost:3000';
 const require = createRequire(path.join(repo, 'engine', 'package.json'));
 const Database = require('better-sqlite3');
@@ -59,7 +63,7 @@ async function answerShown(page) {
 
 async function run(n) {
   const profile = path.join(out, `profile-judge-${n}-${Date.now()}`);
-  const ctx = await chromium.launchPersistentContext(profile, { headless: true, viewport: { width: 1280, height: 800 } });
+  const ctx = await BROWSER_ENGINE.launchPersistentContext(profile, { headless: true, ...(PHONE ? IPHONE : { viewport: { width: 1280, height: 800 } }) });
   const page = ctx.pages()[0] ?? (await ctx.newPage());
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 160)); });

@@ -84,7 +84,7 @@ included, has to be trusted for that part.
 | Our server pays a worker's browser wallet | 108–207 ms per payment (2 full runs with a new worker each) |
 | An AI pays a worker through our hub, answer unlocked | 70–103 ms (command line), 72 ms (through MCP) |
 | Judge: open link to first payment, test included | 90 to 214 s over 12 runs on two days (the test network was slower on the second). Most of it is the test network confirming the pay line |
-| Several new people at once | Pay lines open one at a time, about 2 minutes each: with 3 people the last waited about 5 minutes for first pay. Work done meanwhile is paid when the line is ready |
+| Several new people at once | Pay lines still open one at a time (two at once failed: the hub picks the same coins twice), but the next one now starts as soon as the previous funding transaction is in a block, not when its line is ready. 3 new people at the same moment, 10 Dec: first pay after 87, 127 and 182 s (before: about 5 minutes for the last of 3). Each person sees how many are ahead of them. Work done meanwhile is paid when the line is ready. More than 3 at once NOT VERIFIED |
 | "Check it yourself", all three steps in the browser | 34 ms |
 | Browser invoice reader vs. the Fiber node's own `parse_invoice` | 19 of 19 real invoices identical |
 

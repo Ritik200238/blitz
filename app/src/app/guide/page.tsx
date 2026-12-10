@@ -149,7 +149,7 @@ export default function GuidePage() {
             <li>Test money only. No real value yet.</li>
             <li>Use Chrome on a computer. Android phones are built for but not yet verified on a real phone.</li>
             <li>Keep the page open to be paid: the wallet lives in the tab.</li>
-            <li>New pay lines open one at a time (about 2 minutes each), so a crowd at once waits in line.</li>
+            <li>New pay lines open one at a time (about 35 seconds apart), so a crowd arriving at once waits in line. The page shows your place. We measured 3 people at once: first pay after 87, 127 and 182 seconds.</li>
           </ul>
         </section>
       </main>

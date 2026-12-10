@@ -44,6 +44,11 @@ const schema = z.object({
   MAX_NEW_WORKERS_PER_DAY: z.coerce.number().default(40),
   // New wallets one judge code may set up in a day, so a leaked code cannot empty the starting coins.
   MAX_JUDGE_WORKERS_PER_DAY: z.coerce.number().default(20),
+  // Free test keys for outside AI builders (POST /api/ai-keys, flows/self-serve-key.ts). "0" or "false" turns it off.
+  SELF_SERVE_KEYS: z.preprocess((v) => (v === undefined || v === '' ? true : !['0', 'false', 'off'].includes(String(v).toLowerCase())), z.boolean()),
+  SELF_SERVE_QUESTIONS: z.coerce.number().default(30), // each key starts with this many yes/no questions' worth
+  SELF_SERVE_KEYS_PER_PERSON_PER_DAY: z.coerce.number().default(2),
+  MAX_SELF_SERVE_KEYS_PER_DAY: z.coerce.number().default(15),
   // Dollars per CKB, only to show CKB amounts in dollars. A real market price, not a made-up rate:
   // about $0.0009 (Bitget, Crypto.com, The Block; mid-2026 snapshots, checked 8 Dec 2026). Update it.
   USD_PER_CKB: z.coerce.number().default(0.0009),

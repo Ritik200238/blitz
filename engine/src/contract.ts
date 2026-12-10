@@ -303,6 +303,18 @@ export interface WorkerView {
   /** Languages this worker said they speak; tasks for other languages are not shown. */
   languages: LanguageCode[];
 }
+/** POST /api/ai-keys: a free prepaid test key, shown once. */
+export interface AiKeyReq { name: string }
+export interface AiKeyRes {
+  id: string;
+  /** Shown this once; only its hash is kept. */
+  apiKey: string;
+  coin: CoinId;
+  unitsPerCoin: number;
+  /** The test balance it starts with, in the coin's smallest unit, and how many yes/no questions that buys. */
+  balance: number;
+  questions: number;
+}
 /** PUT /api/worker/languages */
 export interface LanguagesReq { languages: LanguageCode[] }
 

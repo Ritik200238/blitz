@@ -11,6 +11,7 @@ import { prepaidRoutes } from './routes/prepaid.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { insideRoutes } from './routes/inside.ts';
 import { beTheAiRoutes } from './routes/be-the-ai.ts';
+import { aiKeyRoutes } from './routes/ai-keys.ts';
 
 /** The only route that takes a big body: POST /api/worker/tasks/:id/photo. */
 const PHOTO_ROUTE = /^\/api\/worker\/tasks\/[^/]+\/photo$/;
@@ -30,6 +31,7 @@ export function buildApp() {
   app.route('/worker', moneyRoutes);  // /worker/invoices, /worker/sync
   app.route('/ask', askRoutes);       // "ask a human"
   app.route('/prepaid', prepaidRoutes); // prepaid AI keys: balance and top-ups
+  app.route('/ai-keys', aiKeyRoutes);   // a free test key for an outside AI builder
   app.route('/admin', adminRoutes);
   app.route('/inside', insideRoutes);
   app.route('/be-the-ai', beTheAiRoutes);

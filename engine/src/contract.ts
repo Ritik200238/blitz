@@ -287,6 +287,8 @@ export interface WorkerView {
   coinsDeniedReason: 'device' | 'daily_cap' | null;
   payLineState: PayLineState;
   payLineError: string | null;
+  /** People whose pay line opens before this one's; null when this worker is not waiting for a turn. */
+  payLineAhead: number | null;
   blocked: boolean;
   blockedReason: string | null;
   trust: { seen: number; correct: number; percent: number | null };

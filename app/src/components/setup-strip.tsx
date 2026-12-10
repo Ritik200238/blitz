@@ -16,6 +16,9 @@ import { TimedBar, useElapsed, waitNote } from './ui/progress';
 // pay line ready in 47 to 52 s. These are typical times, not promises; the bar says so if it runs over.
 const COINS_USUAL_S = 35;
 const PAY_LINE_USUAL_S = 50;
+// How long one pay line holds the lane before the next can start: the funding transaction reached a block after
+// 17 to 46 s on 6 real lines (9 Dec), 32 s in the middle.
+const LANE_USUAL_S = 35;
 
 export type SetupStage = 'coins' | 'pay_line' | 'ready' | 'coins_failed' | 'pay_line_failed' | 'denied' | 'closed';
 
@@ -100,6 +103,7 @@ export function SetupStrip() {
       coinsSent={worker.coinsState === 'sent'}
       startCoins={config?.startCoinsCkb ?? null}
       connected={walletState.hubConnected}
+      ahead={worker.payLineAhead}
       waiting={waiting}
     />
   );
@@ -111,10 +115,12 @@ interface SetupProgressProps {
   coinsSent: boolean;
   startCoins: number | null;
   connected: boolean;
+  /** People whose pay line opens first (null: not waiting for a turn). */
+  ahead: number | null;
   waiting: ReactNode;
 }
 
-function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, waiting }: SetupProgressProps) {
+function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, ahead, waiting }: SetupProgressProps) {
   const since = useStageStart(workerId, stage);
   const elapsed = useElapsed(since);
   const usual = stage === 'coins' ? COINS_USUAL_S : PAY_LINE_USUAL_S;
@@ -152,7 +158,9 @@ function SetupProgress({ workerId, stage, coinsSent, startCoins, connected, wait
       <p className="mt-2 text-xs text-ink-3" role="status">
         {stage === 'pay_line' && !connected
           ? 'Your wallet is reconnecting to our server. The pay line opens once it is back.'
-          : waitNote(elapsed, usual)}
+          : stage === 'pay_line' && ahead !== null && ahead > 0
+            ? `${ahead} ${ahead === 1 ? 'person is' : 'people are'} ahead of you: pay lines open one at a time, about ${LANE_USUAL_S} seconds each. Your turn comes in about ${Math.max(1, Math.ceil(((ahead * LANE_USUAL_S) + PAY_LINE_USUAL_S) / 60))} ${Math.ceil(((ahead * LANE_USUAL_S) + PAY_LINE_USUAL_S) / 60) <= 1 ? 'minute' : 'minutes'}, and you can work meanwhile.`
+            : waitNote(elapsed, usual)}
       </p>
 
       <div className="mt-4 border-t border-line pt-3 text-sm leading-6 text-ink-2">

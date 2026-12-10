@@ -27,6 +27,7 @@ import {
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { spareRoom } from '../flows/payline-room.ts';
+import { payLineAhead } from '../flows/onboarding.ts';
 import type { WorkerRow } from '../session.ts';
 import { parseJson } from '../util.ts';
 import { MIN_WORK_MS_FOR_HOURLY, earningsFor, hourlyUsd } from './earnings.ts';
@@ -96,6 +97,7 @@ export function workerView(w: WorkerRow): WorkerView {
     coinsDeniedReason: deniedReason,
     payLineState: w.channel_state as PayLineState,
     payLineError: w.channel_error,
+    payLineAhead: payLineAhead(w),
     blocked: w.blocked === 1,
     blockedReason: w.blocked_reason,
     trust: trustOf(w.golden_seen, w.golden_correct),

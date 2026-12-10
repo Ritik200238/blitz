@@ -13,8 +13,8 @@ import { Money } from './ui/money';
 // Dots: green fine, amber working or careful, red broken. The words beside them say the same.
 const DOT: Record<StatusTone, string> = {
   ok: 'bg-money',
-  busy: 'bg-[#e0a100] anim-breathe',
-  warn: 'bg-[#e0a100]',
+  busy: 'bg-[#b36b00] anim-breathe',
+  warn: 'bg-[#b36b00]',
   bad: 'bg-bad',
 };
 

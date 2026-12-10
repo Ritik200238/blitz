@@ -180,7 +180,7 @@ Or add Blitz to Claude Code as a tool (`ai/README.md`, "MCP server").
 | `engine/` | Our server: accounts, checks, pay lines, payouts, the ask-a-human API (Hono, SQLite) |
 | `ai/` | The ask-a-human client with its spending limit, the command line, the demo AI and the MCP server |
 | `ops/` | Scripts that set up and run our Fiber nodes, the watchtower door and the demo worker |
-| `docs/` | How the parts fit together (`ARCHITECTURE.md`) |
+| `docs/` | How the parts fit together (`ARCHITECTURE.md`) and the look of the screens (`DESIGN.md`: ink-blue and sun-yellow, hand-drawn wobbly outlines, hard shadows, tall display type, self-hosted fonts including Tamil) |
 
 ## Security notes
 

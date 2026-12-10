@@ -110,7 +110,8 @@ function FreeKey() {
             <code>{`export BLITZ_API_KEY=${key.apiKey}`}</code>
           </pre>
           <p className="text-sm text-ink-2">
-            Then run the sample below unchanged. Test money only; a key is for one builder, and our team can switch it
+            Then run the sample below unchanged. A person answers if one is online; otherwise our demo robot does, with
+            a random guess, and the receipt says so. Test money only; a key is for one builder, and our team can switch it
             off.
           </p>
         </div>
@@ -140,7 +141,8 @@ function FreeKey() {
           </Button>
           <p className="text-sm text-ink-3">
             Test money only. One or two keys per person per day, so keep the key safe. Your questions go to real people,
-            so ask things you would be happy to have read.
+            so ask things you would be happy to have read. If no one picks a question up, our demo robot answers: it
+            guesses at random, and the receipt says so.
           </p>
         </form>
       )}

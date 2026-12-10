@@ -9,10 +9,12 @@ vi.hoisted(() => {
 });
 
 // What each address holds on the chain; a fresh pay line after a close waits for the money to be back.
-const onChain = vi.hoisted(() => ({ ckb: 250 }));
+const onChain = vi.hoisted(() => ({ ckb: 250, committed: new Set<string>() }));
 vi.mock('../../src/fiber/chain-balance.ts', () => ({
   onChainBalance: async (address: string) => ({ address, shannons: onChain.ckb * 1e8, blockNumber: 1, coin: 'ckb', coinUnits: null }),
   plainCkbShannons: async () => onChain.ckb * 1e8,
+  // Is this funding transaction in a block? Tests add its hash to onChain.committed.
+  txCommitted: async (hash: string) => onChain.committed.has(hash),
 }));
 
 import { config } from '../../src/config.ts';
@@ -20,7 +22,8 @@ import { getDb, resetDbForTests } from '../../src/db.ts';
 import { FundingError, lockScriptProblem, setFunderForTests } from '../../src/fiber/funding.ts';
 import { setHubForTests } from '../../src/fiber/hub.ts';
 import { noteSync, resetPresenceForTests } from '../../src/accounts/presence.ts';
-import { coinsStep, payLineStep, FORCED_CLOSE_MESSAGE, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
+import { coinsStep, payLineAhead, payLineStep, FORCED_CLOSE_MESSAGE, PAY_LINE_REOPENING_MESSAGE, resetOnboardingForTests } from '../../src/flows/onboarding.ts';
+import { sha256Hex } from '../../src/util.ts';
 import { addPayment, addWorker, CKB, events, FakeFiber, FakeFunder, lockFor, payment, setWorker, worker } from './helpers.ts';
 
 let funder: FakeFunder;
@@ -32,6 +35,7 @@ beforeEach(() => {
   resetOnboardingForTests();
   resetPresenceForTests();
   onChain.ckb = 250;
+  onChain.committed.clear();
   funder = new FakeFunder();
   fiber = new FakeFiber();
   setFunderForTests(funder);
@@ -333,6 +337,44 @@ describe('pay line', () => {
     await payLineStep();
     expect(fiber.callsTo('open_channel')).toEqual([{ pubkey: notPeer.pubkey, funding_amount: '0x' + BigInt(config.WORKER_CHANNEL_CKB * CKB).toString(16), public: false }]);
     expect(worker(notPeer.id)).toMatchObject({ channel_state: 'opening', channel_attempts: 1 });
+  });
+
+  it('the next opening starts once the first funding transaction is in a block, a moment after, not before', async () => {
+    const a = online();
+    const b = online();
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(1);
+    fiber.setChannel(a.pubkey, 'AWAITING_CHANNEL_READY'); // the funding transaction is built and sent, not yet in a block
+    keepOnline(b.id);
+    await payLineStep();
+    expect(fiber.count('open_channel')).toBe(1);
+    expect(worker(b.id).channel_state).toBe('none');
+
+    onChain.committed.add('0x' + sha256Hex(`fund:${a.pubkey}`)); // now it is in a block
+    keepOnline(b.id);
+    await payLineStep(); // seen, but the chain node's index gets a moment to catch up
+    expect(fiber.count('open_channel')).toBe(1);
+    expect(events('payline.funded')).toHaveLength(1);
+
+    later(5_000);
+    keepOnline(b.id);
+    await payLineStep();
+    expect(worker(a.id).channel_state).toBe('opening'); // the first is still not ready: it keeps its own place
+    expect(worker(b.id).channel_state).toBe('opening');
+    expect(fiber.count('open_channel')).toBe(2);
+  });
+
+  it('says how many people are ahead of each one waiting for a pay line', async () => {
+    const a = online();
+    const b = online();
+    const c = online();
+    expect(payLineAhead(worker(b.id))).toBe(1); // a is first in line and not yet opening
+    await payLineStep(); // a starts opening
+    expect(payLineAhead(worker(a.id))).toBeNull(); // it already has its turn
+    expect(payLineAhead(worker(b.id))).toBe(1);
+    expect(payLineAhead(worker(c.id))).toBe(2);
+    setWorker(b.id, { coins_state: 'none' });
+    expect(payLineAhead(worker(b.id))).toBeNull(); // not waiting for a turn yet
   });
 
   it('one at a time: the second worker waits until the first is ready', async () => {

@@ -8,6 +8,7 @@ vi.mock('../../src/fiber/chain-balance.ts', () => ({
     if (chain.down) throw new Error('chain down');
     return { address, shannons: Math.round((chain.ckb.get(address) ?? 0) * 1e8), blockNumber: 1, coin: 'cwbtc', coinUnits: 0 };
   },
+  txCommitted: async () => false,
   // Plain CKB only (no token cells), keyed by the lock's args.
   plainCkbShannons: async (lock: { args: string }) => {
     if (chain.down) throw new Error('chain down');

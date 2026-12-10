@@ -10,7 +10,8 @@
 import { inPayCoin, PAY } from '../coin.ts';
 import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE, UNITS_PER_COIN } from '../contract.ts';
 import { config, TOKEN_START_MIN_CKB } from '../config.ts';
-import { onChainBalance, plainCkbShannons } from '../fiber/chain-balance.ts';
+import { onChainBalance, plainCkbShannons, txCommitted } from '../fiber/chain-balance.ts';
+import { fundingTxOf } from '../judge/explorer.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getFunder, FundingError, lockScriptProblem, type CoinOutput, type TxStatus } from '../fiber/funding.ts';
@@ -56,7 +57,14 @@ const OPEN_ROUNDS = 4;
 const OPEN_RETRY_GAP_MS = 2_000;
 /** After a full round failed, leave the worker alone this long before the next round. */
 const OPEN_ROUND_COOLDOWN_MS = 60_000;
-/** One opening blocks the others at most this long (ready took 47-78 s in our tests). */
+/**
+ * ...and not at all once its funding transaction is in a block: from then on our coins are settled, so the next
+ * opening builds on the real picture. Measured on 6 real pay lines (9 Dec): committed after 17-46 s, ready only
+ * after 49-105 s, so this frees the lane 21-75 s sooner. A short pause lets the chain node's index catch up.
+ */
+const OPEN_LANE_SETTLE_MS = 4_000;
+/** One opening blocks the others at most this long (ready took 47-105 s in our tests). */
+
 const OPEN_LANE_MS = 3 * 60_000;
 /** ...and not at all once its page has gone quiet, after this long (so a reload or a blip does not count). */
 const OPEN_GONE_AFTER_MS = 40_000;
@@ -85,6 +93,7 @@ const unknownStreak = new Map<string, number>();
 export function resetOnboardingForTests(): void {
   nextSendAt = 0;
   unknownStreak.clear();
+  fundingCommitted.clear();
 }
 
 // Every signed coins transaction is kept until it is on-chain, so a lost one can be sent again byte for
@@ -559,6 +568,22 @@ function openFailed(w: WorkerRow, attempts: number, error: string): void {
   logEvent(roundOver ? 'payline.failed' : 'payline.retry', { workerId: w.id }, { attempt: attempts, error, final: attempts >= OPEN_TRIES_PER_ROUND * OPEN_ROUNDS });
 }
 
+/** Openings whose funding transaction is in a block: "<worker>@<opened at>" -> when we saw that. */
+const fundingCommitted = new Map<string, number>();
+const openingKey = (w: WorkerRow): string => `${w.id}@${w.channel_opened_at ?? 0}`;
+
+/** Remember the moment an opening's funding transaction got into a block (see OPEN_LANE_SETTLE_MS). */
+async function noteFundingCommitted(w: WorkerRow, channels: FiberChannel[]): Promise<void> {
+  const key = openingKey(w);
+  if (fundingCommitted.has(key)) return;
+  const tx = channels.map((c) => fundingTxOf(c.channel_outpoint)).find((h) => h !== null);
+  if (tx && (await txCommitted(tx))) {
+    if (fundingCommitted.size > 500) fundingCommitted.clear();
+    fundingCommitted.set(key, now());
+    logEvent('payline.funded', { workerId: w.id }, { seconds: w.channel_opened_at ? Math.round((now() - w.channel_opened_at) / 1000) : null });
+  }
+}
+
 /** Follow the pay lines that are being opened. */
 async function watchOpening(): Promise<void> {
   const hub = getHub();
@@ -569,6 +594,7 @@ async function watchOpening(): Promise<void> {
       markReady(w, ready);
       continue;
     }
+    await noteFundingCommitted(w, channels);
     const age = now() - (w.channel_opened_at ?? 0);
     if (channels.length === 0 && age > OPEN_APPEAR_GRACE_MS) {
       // The hub dropped it (for example it could not build the funding transaction). Ask it why, if it says.
@@ -641,6 +667,27 @@ async function moneyIsBack(w: WorkerRow): Promise<boolean> {
 }
 
 /**
+ * How many people will have their pay line opened before this one (null: not waiting for a turn). Counts the
+ * openings under way and the people who are ready and waiting since earlier. The page shows it so a crowd at
+ * once sees a place in line and a time instead of a bar that seems stuck.
+ */
+export function payLineAhead(w: WorkerRow): number | null {
+  if (w.channel_state !== 'none' || w.coins_state !== 'confirmed' || w.blocked === 1) return null;
+  const at = now();
+  const db = getDb();
+  const opening = (db
+    .prepare("SELECT COUNT(*) AS n FROM workers WHERE channel_state = 'opening' AND channel_opened_at > ? AND id != ?")
+    .get(at - OPEN_LANE_MS, w.id) as { n: number }).n;
+  const waiting = (db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM workers WHERE ${MAY_SET_UP} AND coins_state = 'confirmed' AND blocked = 0 AND channel_state = 'none' AND hub_connected = 1
+         AND id != ? AND (created_at < ? OR (created_at = ? AND rowid < (SELECT rowid FROM workers WHERE id = ?)))`,
+    )
+    .get(w.id, w.created_at, w.created_at, w.id) as { n: number }).n;
+  return opening + waiting;
+}
+
+/**
  * Open the next pay line. ONE at a time across all workers: two at once failed in our tests
  * ("capacity not enough": the hub built both funding transactions from the same coins).
  */
@@ -650,9 +697,11 @@ async function openNext(): Promise<void> {
   const at = now();
   // Someone who closed their page cannot finish the opening, so they must not hold everyone behind them. (If
   // their funding still has our coins tied up, the next try is refused and simply tried again.)
-  const busy = workersWhere("channel_state = 'opening' AND channel_opened_at > ?", at - OPEN_LANE_MS).some(
-    (w) => at - (w.channel_opened_at ?? 0) < OPEN_GONE_AFTER_MS || (w.hub_connected === 1 && syncedRecently(w.id, at)),
-  );
+  const busy = workersWhere("channel_state = 'opening' AND channel_opened_at > ?", at - OPEN_LANE_MS).some((w) => {
+    const funded = fundingCommitted.get(openingKey(w));
+    if (funded !== undefined && at - funded >= OPEN_LANE_SETTLE_MS) return false; // our coins are settled
+    return at - (w.channel_opened_at ?? 0) < OPEN_GONE_AFTER_MS || (w.hub_connected === 1 && syncedRecently(w.id, at));
+  });
   if (busy) return;
 
   const candidates = workersWhere(

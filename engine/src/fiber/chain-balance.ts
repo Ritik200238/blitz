@@ -41,6 +41,21 @@ export async function plainCkbShannons(lock: Lock): Promise<number> {
   return Number(BigInt(r.capacity));
 }
 
+/**
+ * Has this transaction been put into a block? (Not "accepted into the pool": its inputs are then spent for good
+ * and its outputs exist, so the next transaction built from the same wallet sees the real picture.)
+ * Unknown or unreachable counts as not yet.
+ */
+export async function txCommitted(txHash: string): Promise<boolean> {
+  rpc ??= makeRpc(config.CKB_RPC_URL, { timeoutMs: 15_000 });
+  try {
+    const r = await rpc<{ tx_status?: { status?: string } } | null>('get_transaction', [txHash]);
+    return r?.tx_status?.status === 'committed';
+  } catch {
+    return false;
+  }
+}
+
 /** The pay token held under a lock: indexer get_cells filtered by the token's type script, amounts summed. */
 async function tokenBalance(call: RpcCall, lock: Lock, udt: Lock): Promise<number> {
   let total = 0n;

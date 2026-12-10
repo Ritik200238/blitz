@@ -46,7 +46,11 @@ else console.log('no answer:', r.reason);
 | Trust | none needed: you only pay for answers you can open | you trust Blitz with the balance and the answer |
 | Top up | fund your pay line | `npm run ask -- --topup 5`, then pay that one invoice from any Fiber wallet |
 
-A prepaid key is made by the Blitz team (`new-client "<name>" --prepaid`, or the admin API). Leave
+A prepaid key is made by the Blitz team (`new-client "<name>" --prepaid`, or the admin API), or by you: **on the
+site's "For AI builders" page, "Make my test key"** (or `curl -X POST <site>/api/ai-keys -H 'content-type: application/json'
+-d '{"name":"my shop assistant"}'`) gives a free prepaid key with test money for about 30 yes/no questions, shown once.
+Limits: 2 keys per person per day, 15 keys per day in all, and `SELF_SERVE_KEYS=0` turns it off (`engine/src/flows/self-serve-key.ts`).
+When the site runs behind a proxy, set the same `ENGINE_PROXY_SECRET` on both, or every caller looks like one person. Leave
 `AI_RPC_URL` unset (or set `AI_PAY_WITH=prepaid`), and the same `askHuman(...)` call works without a node:
 
 ```ts

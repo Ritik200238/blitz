@@ -180,6 +180,7 @@ describe('top-up for a token pay line', () => {
     const hub = await import('../../src/fiber/hub.ts');
     hub.setHubForTests(fiber.hub());
     try {
+      chain.plain.set(h.lockFor(1).args, 5000); // our server's wallet has plenty of plain CKB
       const { noteSync } = await import('../../src/accounts/presence.ts');
       const a = oldWorker({ hub_connected: 1 });
       fiber.peers.add(a.pubkey);
@@ -191,6 +192,30 @@ describe('top-up for a token pay line', () => {
       await ob.payLineStep();
       expect(fiber.count('open_channel')).toBe(1);
       expect(fiber.callsTo('open_channel')[0]).toMatchObject({ funding_udt_type_script: { args: expect.stringMatching(/^0x9a1086/) } });
+    } finally {
+      hub.setHubForTests(null);
+    }
+  });
+
+  it('waits quietly, and uses up no one a try, while our own wallet is short on plain CKB', async () => {
+    const fiber = new h.FakeFiber();
+    const hub = await import('../../src/fiber/hub.ts');
+    hub.setHubForTests(fiber.hub());
+    try {
+      const { noteSync } = await import('../../src/accounts/presence.ts');
+      const a = oldWorker({ hub_connected: 1, coins_coin: 'cwbtc' });
+      fiber.peers.add(a.pubkey);
+      noteSync(a.id);
+      chain.plain.set(h.lockFor(1).args, 203); // 1079 CKB in total on 10 Dec, but only this much plain
+      await ob.payLineStep();
+      expect(fiber.count('open_channel')).toBe(0);
+      expect(db.getDb().prepare('SELECT channel_state, channel_attempts FROM workers WHERE id = ?').get(a.id)).toEqual({ channel_state: 'none', channel_attempts: 0 });
+      expect(h.events('payline.hub_short')).toHaveLength(1);
+      // Topped up: the next look (after the 30 s the answer is kept) opens the line.
+      chain.plain.set(h.lockFor(1).args, 10_000);
+      ob.resetOnboardingForTests();
+      await ob.payLineStep();
+      expect(fiber.count('open_channel')).toBe(1);
     } finally {
       hub.setHubForTests(null);
     }

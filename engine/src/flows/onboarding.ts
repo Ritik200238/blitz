@@ -94,6 +94,8 @@ export function resetOnboardingForTests(): void {
   nextSendAt = 0;
   unknownStreak.clear();
   fundingCommitted.clear();
+  hubFunds = null;
+  hubShortWarnedAt = 0;
 }
 
 // Every signed coins transaction is kept until it is on-chain, so a lost one can be sent again byte for
@@ -568,6 +570,40 @@ function openFailed(w: WorkerRow, attempts: number, error: string): void {
   logEvent(roundOver ? 'payline.failed' : 'payline.retry', { workerId: w.id }, { attempt: attempts, error, final: attempts >= OPEN_TRIES_PER_ROUND * OPEN_ROUNDS });
 }
 
+/**
+ * Plain CKB our own server wallet must hold to start a token pay line: our side's reserve (185 in our spike) plus a
+ * change cell (61) and a little for the fee. Seen live on 10 Dec: with 203 plain CKB left, every opening failed with
+ * "capacity not enough ... can not create change cell", and people's tries were used up for nothing.
+ */
+const HUB_NEEDS_PLAIN_CKB = 250;
+const HUB_FUNDS_CHECK_MS = 30_000;
+const HUB_SHORT_WARN_MS = 10 * 60_000;
+let hubFunds: { at: number; ckb: number } | null = null;
+let hubShortWarnedAt = 0;
+
+/**
+ * Is our server wallet too short on plain CKB to open a token pay line right now? Then we wait, quietly, and do
+ * not count a try against anyone. Unknown (the chain or hub cannot be asked) means "try", as before.
+ */
+async function hubIsShort(at: number): Promise<boolean> {
+  if (!PAY.udt) return false;
+  if (!hubFunds || at - hubFunds.at >= HUB_FUNDS_CHECK_MS) {
+    try {
+      const info = await getHub().nodeInfo();
+      hubFunds = { at, ckb: (await plainCkbShannons(info.default_funding_lock_script)) / 1e8 };
+    } catch {
+      return false;
+    }
+  }
+  const short = hubFunds.ckb < HUB_NEEDS_PLAIN_CKB;
+  if (short && at - hubShortWarnedAt >= HUB_SHORT_WARN_MS) {
+    hubShortWarnedAt = at;
+    console.warn(`[payline] our server wallet has only ${hubFunds.ckb.toFixed(0)} plain CKB (needs ${HUB_NEEDS_PLAIN_CKB}) to open a pay line: top it up (admin, Budget). Waiting.`);
+    logEvent('payline.hub_short', {}, { plainCkb: Math.round(hubFunds.ckb), needsCkb: HUB_NEEDS_PLAIN_CKB });
+  }
+  return short;
+}
+
 /** Openings whose funding transaction is in a block: "<worker>@<opened at>" -> when we saw that. */
 const fundingCommitted = new Map<string, number>();
 const openingKey = (w: WorkerRow): string => `${w.id}@${w.channel_opened_at ?? 0}`;
@@ -712,6 +748,7 @@ async function openNext(): Promise<void> {
     PAY.id,
   ).filter((w) => syncedRecently(w.id, at) && dueForOpen(w, at));
   if (candidates.length === 0) return;
+  if (await hubIsShort(at)) return;
 
   const hub = getHub();
   let peers: PeerInfo[];

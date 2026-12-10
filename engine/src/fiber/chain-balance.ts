@@ -42,15 +42,19 @@ export async function plainCkbShannons(lock: Lock): Promise<number> {
 }
 
 /**
- * Has this transaction been put into a block? (Not "accepted into the pool": its inputs are then spent for good
- * and its outputs exist, so the next transaction built from the same wallet sees the real picture.)
- * Unknown or unreachable counts as not yet.
+ * Has this transaction been put into a block, AND has the chain node's index (which is where wallets look for
+ * their coins) caught up to that block? (Not "accepted into the pool": its inputs are then spent for good and its
+ * outputs exist, so the next transaction built from the same wallet sees the real picture. A node that builds one
+ * from an index that is a block behind picks a coin that is already spent: "conflicts with one in the pool", seen
+ * live on 10 Dec with a plain 4 s wait.) Unknown or unreachable counts as not yet.
  */
 export async function txCommitted(txHash: string): Promise<boolean> {
   rpc ??= makeRpc(config.CKB_RPC_URL, { timeoutMs: 15_000 });
   try {
-    const r = await rpc<{ tx_status?: { status?: string } } | null>('get_transaction', [txHash]);
-    return r?.tx_status?.status === 'committed';
+    const r = await rpc<{ tx_status?: { status?: string; block_number?: string } } | null>('get_transaction', [txHash]);
+    if (r?.tx_status?.status !== 'committed' || typeof r.tx_status.block_number !== 'string') return false;
+    const tip = await rpc<{ block_number: string }>('get_indexer_tip', []);
+    return BigInt(tip.block_number) >= BigInt(r.tx_status.block_number);
   } catch {
     return false;
   }

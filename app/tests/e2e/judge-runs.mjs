@@ -2,6 +2,8 @@
 // Each run is a brand new browser: open the judge link, start, pass the test, do one task, get paid, see the
 // receipt, be the AI with a typed question, and open the Inside view.
 // Usage (from app/, with everything running): node tests/e2e/judge-runs.mjs [runs=10] [baseUrl]
+// PARALLEL=3 starts that many new people at the same moment (the crowd case: pay lines open one at a time).
+// SKIP_AI=1 leaves out the "be the AI" and inside steps (they need the demo AI and robot).
 // Costs test coins: each run is a new person (starting coins and a pay line).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +15,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
 const out = path.join(here, 'results'); fs.mkdirSync(out, { recursive: true });
 const RUNS = Number(process.argv[2] ?? 10);
+const PARALLEL = Math.max(1, Number(process.env.PARALLEL ?? 1));
+const SKIP_AI = process.env.SKIP_AI === '1';
 const BASE = process.argv[3] ?? 'http://localhost:3000';
 const require = createRequire(path.join(repo, 'engine', 'package.json'));
 const Database = require('better-sqlite3');
@@ -74,7 +78,10 @@ async function run(n) {
       await answerShown(page);
       await page.getByRole('button', { name: /Next question|Finish the test/ }).click();
     }
-    const me = db.prepare('SELECT id FROM workers WHERE is_demo = 0 ORDER BY created_at DESC LIMIT 1').get().id;
+    // This person's own row: by the judge code in the link (the newest worker is wrong when several start at once).
+    const code = new URL(link, 'http://x').searchParams.get('code');
+    const mine = (code && db.prepare('SELECT id FROM workers WHERE judge_code = ? ORDER BY created_at DESC LIMIT 1').get(code)) || db.prepare('SELECT id FROM workers WHERE is_demo = 0 ORDER BY created_at DESC LIMIT 1').get();
+    const me = mine.id;
     step = 'do one task';
     await page.getByRole('button', { name: 'Go to the tasks' }).click({ timeout: 60_000 });
     await page.locator('main ul li button').first().click({ timeout: 30_000 });
@@ -88,6 +95,10 @@ async function run(n) {
     await page.goto(`${BASE}/receipt/${paid.id}`);
     await page.getByRole('button', { name: 'Check in my browser' }).click({ timeout: 30_000 });
     await page.getByText('This answer is exactly what this payment’s key unlocks.').waitFor({ timeout: 30_000 });
+    if (SKIP_AI) {
+      log('run.ok', { n, ...took, consoleErrors: errors.length, errors: errors.slice(0, 3), skippedAi: true });
+      return { ok: true, ...took };
+    }
     step = 'be the AI';
     await page.goto(`${BASE}/ai`);
     const question = `Would you open an email with this subject? (run ${n}, ${Date.now() % 100000})`;
@@ -112,7 +123,11 @@ async function run(n) {
 }
 
 const results = [];
-for (let n = 1; n <= RUNS; n++) results.push(await run(n));
+for (let n = 1; n <= RUNS; n += PARALLEL) {
+  const batch = [];
+  for (let k = n; k < n + PARALLEL && k <= RUNS; k++) batch.push(run(k));
+  results.push(...(await Promise.all(batch)));
+}
 const good = results.filter((r) => r.ok);
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? null;
 log('summary', {

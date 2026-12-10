@@ -43,6 +43,34 @@ describe('free test key', () => {
     expect(key.balance / UNITS_PER_COIN).toBeLessThan(10); // small by design
   });
 
+  it('does not let a caller pick their own address: the address header counts only with the proxy secret', async () => {
+    config.SELF_SERVE_KEYS_PER_PERSON_PER_DAY = 1;
+    const sneaky = (ip: string, secret?: string) =>
+      app.request('/api/ai-keys', {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, 'x-blitz-client-ip': ip, ...(secret ? { 'x-blitz-proxy-secret': secret } : {}) },
+        body: JSON.stringify({ name: 'x' }),
+      });
+    expect((await sneaky('192.0.2.1')).status).toBe(201);
+    // A new made-up address with no secret, or a wrong secret, is still the same person: limit reached.
+    expect((await sneaky('192.0.2.2')).status).toBe(429);
+    expect((await sneaky('192.0.2.3', 'wrong-secret')).status).toBe(429);
+  });
+
+  it('leaves no key behind when the balance cannot be granted', async () => {
+    const count = () => (getDb().prepare('SELECT COUNT(*) AS n FROM ai_clients').get() as { n: number }).n;
+    const before = count();
+    const real = config.SELF_SERVE_QUESTIONS;
+    config.SELF_SERVE_QUESTIONS = Number.NaN;
+    try {
+      const res = await make('B');
+      expect(res.status).toBeGreaterThanOrEqual(400);
+    } finally {
+      config.SELF_SERVE_QUESTIONS = real;
+    }
+    expect(count()).toBe(before);
+  });
+
   it('keeps only the key\'s hash and never the caller\'s address', async () => {
     const key = await (await make('A', '198.51.100.9')).json();
     const rows = getDb().prepare('SELECT api_key_hash, name FROM ai_clients WHERE id = ?').all(key.id) as { api_key_hash: string; name: string }[];

@@ -56,10 +56,14 @@ export function issueSelfServeKey(name: unknown, ip: string): SelfServeKey {
     fail(429, 'self_serve_limit', 'You already made a free test key today. Use that one, or try again tomorrow.');
   }
 
-  const made = createAiClient(`${(name as string).trim()} (self-serve)`, { isDemo: true });
-  setPrepaid(made.id, true);
-  const { balance } = grantBalance(made.id, selfServeCoins(), 'self-serve test balance');
-  logEvent(EVENT, {}, { aiClientId: made.id, person: who });
+  // One unit: a key must never exist without its balance and its count against the daily limits.
+  const { made, balance } = db.transaction(() => {
+    const made = createAiClient(`${(name as string).trim()} (self-serve)`, { isDemo: true });
+    setPrepaid(made.id, true);
+    const { balance } = grantBalance(made.id, selfServeCoins(), 'self-serve test balance');
+    logEvent(EVENT, {}, { aiClientId: made.id, person: who });
+    return { made, balance };
+  })();
   return {
     id: made.id,
     apiKey: made.apiKey,

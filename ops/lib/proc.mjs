@@ -12,8 +12,15 @@ import { sleep } from './rpc.mjs';
 export function procIdentity(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
   if (process.platform === 'win32') {
-    const script = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.Path; $p.StartTime.ToFileTimeUtc() }`;
-    const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+    const script = `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.Path; $p.StartTime.ToFileTimeUtc() }; exit 0`;
+    // A PowerShell that fails or hangs (this PC runs low on memory) is NOT the same as "no such process": answering
+    // null then would delete the PID file of a live program and a second copy would be started. Try twice, then stop loudly.
+    let r;
+    for (let i = 0; i < 2; i++) {
+      r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 20_000 });
+      if (!r.error && r.status === 0) break;
+    }
+    if (r.error || r.status !== 0) throw new Error(`could not check process ${pid} (PowerShell failed or took too long): ${r.error?.message ?? `exit ${r.status}`}`);
     const [exe, started] = (r.stdout ?? '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     return exe && started ? { exe, started } : null;
   }

@@ -1,17 +1,21 @@
 'use client';
 // The wallet's keys are saved in this browser. Unless the browser promises to keep them (navigator.storage.persist),
-// a phone low on space may delete them, and any money still in the pay line with them. Say so once, plainly.
+// a phone low on space may delete them, and any money still in the pay line with them. Say so once, plainly,
+// and only once there is money to lose: before the first payment it would only cover the "You passed" moment.
 
 import { useState } from 'react';
 import { useWallet } from '@/wallet/react';
+import { useSession } from '@/lib/session';
 import { Notice } from './ui/notice';
 
 const DISMISSED = 'blitz.storageNoticeSeen';
 
 export function StorageNotice() {
   const { state } = useWallet();
+  const { worker } = useSession();
   const [hidden, setHidden] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem(DISMISSED) === '1');
-  if (hidden || state.status !== 'running' || state.storageKept !== false) return null;
+  const hasMoney = worker !== null && (worker.earnings.total > 0 || worker.queuedAmount > 0);
+  if (hidden || !hasMoney || state.status !== 'running' || state.storageKept !== false) return null;
   const close = () => {
     try {
       localStorage.setItem(DISMISSED, '1');

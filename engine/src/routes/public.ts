@@ -1,7 +1,7 @@
 // Public routes, mounted at /api. No login: only things anyone may see.
 import { textTasksOn } from '../flows/work.ts';
 import { Hono } from 'hono';
-import { RECEIPTS_PAGE_SIZE, type ConfigRes, type ReceiptRes, type ReceiptsRes, type SwapProof } from '../contract.ts';
+import { RECEIPTS_PAGE_SIZE, type ConfigRes, type PaymentView, type ReceiptRes, type ReceiptsRes, type SwapProof } from '../contract.ts';
 import { paidPaymentViews, paymentView } from '../accounts/views.ts';
 import { config } from '../config.ts';
 import { PAY } from '../coin.ts';
@@ -139,10 +139,16 @@ function receiptTotals(peopleOnly: boolean): ReceiptsRes['totals'] {
   return totals;
 }
 
+/**
+ * Written work is what the AI paid for, and a person's own words: a public receipt shows that it was written and
+ * paid, never the text (nor the locked copy, which the published key would open).
+ */
+const forThePublic = (p: PaymentView): PaymentView => (p.answerType === 'text' ? { ...p, answer: '', textChars: String(p.answer).length } : p);
+
 /** Every paid task, newest first. Public, like each receipt: anyone can browse what was really paid. */
 publicRoutes.get('/receipts', (c) => {
   const peopleOnly = c.req.query('people') === '1';
-  const receipts = paidPaymentViews({ peopleOnly, after: readCursor(c.req.query('after')), limit: RECEIPTS_PAGE_SIZE });
+  const receipts = paidPaymentViews({ peopleOnly, after: readCursor(c.req.query('after')), limit: RECEIPTS_PAGE_SIZE }).map(forThePublic);
   const last = receipts.length === RECEIPTS_PAGE_SIZE ? receipts[receipts.length - 1]! : null;
   return c.json<ReceiptsRes>({
     receipts,
@@ -166,8 +172,8 @@ publicRoutes.get('/receipts/:paymentId', (c) => {
     .get(payment.id) as { pubkey: string; invoice: string | null; payment_hash: string | null; preimage: string | null; iv: string | null; ciphertext: string | null };
   // Safe to publish: once paid, the answer is on the receipt anyway, and the preimage is spent.
   const proof: SwapProof | null =
-    r.invoice && r.payment_hash && r.preimage && r.iv && r.ciphertext
+    payment.answerType !== 'text' && r.invoice && r.payment_hash && r.preimage && r.iv && r.ciphertext
       ? { invoice: r.invoice, paymentHash: r.payment_hash, preimage: r.preimage, iv: r.iv, ciphertext: r.ciphertext }
       : null;
-  return c.json<ReceiptRes>({ payment, workerPubkey: r.pubkey, proof });
+  return c.json<ReceiptRes>({ payment: forThePublic(payment), workerPubkey: r.pubkey, proof });
 });

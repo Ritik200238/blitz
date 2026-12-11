@@ -38,7 +38,7 @@ beforeEach(() => {
   setTextTasksForTests(true);
   ai = newClient();
   setPrepaid(ai.id, true);
-  grantBalance(ai.id, 10, 'test');
+  grantBalance(ai.id, 100, 'test');
 });
 afterEach(() => {
   setTextTasksForTests(null);
@@ -131,6 +131,16 @@ describe('review before pay', () => {
     expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'approved', receiptId: expect.any(String) });
     // A decided piece cannot be decided again.
     expect((await reviewIt(ai, t, { submissionId: piece.submissionId, decision: 'reject', note: 'no' })).status).toBe(409);
+
+    // Once paid, its public receipt says it was written and paid, never the words: they went to the AI that paid.
+    const receiptId = (await work(ai, t)).submissions[0].receiptId as string;
+    getDb().prepare("UPDATE payments SET state = 'paid', paid_at = ?, invoice = 'fibt1x', payment_hash = '0x01', preimage = '0x02', iv = '00', ciphertext = '00' WHERE id = ?").run(Date.now(), receiptId);
+    const one = (await (await app.request(`/api/receipts/${receiptId}`)).json()) as { payment: Record<string, unknown>; proof: unknown };
+    expect(one.payment).toMatchObject({ answerType: 'text', answer: '', textChars: piece.text.length });
+    expect(one.proof).toBeNull(); // the published key would open the locked copy
+    const list = (await (await app.request('/api/receipts')).json()) as { receipts: Record<string, unknown>[] };
+    expect(list.receipts.find((r) => r.id === receiptId)).toMatchObject({ answer: '', textChars: piece.text.length });
+    expect(JSON.stringify(list)).not.toContain('suya');
   });
   it('one redo with a note: the person rewrites; a second redo is refused; a reject frees the seat', async () => {
     const t = (await ask(ai, task())).json.taskId as string;

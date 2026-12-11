@@ -45,7 +45,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
   ckb: {
     id: 'ckb', symbol: 'CKB', words: 'test coins', screen: { per: UNITS_PER_COIN, short: 'CKB' }, usdPerCoin: null, udt: null, udtCellDep: null,
     // text: the least a written task may pay (the AI sets the pay, up to WORK_RULES.maxTimesMinimum times this).
-    prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN, text: 2 * UNITS_PER_COIN },
+    prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN, text: 6 * UNITS_PER_COIN },
     screenOutFee: 0.1 * UNITS_PER_COIN,
     photoFee: 2 * UNITS_PER_COIN,
   },
@@ -56,8 +56,9 @@ export const COINS: Record<CoinId, CoinInfo> = {
     id: 'rusd', symbol: 'RUSD', words: 'test dollars', screen: { per: UNITS_PER_COIN, short: 'RUSD' }, usdPerCoin: 1,
     udt: { code_hash: '0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a', hash_type: 'type', args: '0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b' },
     udtCellDep: { type_id: { code_hash: '0x00000000000000000000000000000000000000000000000000545950455f4944', hash_type: 'type', args: '0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f' } },
-    // text: $0.50 for about 4 minutes of writing is $7.50 an hour; the AI can pay more.
-    prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN, text: 0.5 * UNITS_PER_COIN },
+    // text: $0.60 for about 4 minutes of writing is $9 an hour, above the $8 we promise (MINIMUM_HOURLY_USD); the
+    // AI can pay more.
+    prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN, text: 0.6 * UNITS_PER_COIN },
     screenOutFee: 0.01 * UNITS_PER_COIN,
     // A worker's pay line holds 1 RUSD (WORKER_CHANNEL_COINS), so a photo pays a quarter of it.
     photoFee: 0.25 * UNITS_PER_COIN,
@@ -70,7 +71,7 @@ export const COINS: Record<CoinId, CoinInfo> = {
     udt: { code_hash: '0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb', hash_type: 'type', args: '0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000' },
     udtCellDep: { cell_dep: { out_point: { tx_hash: '0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f', index: '0x0' }, dep_type: 'code' } },
     asDollarsPerCoin: 10_000, // 300 points : $0.03
-    prices: { yes_no: 300, choice: 400, number: 500, text: 5000 },
+    prices: { yes_no: 300, choice: 400, number: 500, text: 6000 },
     screenOutFee: 100,
     photoFee: 3000,
   },
@@ -522,7 +523,8 @@ export interface PaymentView {
   paidAt: number | null;
   /** AI vs human view: what the AI guessed (if it sent a guess) and what the human answered. */
   aiGuess: AnswerValue | null;
-  answer: AnswerValue;
+  /** A written task's answer is its text (public receipts: '' and textChars). */
+  answer: AnswerValue | string;
   answerType: AnswerType;
   options: string[] | null;
   isDemoWorker: boolean;
@@ -539,6 +541,8 @@ export interface PaymentView {
   minimumHourlyUsd: number;
   /** A "buy until sure" question: its maths, and the skill (0-1) this person's answer was weighed with. */
   sure: (SureView & { skill: number | null }) | null;
+  /** Written work on a public receipt: its length. The text itself (answer is '') goes only to the AI that paid. */
+  textChars?: number;
 }
 
 // ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----

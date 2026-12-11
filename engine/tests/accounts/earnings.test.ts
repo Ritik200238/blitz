@@ -284,7 +284,7 @@ describe('GET /api/receipts/:paymentId (public)', () => {
       .run(Date.now(), lock.paymentHash, lock.preimage, lock.iv, lock.ciphertext, p);
     const body = (await (await app.request(`/api/receipts/${p}`)).json()) as ReceiptRes;
     expect(body.proof).toEqual({ invoice: 'fibt1example', paymentHash: lock.paymentHash, preimage: lock.preimage, iv: lock.iv, ciphertext: lock.ciphertext });
-    const want = { taskId: row.task_id, answerId: row.answer_id, type: 'number' as const, value: body.payment.answer };
+    const want = { taskId: row.task_id, answerId: row.answer_id, type: 'number' as const, value: body.payment.answer as number };
     expect(checkSwap(body.proof!, want)).toBeNull();
   });
 

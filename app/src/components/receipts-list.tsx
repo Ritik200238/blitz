@@ -113,7 +113,7 @@ export function ReceiptsList() {
                   <span className="min-w-0">
                     <span className="block break-words font-semibold">{p.question}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-4 text-sm text-ink-2">
-                      <span>Answer: {answerText(p.answer, p.answerType, p.options)}</span>
+                      <span>{p.answerType === 'text' ? `Written work, ${p.textChars ?? 0} characters` : `Answer: ${answerText(p.answer, p.answerType, p.options)}`}</span>
                       {p.paidAt !== null && <LocalTime ms={p.paidAt} style="short" />}
                       <span>{p.payer === 'ai' ? 'paid by an AI' : 'paid by our server'}</span>
                       {BASIS_WORDS[p.basis] && (

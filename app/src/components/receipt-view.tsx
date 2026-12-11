@@ -171,7 +171,8 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
   const big = amountParts(p.amount, coinInfo(p.coin), rate);
   const paid = p.state === 'paid';
   const unfinished = p.state === 'paid' ? null : UNFINISHED[p.state];
-  const human = answerText(p.answer, p.answerType, p.options);
+  // Written work on a public receipt: only its length. The words went to the AI that paid for them.
+  const human = p.textChars !== undefined ? `Written work, ${p.textChars} characters. Only the AI that paid for it can read it.` : answerText(p.answer, p.answerType, p.options);
   const ai = p.aiGuess !== null ? answerText(p.aiGuess, p.answerType, p.options) : null;
   const agree = p.aiGuess !== null && p.aiGuess === p.answer;
 
@@ -245,7 +246,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
           <dl className={`mt-4 grid gap-3 ${ai !== null ? 'sm:grid-cols-2' : ''}`}>
             <div className="rounded-control bg-sunk p-3">
               <dt className="text-sm font-semibold text-ink-3">
-                {p.isDemoWorker ? 'Our demo robot answered' : p.basis === 'screened_out' ? 'A person answered, after the task closed' : 'A person answered'}
+                {p.isDemoWorker ? 'Our demo robot answered' : p.basis === 'screened_out' ? 'A person answered, after the task closed' : p.answerType === 'text' ? 'A person wrote it' : 'A person answered'}
               </dt>
               <dd className="mt-1 break-words text-lg font-semibold">{human}</dd>
             </div>

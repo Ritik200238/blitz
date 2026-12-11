@@ -104,8 +104,9 @@ export const ANSWER_TYPE_LABEL: Record<AnswerType, string> = {
 };
 
 /** The answer in words, for receipts: true -> "Yes", 2 -> the option text, 14 -> "14". */
-export function answerText(value: AnswerValue | null, type: AnswerType, options: string[] | null): string {
+export function answerText(value: AnswerValue | string | null, type: AnswerType, options: string[] | null): string {
   if (value === null) return 'No answer';
+  if (type === 'text') return typeof value === 'string' && value !== '' ? value : 'Written work';
   if (type === 'yes_no') return value === true ? 'Yes' : 'No';
   if (type === 'choice') {
     const picked = typeof value === 'number' ? options?.[value] : undefined;

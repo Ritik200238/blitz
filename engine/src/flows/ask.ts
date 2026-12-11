@@ -249,6 +249,8 @@ export function parseAskReq(body: unknown): AskInput {
     fail(400, 'bad_apply_first', 'applyFirst is true or false, and only for a written task (answerType text).');
   }
   const applyFirst = b.applyFirst === true;
+  // only already names who may take it; with applications anyone could apply around it.
+  if (applyFirst && b.only !== undefined) fail(400, 'bad_apply_first', 'applyFirst and only do not go together: only already picks the people.');
 
   let guess: AnswerValue | null = null;
   if (b.guess !== undefined) {

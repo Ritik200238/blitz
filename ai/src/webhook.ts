@@ -10,7 +10,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface BlitzEvent {
   id: number;
-  type: 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping';
+  type: 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping'
+    // Written work (where the server has it on): a piece to review, someone applied, a person sent a message.
+    | 'work.submitted' | 'work.application' | 'work.message';
   taskId: string | null;
   state: string | null;
   at: number;

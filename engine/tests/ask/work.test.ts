@@ -75,6 +75,7 @@ describe('the switch and the rules', () => {
     expect((await ask(ai, task({ workers: 26 }))).json.error).toBe('bad_workers');
     expect((await ask(ai, task({ guess: 'x' }))).json.error).toBe('bad_guess');
     expect((await ask(ai, { ...task(), answerType: 'yes_no', maxPrice: COINS.ckb.prices.yes_no, applyFirst: true })).json.error).toBe('bad_apply_first');
+    expect((await ask(ai, task({ applyFirst: true, only: ['p_AbCdEf1234'] }))).json.error).toBe('bad_apply_first');
     const r = await ask(ai, task({ maxPrice: 2 * LEAST, workers: 2 }));
     expect(r.status).toBe(202);
     expect(prepaidBalance(ai.id).held).toBe(4 * LEAST);

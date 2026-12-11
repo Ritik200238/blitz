@@ -101,7 +101,7 @@ export function TrySure() {
       </ul>
 
       {usual && (
-        <p className="mt-2 text-xs text-ink-3">
+        <p className="mt-2 max-w-prose text-xs text-ink-3">
           The people are made up; the maths is real. On this server today a brand-new person starts at the crowd&apos;s {pct(usual.usual)} for yes/no
           questions, and their own record counts more with every checked answer.
         </p>

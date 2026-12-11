@@ -6,7 +6,7 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     environment: 'node',
     pool: 'forks',
-    env: { PAY_COIN: 'ckb', START_COINS_CKB: '163', WORKER_CHANNEL_CKB: '250', USD_PER_CKB: '0.0009', MINIMUM_HOURLY_USD: '8' },
+    env: { PAY_COIN: 'ckb', START_COINS_CKB: '163', WORKER_CHANNEL_CKB: '250', USD_PER_CKB: '0.0009', MINIMUM_HOURLY_USD: '8', FEE_PERCENT: '0', TEXT_TASKS: 'off' },
     unstubEnvs: true,
   },
 });

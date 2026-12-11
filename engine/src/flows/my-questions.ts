@@ -27,6 +27,7 @@ export function myQuestions(aiClientId: string): MyQuestionView[] {
     `SELECT a.value, p.id, p.amount, p.payer, p.fee FROM payments p JOIN answers a ON a.id = p.answer_id
      WHERE p.task_id = ? AND p.state = 'paid' AND p.payer = 'ai' AND p.amount > 0 AND a.check_state = 'passed' ORDER BY a.submitted_at`,
   );
+  const reviewOf = db.prepare("SELECT COUNT(*) AS n FROM answers WHERE task_id = ? AND check_state = 'pending' AND check_reason = 'review'");
   return rows.map((t) => {
     // A prepaid key paid when its balance was charged: it has its answers even while our hub is still paying the person.
     const pre = t.prepaid === 1 ? prepaidAnswers(t.id) : null;
@@ -50,11 +51,14 @@ export function myQuestions(aiClientId: string): MyQuestionView[] {
       confidence: t.confidence,
       confidenceReached: t.confidence_reached === null ? null : t.confidence_reached === 1,
       asked: t.asked,
-      answers: pre ? pre.values : paid.filter((p) => p.value !== null).map((p) => parseJson<AnswerValue>(p.value!) as AnswerValue),
+      // A written task's pieces are text, read with GET /api/ask/:id/work (texts below holds the approved ones).
+      answers: t.answer_type === 'text' ? [] : pre ? pre.values : paid.filter((p) => p.value !== null).map((p) => parseJson<AnswerValue>(p.value!) as AnswerValue),
       // A prepaid key: what came off its balance. Its own node: the price plus the fee Fiber recorded.
       paid: pre ? pre.charged : paid.reduce((sum, p) => sum + p.amount + (p.fee ?? 0), 0),
       receipts: pre ? pre.receipts : paid.map((p) => p.id),
       guess: t.ai_guess === null ? null : (parseJson<AnswerValue>(t.ai_guess) as AnswerValue),
+      texts: t.answer_type === 'text' && pre ? (pre.values as unknown as string[]) : null,
+      toReview: t.answer_type === 'text' ? (reviewOf.get(t.id) as { n: number }).n : null,
     };
   });
 }

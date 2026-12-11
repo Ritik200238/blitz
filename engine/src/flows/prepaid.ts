@@ -65,7 +65,14 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
        FROM tasks t WHERE t.ai_client_id = ? AND t.kind = 'ai' AND t.prepaid = 1 AND t.coin = ? AND t.state IN ('open', 'answered')`,
     )
     .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; spent: number }[];
-  const held = running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers) - t.spent), 0);
+  // A disputed rejection on a task that has ended keeps its pay held until our team decides (flows/work.ts).
+  const { disputed } = db
+    .prepare(
+      `SELECT COALESCE(SUM(t.price + t.fee), 0) AS disputed FROM work_disputes d JOIN tasks t ON t.id = d.task_id
+       WHERE d.state = 'open' AND t.ai_client_id = ? AND t.coin = ? AND t.state NOT IN ('open', 'answered')`,
+    )
+    .get(aiClientId, PAY.id) as { disputed: number };
+  const held = disputed + running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers) - t.spent), 0);
   return { coin: PAY.id, balance, held, available: Math.max(0, balance - held) };
 }
 

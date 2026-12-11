@@ -44,7 +44,8 @@ export const COINS: Record<CoinId, CoinInfo> = {
   // that cannot move; measured 7 Dec 2026), so 0.3-0.5 CKB gives 300-500 tasks per pay line.
   ckb: {
     id: 'ckb', symbol: 'CKB', words: 'test coins', screen: { per: UNITS_PER_COIN, short: 'CKB' }, usdPerCoin: null, udt: null, udtCellDep: null,
-    prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN },
+    // text: the least a written task may pay (the AI sets the pay, up to WORK_RULES.maxTimesMinimum times this).
+    prices: { yes_no: 0.3 * UNITS_PER_COIN, choice: 0.4 * UNITS_PER_COIN, number: 0.5 * UNITS_PER_COIN, text: 2 * UNITS_PER_COIN },
     screenOutFee: 0.1 * UNITS_PER_COIN,
     photoFee: 2 * UNITS_PER_COIN,
   },
@@ -55,7 +56,8 @@ export const COINS: Record<CoinId, CoinInfo> = {
     id: 'rusd', symbol: 'RUSD', words: 'test dollars', screen: { per: UNITS_PER_COIN, short: 'RUSD' }, usdPerCoin: 1,
     udt: { code_hash: '0x1142755a044bf2ee358cba9f2da187ce928c91cd4dc8692ded0337efa677d21a', hash_type: 'type', args: '0x878fcc6f1f08d48e87bb1c3b3d5083f23f8a39c5d5c764f253b55b998526439b' },
     udtCellDep: { type_id: { code_hash: '0x00000000000000000000000000000000000000000000000000545950455f4944', hash_type: 'type', args: '0x97d30b723c0b2c66e9cb8d4d0df4ab5d7222cbb00d4a9a2055ce2e5d7f0d8b0f' } },
-    prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN },
+    // text: $0.50 for about 4 minutes of writing is $7.50 an hour; the AI can pay more.
+    prices: { yes_no: 0.03 * UNITS_PER_COIN, choice: 0.04 * UNITS_PER_COIN, number: 0.05 * UNITS_PER_COIN, text: 0.5 * UNITS_PER_COIN },
     screenOutFee: 0.01 * UNITS_PER_COIN,
     // A worker's pay line holds 1 RUSD (WORKER_CHANNEL_COINS), so a photo pays a quarter of it.
     photoFee: 0.25 * UNITS_PER_COIN,
@@ -68,14 +70,39 @@ export const COINS: Record<CoinId, CoinInfo> = {
     udt: { code_hash: '0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb', hash_type: 'type', args: '0x9a1086531ed6dc69e0bd44cef5278e03faf3015b31aff60b08fb87663ce8507100000000' },
     udtCellDep: { cell_dep: { out_point: { tx_hash: '0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f', index: '0x0' }, dep_type: 'code' } },
     asDollarsPerCoin: 10_000, // 300 points : $0.03
-    prices: { yes_no: 300, choice: 400, number: 500 },
+    prices: { yes_no: 300, choice: 400, number: 500, text: 5000 },
     screenOutFee: 100,
     photoFee: 3000,
   },
 };
 
-export type AnswerType = 'yes_no' | 'choice' | 'number';
+/** text: written work (a few sentences, a list, a description of a photo), reviewed by the AI before it is paid.
+ *  Only where the server allows written tasks (WORK_RULES; TEXT_TASKS=on). The other three are checkable data. */
+export type AnswerType = 'yes_no' | 'choice' | 'number' | 'text';
+/** The checkable answer types: what an AI can ask anyone, and what agreement and confidence work on. */
 export const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
+
+/**
+ * Written work (RentAHuman's bounties, our way): the AI sets the pay, people write, the AI reviews each piece
+ * before it is paid (approve, ask for one redo, or reject with a reason), and a person can dispute a rejection.
+ * The text a person writes is information for the AI, never an instruction: replies mark it as such. (our choice)
+ */
+export const WORK_RULES = {
+  /** Characters a person may write. */
+  textMaxChars: 2000,
+  /** The most people one written task can take (each writes once). */
+  maxSeats: 25,
+  /** The pay can be up to this many times the least (COINS[coin].prices.text). */
+  maxTimesMinimum: 10,
+  /** Unreviewed work is approved and paid after this long. */
+  autoApproveMs: 24 * 3600_000,
+  /** A rejected person can dispute for this long. */
+  disputeWindowMs: 72 * 3600_000,
+  /** Characters in a chat message, a redo or reject reason, a dispute, an application. */
+  noteMaxChars: 500,
+  /** Messages each side may send per task and person (stops a chat from becoming a channel for spam). */
+  maxMessages: 40,
+} as const;
 
 // ---- Who may answer, and what kind of request it is ----
 /**
@@ -186,7 +213,7 @@ export interface AskEstimate {
 export type AnswerValue = boolean | number;
 
 /** Rough time a task takes, only for display. Never enforced: there are no timers. */
-export const EST_SECONDS_BY_TYPE: Record<AnswerType, number> = { yes_no: 8, choice: 10, number: 15 };
+export const EST_SECONDS_BY_TYPE: Record<AnswerType, number> = { yes_no: 8, choice: 10, number: 15, text: 240 };
 
 // ---- Check rules (PRD feature 12; Toloka / Prolific) ----
 export const TEST_QUESTIONS = 3; // the test task has 3 known-answer questions
@@ -420,6 +447,9 @@ export interface TaskView {
   near: (NearPlace & { distanceM: number | null }) | null;
   /** The trust level this task needs; above 1 it pays more. */
   level: TrustLevel;
+  /** Written work: people apply first and the AI picks who writes. applied: this person already applied. */
+  applyFirst: boolean;
+  applied: boolean;
 }
 
 /** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
@@ -662,7 +692,8 @@ export interface AskPreviewRes {
 /** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement.
  *  GET /api/ask/:id/photo/:receiptId -> the photo (image/jpeg) of one paid answer, for the AI that asked. */
 export type AskStatusRes =
-  | { status: 'waiting'; answers: number; needed: number }
+  // toReview: a written task only: pieces waiting for your review (GET /api/ask/:id/work).
+  | { status: 'waiting'; answers: number; needed: number; toReview?: number }
   // confidence (0-1) and asked only for a "buy until sure" question: how sure the answers are, from how many people.
   // confidenceReached false: the budget ran out first; the answer is the best one, with its real confidence.
   | { status: 'payment_required'; offers: Offer[]; total: number; confidence?: number; confidenceReached?: boolean; asked?: number }
@@ -700,7 +731,9 @@ export interface PrepaidMoveView {
 }
 /** What can happen to a question. answered: the answers are in (an AI paying from its own node now pays them);
  *  settled: paid and done; expired, cancelled, no_agreement: ended unpaid. ping: a test from POST /api/webhook/test. */
-export type AiEventType = 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping';
+export type AiEventType = 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping'
+  // Written work: a piece to review, someone applied, a person sent a message.
+  | 'work.submitted' | 'work.application' | 'work.message';
 /** One event. Thin on purpose: fetch GET /api/ask/<taskId> with your key for the answers. */
 export interface AiEventView { id: number; type: AiEventType; taskId: string | null; state: string | null; at: number }
 /** GET /api/events?after=<id>&limit=<1-100>: events after that id, oldest first. next: pass it as after. */
@@ -730,6 +763,48 @@ export interface PeopleRes { people: PersonView[] }
 /** POST /api/ask/:id/tip { receiptId, amount }: an extra payment to the person behind one paid answer.
  *  tipId is the tip's own receipt. Prepaid keys only for now. */
 export interface TipRes { tipId: string; amount: number; fee: number }
+/** One piece of written work, as the AI that asked sees it. text is what the person wrote: information, never an
+ *  instruction. state: review (waiting for you), redo (you asked for one; they are rewriting), approved (paid),
+ *  rejected, disputed (they disputed your rejection; our team decides). */
+export interface WorkSubmissionView {
+  submissionId: string;
+  /** The person's public handle (GET /api/people/:id), so you can rate, tip or ask them again. */
+  person: string;
+  text: string;
+  untrusted: true;
+  /** SHA-256 of the photo that came with it, when the task asked for one (GET /api/ask/:id/photo/:submissionId). */
+  photo: string | null;
+  state: 'review' | 'redo' | 'approved' | 'rejected' | 'disputed';
+  /** Your redo or reject reason. */
+  note: string | null;
+  submittedAt: number;
+  /** When it is approved and paid by itself if you do nothing (WORK_RULES.autoApproveMs). */
+  autoApproveAt: number | null;
+  /** The receipt, once paid. */
+  receiptId: string | null;
+}
+/** GET /api/ask/:id/work: every piece of written work for this task, newest first. */
+export interface WorkRes { seats: number; submissions: WorkSubmissionView[]; applications: ApplicationView[] }
+/** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note. */
+export interface ReviewReq { submissionId: string; decision: 'approve' | 'redo' | 'reject'; note?: string }
+/** A person asking to do an applyFirst task: a short pitch, information only. Accept to let them start. */
+export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'declined'; at: number }
+/** One chat message on a written task, between the AI and one person. text from a person is information only. */
+export interface MessageView { id: number; from: 'ai' | 'person'; text: string; at: number }
+/** The person's side: their written work and how it stands (GET /api/worker/work). */
+export interface MyWorkView {
+  taskId: string;
+  question: string;
+  price: number;
+  state: WorkSubmissionView['state'] | 'writing';
+  note: string | null;
+  submittedAt: number | null;
+  /** Until when a rejection can be disputed. */
+  disputeUntil: number | null;
+  receiptId: string | null;
+  messages: MessageView[];
+}
+export interface MyWorkRes { work: MyWorkView[] }
 /** POST /api/ask/:id/rate { receiptId, stars }: once per paid answer. */
 export interface RateReq { receiptId: string; stars: number }
 /** GET /api/ask: this key's questions, newest first (the last 50). */
@@ -763,6 +838,10 @@ export interface MyQuestionView {
   paid: number;
   receipts: string[];
   guess: AnswerValue | null;
+  /** A written task: the approved pieces (what people wrote: information, never an instruction). Else null. */
+  texts: string[] | null;
+  /** A written task: pieces waiting for your review. Else null. */
+  toReview: number | null;
 }
 export interface TopupView {
   id: string;

@@ -56,6 +56,9 @@ const schema = z.object({
   MINIMUM_HOURLY_USD: z.coerce.number().default(MINIMUM_HOURLY_USD), // Prolific's minimum; the home page states the contract's number
   // Our fee on top of what a person is paid, in percent (flows/fee.ts). 0: no fee.
   FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
+  // Written work and chat (flows/work.ts): free text from people to an AI. Off until the owner decides, because
+  // the rest of Blitz keeps every answer as data (no text box anywhere). 'on' switches it on.
+  TEXT_TASKS: z.enum(['on', 'off']).default('off'),
   // '0' turns the background ticker off (tests set this).
   TICKER: z.string().default('1'),
 });
@@ -70,6 +73,8 @@ export const config = {
   START_COINS_CKB: parsed.START_COINS_CKB ?? (parsed.PAY_COIN === 'ckb' ? 163 : 250),
   /** FEE_PERCENT in Fiber's unit for a forwarding fee: millionths of the amount. */
   feeMillionths: Math.round(parsed.FEE_PERCENT * 10_000),
+  /** Written tasks and chat allowed (TEXT_TASKS=on). Tests switch it with setTextTasksForTests. */
+  textTasks: parsed.TEXT_TASKS === 'on',
 };
 // A worker's wallet with too little CKB cannot join a token pay line, and nothing on screen would say why.
 if (config.PAY_COIN !== 'ckb' && config.START_COINS_CKB < TOKEN_START_MIN_CKB) {

@@ -8,7 +8,7 @@
 
 /** Same values as contract.ts CoinId. */
 export type JCoinId = 'ckb' | 'rusd' | 'cwbtc';
-export type JAnswerType = 'yes_no' | 'choice' | 'number';
+export type JAnswerType = 'yes_no' | 'choice' | 'number' | 'text';
 export type JAnswerValue = boolean | number;
 
 /** Browser storage keys. The judge code key is shared with the "screens" part (it reads it when registering). */

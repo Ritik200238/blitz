@@ -15,6 +15,7 @@ import {
   NEAR_RULES,
   SIGNOFF_DEADLINE,
   UNITS_PER_COIN,
+  WORK_RULES,
   type AnswerType,
   type AskPurpose,
   type LanguageCode,
@@ -39,6 +40,7 @@ import { bestCaseMore, classCount } from '../checks/confidence.ts';
 import { feeFor } from './fee.ts';
 import { maxWorkersFor } from '../checks/agreement.ts';
 import { workersForHandles } from '../accounts/people.ts';
+import { finishIfDone, requireTextTasks } from './work.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
 import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
@@ -66,7 +68,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -147,7 +149,8 @@ export interface AskInput {
   answerType: AnswerType;
   options: string[] | null;
   maxPrice: number;
-  workers: 1 | 3;
+  /** 1 or 3; a written task: 1 to WORK_RULES.maxSeats places. */
+  workers: number;
   guess: AnswerValue | null;
   language: LanguageCode | null;
   purpose: AskPurpose;
@@ -163,6 +166,8 @@ export interface AskInput {
   dryRun: boolean;
   /** Ask only these people (handles from GET /api/people). null: anyone who fits. */
   only: string[] | null;
+  /** Written work: people apply first and the AI picks who writes. */
+  applyFirst: boolean;
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -189,7 +194,9 @@ export function parseAskReq(body: unknown): AskInput {
     context = trimmed === '' ? null : trimmed;
   }
 
-  if (typeof b.answerType !== 'string' || !ANSWER_TYPES.includes(b.answerType as AnswerType)) {
+  const isText = b.answerType === 'text';
+  if (isText) requireTextTasks();
+  else if (typeof b.answerType !== 'string' || !ANSWER_TYPES.includes(b.answerType as AnswerType)) {
     fail(400, 'bad_answer_type', 'answerType must be yes_no, choice or number.');
   }
   const answerType = b.answerType as AnswerType;
@@ -226,8 +233,22 @@ export function parseAskReq(body: unknown): AskInput {
   }
   const maxPrice = b.maxPrice as number;
 
-  if (b.workers !== undefined && b.workers !== 1 && b.workers !== 3) fail(400, 'bad_workers', 'workers must be 1 or 3.');
-  const workers: 1 | 3 = b.workers === 3 ? 3 : 1;
+  let workers: number;
+  if (isText) {
+    // Written work: each place is one person writing once (RentAHuman's "spots").
+    if (b.workers !== undefined && (typeof b.workers !== 'number' || !Number.isSafeInteger(b.workers) || b.workers < 1 || b.workers > WORK_RULES.maxSeats)) {
+      fail(400, 'bad_workers', `A written task takes 1 to ${WORK_RULES.maxSeats} people.`);
+    }
+    workers = (b.workers as number | undefined) ?? 1;
+    if (b.guess !== undefined) fail(400, 'bad_guess', 'A written task takes no guess.');
+  } else {
+    if (b.workers !== undefined && b.workers !== 1 && b.workers !== 3) fail(400, 'bad_workers', 'workers must be 1 or 3.');
+    workers = b.workers === 3 ? 3 : 1;
+  }
+  if (b.applyFirst !== undefined && (typeof b.applyFirst !== 'boolean' || (b.applyFirst && !isText))) {
+    fail(400, 'bad_apply_first', 'applyFirst is true or false, and only for a written task (answerType text).');
+  }
+  const applyFirst = b.applyFirst === true;
 
   let guess: AnswerValue | null = null;
   if (b.guess !== undefined) {
@@ -256,8 +277,15 @@ export function parseAskReq(body: unknown): AskInput {
       fail(400, 'bad_deadline', `deadlineSeconds must be a whole number from ${SIGNOFF_DEADLINE.minSeconds} to ${SIGNOFF_DEADLINE.maxSeconds}.`);
     }
     ttlMs = (d as number) * 1000;
+  } else if (isText) {
+    // Written work can run for days; a day unless the AI says otherwise.
+    const d = b.deadlineSeconds === undefined ? 24 * 3600 : b.deadlineSeconds;
+    if (typeof d !== 'number' || !Number.isSafeInteger(d) || d < 600 || d > 7 * 24 * 3600) {
+      fail(400, 'bad_deadline', 'deadlineSeconds for a written task must be a whole number from 600 (10 minutes) to 604800 (7 days).');
+    }
+    ttlMs = (d as number) * 1000;
   } else if (b.deadlineSeconds !== undefined) {
-    fail(400, 'bad_deadline', 'Only a sign-off has deadlineSeconds.');
+    fail(400, 'bad_deadline', 'Only a sign-off or a written task has deadlineSeconds.');
   }
 
   if (b.photo !== undefined && typeof b.photo !== 'boolean') fail(400, 'bad_photo', 'photo must be true or false.');
@@ -312,7 +340,7 @@ export function parseAskReq(body: unknown): AskInput {
     if (workers > only.length) fail(400, 'bad_only', `workers: ${workers} needs at least ${workers} people in only.`);
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near, needConfidence, maxBudget, idempotencyKey, only, dryRun: b.dryRun === true };
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst, dryRun: b.dryRun === true };
 }
 
 /** Our price per person for this kind of answer: a photo costs more, as the person may have to go somewhere. */
@@ -351,6 +379,14 @@ export function openAskCount(aiClientId: string): number {
  * people that could be enough (`workers`) and may go up to `maxWorkers`, which its budget sets.
  */
 export function planAsk(input: AskInput): { price: number; fee: number; workers: number; maxWorkers: number; confidence: boolean } {
+  if (input.answerType === 'text') {
+    // Written work: the AI sets the pay, from our least up to WORK_RULES.maxTimesMinimum times it.
+    const least = priceFor('text', input.photo);
+    if (input.maxPrice < least) refusePrice(input);
+    const most = least * WORK_RULES.maxTimesMinimum;
+    if (input.maxPrice > most) fail(400, 'bad_max_price', `A written task pays at most ${most} units of ${PAY.symbol} per person.`);
+    return { price: input.maxPrice, fee: feeFor(input.maxPrice), workers: input.workers, maxWorkers: input.workers, confidence: false };
+  }
   const price = priceFor(input.answerType, input.photo);
   if (input.maxPrice < price) refusePrice(input);
   const fee = feeFor(price);
@@ -424,9 +460,11 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const db = getDb();
   const prepaid = isPrepaid(aiClientId);
   const invited = input.only ? workersForHandles(input.only) : null;
+  // Written work is read before it is paid: only a prepaid balance can hold the pay while the AI reads.
+  if (input.answerType === 'text' && !prepaid) fail(409, 'not_prepaid', 'Written tasks are paid from a prepaid balance (the pay is held while you review). Use a prepaid key.');
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
-  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence ? plan.maxWorkers : null);
+  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null);
   db
     .prepare(
       `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m, need_confidence, max_workers, answers_wanted, idempotency_key, fee)
@@ -452,11 +490,12 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.near?.lng ?? null,
       input.near?.radiusM ?? null,
       input.needConfidence,
-      plan.confidence ? plan.maxWorkers : null,
+      plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null,
       plan.confidence ? plan.workers : null,
       input.idempotencyKey,
       fee,
     );
+  if (input.applyFirst) db.prepare('UPDATE tasks SET apply_first = 1 WHERE id = ?').run(id);
   if (invited) {
     const invite = db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)');
     for (const w of invited) invite.run(id, w);
@@ -606,6 +645,8 @@ function settleChargedPrepaid(task: AskTaskRow): boolean {
 }
 
 function markExpired(task: AskTaskRow): void {
+  // Written work ends when its pieces are decided (flows/work.ts), not at the deadline itself.
+  if (task.answer_type === 'text') return finishIfDone(task.id);
   // "Buy until sure" with answers waiting: the best of them is the answer, with its real confidence.
   if (settleConfidenceAtDeadline(task.id)) return;
   if (settleChargedPrepaid(task)) return;
@@ -720,6 +761,23 @@ function settle(task: AskTaskRow): void {
  * so there is no 402 step. The answers come back as soon as checking is finished. If time runs out with
  * no passed answer, the question ends and its hold on the balance is let go.
  */
+/** A written task: settled once something is paid and nothing is left; else how many pieces are in and waiting for you. */
+function workStatus(task: AskTaskRow): AskStatus {
+  finishIfDone(task.id);
+  const t = getDb().prepare('SELECT state FROM tasks WHERE id = ?').get(task.id) as { state: string };
+  const done = prepaidAnswers(task.id);
+  if (t.state === 'settled') return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, prepaid: true } };
+  if (t.state !== 'open' && t.state !== 'answered') return { http: 410, body: { status: 'expired' } };
+  const c = getDb()
+    .prepare(
+      `SELECT COALESCE(SUM(check_state = 'passed' OR check_state = 'pending'), 0) AS answers,
+              COALESCE(SUM(check_state = 'pending' AND check_reason = 'review'), 0) AS review
+       FROM answers WHERE task_id = ?`,
+    )
+    .get(task.id) as { answers: number; review: number };
+  return { http: 202, body: { status: 'waiting', answers: c.answers, needed: task.workers_needed, toReview: c.review } };
+}
+
 function prepaidStatus(task: AskTaskRow): AskStatus {
   const counts = getDb()
     .prepare(
@@ -756,6 +814,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
 export function askStatus(taskId: string, aiClientId: string): AskStatus | null {
   let task = findAsk(taskId, aiClientId);
   if (!task) return null;
+  if (task.answer_type === 'text') return workStatus(task);
   if (task.state === 'settled') return settledStatus(task.id);
   if (task.state === 'no_agreement') return { http: 422, body: { status: 'no_agreement' } };
   // Safety net: a prepaid question marked expired that has charged answers still hands them over.

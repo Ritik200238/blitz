@@ -1,6 +1,7 @@
 // The admin API, mounted at /api/admin. Only our team: every route needs the admin password
 // (config.ADMIN_PASSWORD) as a Bearer token. A judge code is never enough here.
 // The work is in engine/src/judge/: tasks.ts, codes.ts, flags.ts, budget.ts.
+import { decideDispute, disputes } from '../flows/work.ts';
 import { Hono, type Context } from 'hono';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -65,6 +66,9 @@ function setPaused(paused: boolean): AdminStatusRes {
 
 // ---- status and the pause switch ----
 adminRoutes.get('/status', (c) => c.json(status()));
+// Disputed rejections of written work (flows/work.ts): read both sides, then pay or keep the rejection.
+adminRoutes.get('/disputes', (c) => c.json({ disputes: disputes() }));
+adminRoutes.post('/disputes/:answerId', async (c) => c.json(decideDispute(c.req.param('answerId'), await jsonBody(c))));
 adminRoutes.post('/pause', (c) => c.json(setPaused(true)));
 adminRoutes.post('/resume', (c) => c.json(setPaused(false)));
 

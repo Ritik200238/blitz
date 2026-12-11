@@ -7,12 +7,22 @@
 //   DELETE /api/ask/:id        take back a question nobody started -> 200 { status: 'cancelled' }
 //   GET    /api/ask/:id/photo/:receiptId   a paid answer's photo   -> 200 image/jpeg
 //
+// Written tasks (answerType text, prepaid keys, only where TEXT_TASKS=on; flows/work.ts):
+//   GET    /api/ask/:id/work                       the pieces written so far and the applications
+//   POST   /api/ask/:id/review                     approve (pays now) | redo (once, with a note) | reject (with a note)
+//   GET    /api/ask/:id/work/:submissionId/photo   the photo sent with a piece, to review it before paying
+//   POST   /api/ask/:id/applications/:appId        accept (they may start) | decline
+//   GET    /api/ask/:id/messages?person=p_...      the chat with one person
+//   POST   /api/ask/:id/messages                   { person, text }
+//
 // Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
 // The answer itself never passes through here: it travels locked inside each offer and only the
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
 import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
 import { tipAnswer } from '../flows/tips.ts';
+import { aiSend, aiThread, decideApplication, review, workOf, workPhoto } from '../flows/work.ts';
+import type { ApplicationView, MessageView, WorkRes, WorkSubmissionView } from '../contract.ts';
 import type { TipRes } from '../contract.ts';
 import type { MyQuestionsRes } from '../contract.ts';
 import { Hono } from 'hono';
@@ -104,6 +114,37 @@ askRoutes.post('/:id/tip', async (c) => {
   }
   if (typeof body !== 'object' || body === null) return fail(400, 'bad_json', 'The request body must be a JSON object.');
   return c.json<TipRes>(tipAnswer(client.id, c.req.param('id'), body as Record<string, unknown>), 201);
+});
+
+async function objectBody(c: Context): Promise<Record<string, unknown>> {
+  const body = await jsonBody(c);
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return fail(400, 'bad_json', 'The request body must be a JSON object.');
+  return body as Record<string, unknown>;
+}
+
+// ---- written work ----
+askRoutes.get('/:id/work', (c) => c.json<WorkRes>(workOf(requireAiClient(c).id, c.req.param('id'))));
+askRoutes.post('/:id/review', async (c) => {
+  const client = requireAiClient(c);
+  return c.json<WorkSubmissionView>(review(client.id, c.req.param('id'), await objectBody(c)));
+});
+askRoutes.get('/:id/work/:submissionId/photo', (c) => {
+  const r = workPhoto(requireAiClient(c).id, c.req.param('id'), c.req.param('submissionId'));
+  if (r === null) return fail(404, 'not_found', 'No photo for that piece.');
+  if (r === 'gone') return fail(410, 'photo_deleted', 'This photo was deleted.');
+  return new Response(new Uint8Array(r.bytes), {
+    status: 200,
+    headers: { 'content-type': 'image/jpeg', 'x-photo-sha256': r.sha256, 'cache-control': 'private, no-store' },
+  });
+});
+askRoutes.post('/:id/applications/:appId', async (c) => {
+  const client = requireAiClient(c);
+  return c.json<ApplicationView>(decideApplication(client.id, c.req.param('id'), c.req.param('appId'), await objectBody(c)));
+});
+askRoutes.get('/:id/messages', (c) => c.json(aiThread(requireAiClient(c).id, c.req.param('id'), c.req.query('person'))));
+askRoutes.post('/:id/messages', async (c) => {
+  const client = requireAiClient(c);
+  return c.json<MessageView>(aiSend(client.id, c.req.param('id'), await objectBody(c)), 201);
 });
 
 // Rate one paid answer of this question, 1-5 stars, once.

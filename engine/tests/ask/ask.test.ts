@@ -52,7 +52,9 @@ describe('asking', () => {
     ['question too long', { ...yesNo, question: 'x'.repeat(501) }, 'bad_question'],
     ['question with a hidden direction character', { ...yesNo, question: 'Is this ‮ok?' }, 'bad_question'],
     ['context too long', { ...yesNo, context: 'x'.repeat(2001) }, 'bad_context'],
-    ['unknown answer type', { ...yesNo, answerType: 'text' }, 'bad_answer_type'],
+    ['unknown answer type', { ...yesNo, answerType: 'essay' }, 'bad_answer_type'],
+    // Written work is off unless the server switches it on (TEXT_TASKS=on).
+    ['written work while it is off', { ...yesNo, answerType: 'text' }, 'text_tasks_off'],
     ['options on a yes/no question', { ...yesNo, options: ['a', 'b'] }, 'bad_options'],
     ['choice without options', { ...yesNo, answerType: 'choice', maxPrice: CHOICE }, 'bad_options'],
     ['one option', { ...yesNo, answerType: 'choice', options: ['a'], maxPrice: CHOICE }, 'bad_options'],

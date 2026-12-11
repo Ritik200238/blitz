@@ -100,6 +100,7 @@ export const ANSWER_TYPE_LABEL: Record<AnswerType, string> = {
   yes_no: 'Yes or no',
   choice: 'Pick one',
   number: 'A number',
+  text: 'Write a few lines',
 };
 
 /** The answer in words, for receipts: true -> "Yes", 2 -> the option text, 14 -> "14". */

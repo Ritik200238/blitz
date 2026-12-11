@@ -35,17 +35,18 @@ export function noticeChanges(): number {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT t.id, t.ai_client_id, t.state, c.webhook_url FROM tasks t JOIN ai_clients c ON c.id = t.ai_client_id
+      `SELECT t.id, t.ai_client_id, t.state, t.answer_type, c.webhook_url FROM tasks t JOIN ai_clients c ON c.id = t.ai_client_id
        WHERE t.kind = 'ai' AND t.state IS NOT COALESCE(t.notified_state, 'open') ORDER BY t.created_at LIMIT 500`,
     )
-    .all() as { id: string; ai_client_id: string; state: string; webhook_url: string | null }[];
+    .all() as { id: string; ai_client_id: string; state: string; answer_type: string; webhook_url: string | null }[];
   const at = now();
   const insert = db.prepare('INSERT INTO ai_events (ai_client_id, type, task_id, state, at, delivery, next_try_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const mark = db.prepare('UPDATE tasks SET notified_state = ? WHERE id = ?');
   let made = 0;
   db.transaction(() => {
     for (const r of rows) {
-      const type = TYPE_OF_STATE[r.state];
+      // A written task is 'answered' when its time is up with pieces still to review: not an answer (work.submitted says that).
+      const type = r.answer_type === 'text' && r.state === 'answered' ? undefined : TYPE_OF_STATE[r.state];
       if (type) {
         insert.run(r.ai_client_id, type, r.id, r.state, at, r.webhook_url ? 'pending' : 'none', r.webhook_url ? at : null);
         made += 1;
@@ -54,6 +55,14 @@ export function noticeChanges(): number {
     }
   })();
   return made;
+}
+
+/** An event that is not a change of state (new written work, an application, a message): stored and sent like the others. */
+export function emitEvent(aiClientId: string, type: AiEventType, taskId: string | null): void {
+  const db = getDb();
+  const url = (db.prepare('SELECT webhook_url FROM ai_clients WHERE id = ?').get(aiClientId) as { webhook_url: string | null } | undefined)?.webhook_url ?? null;
+  const at = now();
+  db.prepare('INSERT INTO ai_events (ai_client_id, type, task_id, state, at, delivery, next_try_at) VALUES (?, ?, ?, NULL, ?, ?, ?)').run(aiClientId, type, taskId, at, url ? 'pending' : 'none', url ? at : null);
 }
 
 // ---- the feed ----

@@ -67,6 +67,8 @@ describe('GET /api/worker/tasks: what is in it', () => {
       price: 400_000_000,
       estSeconds: 10,
       hourlyUsd: expect.anything(),
+      applyFirst: false,
+      applied: false,
       workersNeeded: 1,
       fromAi: false,
       language: null,

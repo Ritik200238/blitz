@@ -32,6 +32,8 @@ const EXAMPLES: Record<AnswerType, string> = {
   yes_no: 'An AI support agent wants to send this to an upset customer: "As per policy, nothing can be done." OK to send?',
   choice: 'Which name would make you trust a new home-food delivery service more?',
   number: 'In your area today, what does 1 litre of milk cost, in your local money?',
+  // Written work is asked through the API (prepaid keys); this page asks the three checkable kinds.
+  text: 'In two or three sentences: what does the busiest market near you sell, and when is it open?',
 };
 const PHOTO_EXAMPLE = 'Is the pharmacy on this corner open right now? Photo of the door.';
 const RADII: [number, string][] = [[200, '200 m'], [500, '500 m'], [2_000, '2 km'], [10_000, '10 km'], [50_000, '50 km']];

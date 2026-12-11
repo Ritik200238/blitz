@@ -108,6 +108,21 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE INDEX IF NOT EXISTS ratings_worker ON ratings(worker_id)');
   // Asking chosen people only (AskReq.only): the people a question is shown to.
   d.exec('CREATE TABLE IF NOT EXISTS task_invites (task_id TEXT NOT NULL, worker_id TEXT NOT NULL, PRIMARY KEY (task_id, worker_id))');
+  // Written work (flows/work.ts): the AI's redo or reject note on an answer, applications, chat, disputes.
+  add('tasks', 'apply_first', 'INTEGER NOT NULL DEFAULT 0');
+  add('answers', 'review_note', 'TEXT');
+  add('answers', 'reviewed_at', 'INTEGER');
+  add('answers', 'redone', 'INTEGER NOT NULL DEFAULT 0');
+  d.exec(`CREATE TABLE IF NOT EXISTS work_applications (
+    id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, pitch TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting', at INTEGER NOT NULL, UNIQUE (task_id, worker_id))`);
+  d.exec(`CREATE TABLE IF NOT EXISTS work_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, worker_id TEXT NOT NULL,
+    sender TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)`);
+  d.exec('CREATE INDEX IF NOT EXISTS work_messages_thread ON work_messages(task_id, worker_id, id)');
+  d.exec(`CREATE TABLE IF NOT EXISTS work_disputes (
+    answer_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, why TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open', decided_note TEXT, at INTEGER NOT NULL, decided_at INTEGER)`);
 }
 
 /** Tests only: start from an empty in-memory database. */

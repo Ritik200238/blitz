@@ -71,6 +71,9 @@ export interface TaskRow {
   /** 1: our own question, open for good; each person answers it once. */
   standing: number;
   min_level: number;
+  apply_first?: number;
+  prepaid?: number;
+  fee?: number;
   /** "Buy until sure" (checks/confidence.ts); null on every other task. */
   need_confidence: number | null;
   max_workers: number | null;
@@ -148,6 +151,8 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     photo: t.photo === 1,
     near: place ? { ...place, distanceM } : null,
     level: (t.min_level ?? 1) as TrustLevel,
+    applyFirst: t.apply_first === 1,
+    applied: false,
   };
 }
 

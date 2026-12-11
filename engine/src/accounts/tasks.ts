@@ -8,6 +8,7 @@ import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { config } from '../config.ts';
+import { REDO_REASON, REJECTED_REASON, requireTextTasks, startRedo, submitWork, textTasksOn } from '../flows/work.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
@@ -29,9 +30,10 @@ import { distanceM, isInside, placeOf, positionOf, requireNear, roundDistance } 
 export const START_CLAIM_MS = 5 * 60_000;
 /** A photo task may mean walking somewhere, so its place is held longer. (our choice) */
 export const PHOTO_CLAIM_MS = 15 * 60_000;
-export const claimMs = (t: { photo: number }) => (t.photo === 1 ? PHOTO_CLAIM_MS : START_CLAIM_MS);
+/** Written work takes minutes to write: its place is held as long as a photo task's. */
+export const claimMs = (t: { photo: number; answer_type?: string }) => (t.photo === 1 || t.answer_type === 'text' ? PHOTO_CLAIM_MS : START_CLAIM_MS);
 /** The oldest start time that still holds a place, per task row `t`, in SQL (@cutoff, @photoCutoff). */
-const CUTOFF = '(CASE WHEN t.photo = 1 THEN @photoCutoff ELSE @cutoff END)';
+const CUTOFF = "(CASE WHEN t.photo = 1 OR t.answer_type = 'text' THEN @photoCutoff ELSE @cutoff END)";
 
 export const BLOCKED_MESSAGE =
   'Too many of your answers to tasks with a known right answer were wrong, so new tasks are stopped for this wallet. Money you already earned is still yours.';
@@ -59,10 +61,14 @@ let tooFastOn = process.env.BLITZ_TOO_FAST !== 'off' && !process.env.VITEST;
 export const setTooFastForTests = (on: boolean): void => { tooFastOn = on; };
 
 /** Answers that take a place on a task: handed in, and not thrown out for being too fast. */
-const counts = (a = ''): string => `${a}check_state != 'started' AND COALESCE(${a}check_reason, '') != '${TOO_FAST_REASON}'`;
+// A rejected piece of written work frees its seat for someone else (flows/work.ts).
+const counts = (a = ''): string =>
+  `${a}check_state != 'started' AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired')`;
 
 /** May one more person take this task? A "buy until sure" question collects answers_wanted answers at a time. */
 function slotFree(task: TaskRow, submitted: number, othersWorkingNow: number): boolean {
+  // Written work: one place per seat; nobody agrees with anybody.
+  if (task.answer_type === 'text') return submitted + othersWorkingNow < task.workers_needed;
   if (task.need_confidence != null) return submitted + othersWorkingNow < (task.answers_wanted ?? 1);
   return hasFreeSlot(submitted, othersWorkingNow, task.workers_needed);
 }
@@ -122,7 +128,8 @@ const mayTakePhotoTasks = (w: WorkerRow, level: TrustLevel) => w.judge_code != n
 const levelName = (level: number) => TRUST_LEVELS.find((l) => l.level === level)?.name ?? String(level);
 
 /** A question for chosen people (AskReq.only) is shown to them alone. SQL on `t`, with @w the worker. */
-const INVITED = '(NOT EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id) OR EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id AND i.worker_id = @w))';
+// A written task that takes applications stays listed for everyone (to apply); starting it needs an invite.
+const INVITED = '(t.apply_first = 1 OR NOT EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id) OR EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id AND i.worker_id = @w))';
 const isInvitedOrOpen = (taskId: string, workerId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks t WHERE t.id = @t AND ${INVITED}`).get({ t: taskId, w: workerId }) !== undefined;
 
@@ -135,13 +142,15 @@ interface ListedTask extends TaskRow {
   submitted: number;
   others_working: number;
   mine_working: number;
+  mine_redo: number;
+  mine_applied: number;
 }
 
 export function listTasks(w: WorkerRow): TasksRes {
   requireCanWork(w);
   const db = getDb();
   const at = now();
-  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, photoCutoff: at - PHOTO_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)) };
+  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, photoCutoff: at - PHOTO_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)), text: textTasksOn() && w.is_demo !== 1 ? 1 : 0 };
 
   // Normal tasks: open, not expired, not answered by me. Test questions are never listed.
   const real = (
@@ -150,16 +159,20 @@ export function listTasks(w: WorkerRow): TasksRes {
         `SELECT t.*,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND ${counts('a.')}) AS submitted,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS others_working,
-           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS mine_working
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS mine_working,
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'pending' AND a.check_reason = '${REDO_REASON}') AS mine_redo,
+           (SELECT COUNT(*) FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w) AS mine_applied
          FROM tasks t
          WHERE t.state = 'open' AND t.coin = @coin AND (${scopeFor(w)})
            AND (t.expires_at IS NULL OR t.expires_at > @now)
            AND ${speaks(w)}
            AND ${INVITED}
-           AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
+           AND (t.answer_type != 'text' OR @text = 1)
+           AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started'
+                             AND NOT (a.check_state = 'pending' AND COALESCE(a.check_reason, '') = '${REDO_REASON}'))`,
       )
       .all(mine) as ListedTask[]
-  ).filter((t) => t.standing === 1 || t.mine_working > 0 || slotFree(t, t.submitted, t.others_working));
+  ).filter((t) => t.standing === 1 || t.mine_working > 0 || t.mine_redo > 0 || slotFree(t, t.submitted, t.others_working));
 
   // Hidden checks I have not answered yet. Every worker gets each one once, so no place rule applies.
   // Our demo worker answers at random by design: checking it would only block it.
@@ -203,9 +216,10 @@ export function listTasks(w: WorkerRow): TasksRes {
     return true;
   });
   return {
-    tasks: mixTaskList(mixSeed(w.id), reachable.filter(payable), hidden.filter(payable), normalAnswersSinceLastHiddenCheck(w.id)).map((t) =>
-      taskView(t, distance.get(t.id) ?? null),
-    ),
+    tasks: mixTaskList(mixSeed(w.id), reachable.filter(payable), hidden.filter(payable), normalAnswersSinceLastHiddenCheck(w.id)).map((t) => ({
+      ...taskView(t, distance.get(t.id) ?? null),
+      applied: ((t as Partial<ListedTask>).mine_applied ?? 0) > 0,
+    })),
     nearHidden,
     photoHidden,
     levelHidden,
@@ -255,11 +269,25 @@ const myAnswer = (taskId: string, workerId: string) =>
 export function startTask(w: WorkerRow, taskId: string): StartRes {
   requireCanWork(w);
   const db = getDb();
+  // The AI asked for a rewrite: the place is still this person's (even after the deadline), and their clock starts again now.
+  const redo = db.prepare("SELECT a.id FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.worker_id = ? AND t.answer_type = 'text' AND t.state IN ('open', 'answered') AND a.check_state = 'pending' AND a.check_reason = ?").get(taskId, w.id, REDO_REASON) as { id: string } | undefined;
+  if (redo) {
+    requireTextTasks();
+    startRedo(redo.id);
+    return { startedAt: now() };
+  }
   const task = loadOpenTask(taskId);
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
   if (task.coin !== PAY.id) return fail(409, 'task_closed', 'This task has closed.');
   if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
   if (!isInvitedOrOpen(task.id, w.id)) return fail(409, 'not_for_you', 'This question was sent to other people.');
+  if (task.answer_type === 'text') {
+    requireTextTasks();
+    if (w.is_demo === 1) return fail(409, 'not_for_demo', 'Written work is for people.');
+    if (task.apply_first === 1 && !getDb().prepare('SELECT 1 FROM task_invites WHERE task_id = ? AND worker_id = ?').get(task.id, w.id)) {
+      return fail(409, 'apply_first', 'Apply first: the AI picks who writes this one.');
+    }
+  }
   // The list hides it already; this stops a direct call from answering a language the worker did not claim.
   if (w.is_demo !== 1 && task.language !== null && !workerLanguages(w).includes(task.language as never)) {
     return fail(409, 'not_your_language', 'This task is for speakers of another language. Add the language on your tasks page if you speak it.');
@@ -321,6 +349,9 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
   const mine = myAnswer(task.id, w.id);
   if (!mine) return fail(409, 'not_started', 'Please open the task first.');
   if (mine.check_state !== 'started') return fail(409, 'already_answered', 'You already answered this task.');
+
+  // Written work: its own path, reviewed by the AI before it is paid (flows/work.ts).
+  if (task.answer_type === 'text') return submitWork(w, task, mine.id, mine.started_at, body);
 
   const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
   if (!v.ok) return fail(400, 'bad_answer', v.reason);
@@ -393,6 +424,8 @@ function answerAfterClose(w: WorkerRow, taskId: string, body: Record<string, unk
   if (task.state === 'open' && (task.expires_at == null || task.expires_at > at)) return null;
   const mine = myAnswer(task.id, w.id);
   if (!mine || mine.check_state !== 'started' || at - mine.started_at >= claimMs(task)) return null; // same edge as the claim in startTask
+  // Written work: the time ran out while they wrote, inside their held time. It is still read and paid if approved.
+  if (task.answer_type === 'text') return task.state === 'open' || task.state === 'answered' ? submitWork(w, task, mine.id, mine.started_at, body) : null;
   const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
   if (!v.ok) return fail(400, 'bad_answer', v.reason);
   const today = db

@@ -6,6 +6,8 @@ import { PHOTO_RULES, type ChallengeRes, type OnChainRes, type PaymentsRes, type
 import { readJsonObject } from '../accounts/http.ts';
 import { createChallenge, register } from '../accounts/login.ts';
 import { listTasks, startTask, submitAnswer } from '../accounts/tasks.ts';
+import { apply, dispute, myWork, workerSend, workerThread } from '../flows/work.ts';
+import type { MessageView, MyWorkRes } from '../contract.ts';
 import { getTest, submitTest } from '../accounts/test-task.ts';
 import { setLanguages } from '../accounts/languages.ts';
 import { savePhoto } from '../accounts/photos.ts';
@@ -44,6 +46,12 @@ workerRoutes.put('/languages', async (c) => {
 workerRoutes.put('/listed', async (c) => c.json(setListed(requireWorker(c), await readJsonObject(c))));
 
 workerRoutes.get('/tasks', (c) => c.json(listTasks(requireWorker(c))));
+// Written work (flows/work.ts): my pieces and how they stand, applying, the chat with the AI, disputing a rejection.
+workerRoutes.get('/work', (c) => c.json<MyWorkRes>(myWork(requireWorker(c))));
+workerRoutes.post('/tasks/:id/apply', async (c) => c.json(apply(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
+workerRoutes.get('/tasks/:id/messages', (c) => c.json(workerThread(requireWorker(c), c.req.param('id'))));
+workerRoutes.post('/tasks/:id/messages', async (c) => c.json<MessageView>(workerSend(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
+workerRoutes.post('/tasks/:id/dispute', async (c) => c.json(dispute(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
 workerRoutes.post('/tasks/:id/start', (c) => c.json(startTask(requireWorker(c), c.req.param('id'))));
 workerRoutes.post('/tasks/:id/answer', async (c) => {
   const w = requireWorker(c);

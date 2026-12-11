@@ -148,6 +148,8 @@ describe('review before pay', () => {
     expect(again).toMatchObject({ state: 'review', text: expect.stringContaining('500') });
     expect((await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'once more' })).json()).resolves.toMatchObject({ error: 'redo_used' });
     expect((await reviewIt(ai, t, { submissionId: id, decision: 'reject', note: 'Prices are wrong.' })).status).toBe(200);
+    // The AI's decisions are what written work is judged on: one rejection, nothing approved.
+    expect((await workerGet(w, '/me')).skills).toEqual([expect.objectContaining({ kind: 'text', checked: 1 })]);
     // The seat is free for someone else.
     const other = await readyWorker(app, { payLine: 'ready' });
     expect(await listTaskIds(app, other)).toContain(t);

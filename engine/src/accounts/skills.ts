@@ -1,7 +1,8 @@
 // Skill per person, per kind of task (checks/skill.ts has the maths). Worked out from the answers themselves
 // each time, so it can never drift from them (same idea as accounts/levels.ts).
 //
-// A "kind" is the answer type (or 'photo' for a photo task) plus the task's language. What counts as proof:
+// A "kind" is the answer type (or 'photo' for a photo task; written work is always 'text') plus the task's
+// language. Written work counts what the AI decided: approved is right, rejected is wrong. What counts as proof:
 //   a hidden check (known answer): right or wrong, weight 1
 //   an answer on a question several people answered: with the agreed answer or against it, weight agreementWeight
 //   an answer given too fast to have been read: wrong, weight 1
@@ -19,24 +20,27 @@ export interface TaskKind {
 }
 
 export const kindOfTask = (t: { answer_type: string; photo: number; language: string | null }): TaskKind => ({
-  kind: t.photo === 1 ? 'photo' : (t.answer_type as AnswerType),
+  kind: t.answer_type === 'text' ? 'text' : t.photo === 1 ? 'photo' : (t.answer_type as AnswerType),
   language: t.language,
 });
 
 const W = SKILL_RULES.agreementWeight;
 /** One row per (kind, language): the weighted right and wrong answers. `who` narrows it to one person or to the crowd. */
 const evidenceSql = (who: string, perPerson = false) => `
-  SELECT ${perPerson ? 'a.worker_id AS worker_id,' : ''} CASE WHEN t.photo = 1 THEN 'photo' ELSE t.answer_type END AS kind, COALESCE(t.language, '') AS language,
+  SELECT ${perPerson ? 'a.worker_id AS worker_id,' : ''} CASE WHEN t.answer_type = 'text' THEN 'text' WHEN t.photo = 1 THEN 'photo' ELSE t.answer_type END AS kind, COALESCE(t.language, '') AS language,
     SUM(CASE
       WHEN a.check_state = 'passed' AND t.kind = 'golden' THEN 1.0
+      WHEN a.check_state = 'passed' AND t.answer_type = 'text' THEN 1.0
       WHEN a.check_state = 'passed' AND (t.workers_needed > 1 OR t.need_confidence IS NOT NULL) THEN ${W}
       ELSE 0 END) AS right,
     SUM(CASE
       WHEN a.check_state = 'failed' AND a.check_reason IN ('wrong_known_answer', '${TOO_FAST_REASON}') THEN 1.0
+      WHEN a.check_state = 'failed' AND t.answer_type = 'text' AND a.check_reason = 'rejected' THEN 1.0
       WHEN a.check_state = 'failed' AND a.check_reason = 'disagreed' THEN ${W}
       ELSE 0 END) AS wrong,
     SUM(a.check_state IN ('passed', 'failed') AND (
       t.kind = 'golden' OR a.check_reason IN ('disagreed', '${TOO_FAST_REASON}') OR (a.check_state = 'passed' AND (t.workers_needed > 1 OR t.need_confidence IS NOT NULL))
+      OR (t.answer_type = 'text' AND (a.check_state = 'passed' OR a.check_reason = 'rejected'))
     )) AS checked
   FROM answers a JOIN tasks t ON t.id = a.task_id JOIN workers w ON w.id = a.worker_id
   WHERE t.kind != 'test' AND ${who}

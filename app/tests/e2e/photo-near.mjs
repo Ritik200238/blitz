@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { readLikeAPerson } from './pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -140,6 +141,7 @@ try {
   await worker.getByText('ready to send with your answer').waitFor({ timeout: 60_000 });
   log('worker.photo_uploaded', { picked_bytes: jpeg.length });
   await shot(worker, '4-photo-ready');
+  await readLikeAPerson(worker);
   await send.click();
   await worker.getByText(/Paid in/).first().waitFor({ timeout: 90_000 });
   await shot(worker, '5-paid');

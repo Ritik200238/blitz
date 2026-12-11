@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { readLikeAPerson } from './pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -94,6 +95,7 @@ try {
   check(/We will not be replying/.test(first), 'the AI question is at the top of the list');
   await row.click();
   await me.locator('article').getByRole('button', { name: /Don.t approve|^No/ }).click({ timeout: 20_000 });
+  await readLikeAPerson(me);
   await me.getByRole('button', { name: /Send answer/ }).click();
   await answerBox(ai).waitFor({ timeout: 60_000 });
   const text = flat(await answerBox(ai).innerText());

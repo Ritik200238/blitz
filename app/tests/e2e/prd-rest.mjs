@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { readLikeAPerson } from './pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -90,6 +91,7 @@ try {
   await page.getByRole('button', { name: 'Go to the tasks' }).click({ timeout: 60_000 });
   await rows(page).first().click({ timeout: 30_000 });
   await answerShown(page);
+  await readLikeAPerson(page);
   await page.getByRole('button', { name: /Send answer/ }).click();
   const paid = await until(() => db.prepare("SELECT paid_at FROM payments WHERE worker_id = ? AND state = 'paid' ORDER BY paid_at LIMIT 1").get(me), 400);
   check(!!paid, 'the judge was paid');
@@ -105,6 +107,7 @@ try {
   for (let i = 0; i < 20 && passed() < 10; i++) {
     await rows(page).first().click({ timeout: 30_000 });
     await answerShown(page);
+    await readLikeAPerson(page);
     await page.getByRole('button', { name: /Send answer/ }).click();
     await nextTask();
   }
@@ -121,6 +124,7 @@ try {
   await page.locator('article').first().waitFor();
   await admin(`/tasks/${added.task.id}/cancel`);
   await page.locator('article').getByRole('button', { name: /^Yes/ }).click();
+  await readLikeAPerson(page);
   await page.getByRole('button', { name: /Send answer/ }).click();
   const screened = await until(() => db.prepare("SELECT amount FROM payments WHERE worker_id = ? AND task_id = ? AND state = 'paid'").get(me, added.task.id), 60);
   check(screened?.amount === fee, `the task closed under them and the small fee was paid (${screened?.amount})`);
@@ -139,6 +143,7 @@ try {
   const { taskId } = await asked.json();
   await rows(page).filter({ hasText: asking }).click({ timeout: 40_000 });
   await page.locator('article').getByRole('button', { name: /^(Yes|Approve)/ }).click({ timeout: 20_000 });
+  await readLikeAPerson(page);
   await page.getByRole('button', { name: /Send answer/ }).click();
   log('quiet_ai.answered', { note: 'the AI now says nothing' });
   // The AI is never polled again and no other ask is made: only the engine's own loop can close the question.

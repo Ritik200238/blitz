@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { readLikeAPerson } from './pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -82,6 +83,7 @@ try {
       await firstTask.click();
       await page.locator('article').first().waitFor({ timeout: 20_000 });
       const a = await answerShown(page);
+      await readLikeAPerson(page);
       await page.getByRole('button', { name: /Send answer/ }).click();
       answered++;
       await page.getByText(/Paid in|waiting for your pay line|Passed|not right|other people/i).first().waitFor({ timeout: 30_000 }).catch(() => {});

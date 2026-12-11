@@ -10,6 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, firefox, webkit } from 'playwright';
+import { readLikeAPerson } from './pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
@@ -90,6 +91,7 @@ async function run(n) {
     await page.getByRole('button', { name: 'Go to the tasks' }).click({ timeout: 60_000 });
     await page.locator('main ul li button').first().click({ timeout: 30_000 });
     await answerShown(page);
+    await readLikeAPerson(page);
     await page.getByRole('button', { name: /Send answer/ }).click();
     step = 'get paid';
     const paid = need(await until(() => db.prepare("SELECT id, paid_at, pay_ms FROM payments WHERE worker_id = ? AND state = 'paid' ORDER BY paid_at LIMIT 1").get(me), 420), 'not paid in 7 minutes');

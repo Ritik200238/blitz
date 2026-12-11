@@ -231,6 +231,24 @@ describe('people answer until it is sure', () => {
     const t2 = await asked(0.9, 5);
     expect((await answer(app, fresh!, t2, true)).check).toBe('pending');
   });
+  it('an answer nobody else gave says nothing about skill: a question closed on one answer does not raise it', async () => {
+    const [pro, a, b] = await people(3);
+    for (let i = 0; i < 30; i++) await answer(app, pro!, addTask({ kind: 'golden', known: true }), true);
+    const kind = { kind: 'yes_no' as const, language: null };
+    const before = skillsFor([pro!.id], kind).get(pro!.id)!;
+    // Trusted enough alone: each question closes on their one answer, unchecked by anyone.
+    for (let i = 0; i < 10; i++) {
+      const t = await asked(0.9, 5);
+      expect((await answer(app, pro!, t, true)).check).toBe('passed');
+    }
+    expect(skillsFor([pro!.id], kind).get(pro!.id)).toBe(before);
+    // Two people who agree do learn from each other.
+    const fresh = skillsFor([a!.id], kind).get(a!.id)!;
+    const t = await asked(0.85, 5);
+    await answer(app, a!, t, true);
+    await answer(app, b!, t, true);
+    expect(skillsFor([a!.id], kind).get(a!.id)!).toBeGreaterThan(fresh);
+  });
 });
 
 describe('skill per kind of task', () => {

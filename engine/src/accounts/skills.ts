@@ -25,13 +25,19 @@ export const kindOfTask = (t: { answer_type: string; photo: number; language: st
 });
 
 const W = SKILL_RULES.agreementWeight;
+/**
+ * Someone else's answer passed on the same question: this answer was agreed with, not just accepted. A "buy until
+ * sure" question can close on one answer from a person trusted enough alone, and that must not raise the very
+ * skill that let it close (a person's skill would then confirm itself).
+ */
+const AGREED = `EXISTS (SELECT 1 FROM answers o WHERE o.task_id = a.task_id AND o.id != a.id AND o.check_state = 'passed')`;
 /** One row per (kind, language): the weighted right and wrong answers. `who` narrows it to one person or to the crowd. */
 const evidenceSql = (who: string, perPerson = false) => `
   SELECT ${perPerson ? 'a.worker_id AS worker_id,' : ''} CASE WHEN t.answer_type = 'text' THEN 'text' WHEN t.photo = 1 THEN 'photo' ELSE t.answer_type END AS kind, COALESCE(t.language, '') AS language,
     SUM(CASE
       WHEN a.check_state = 'passed' AND t.kind = 'golden' THEN 1.0
       WHEN a.check_state = 'passed' AND t.answer_type = 'text' THEN 1.0
-      WHEN a.check_state = 'passed' AND (t.workers_needed > 1 OR t.need_confidence IS NOT NULL) THEN ${W}
+      WHEN a.check_state = 'passed' AND (t.workers_needed > 1 OR t.need_confidence IS NOT NULL) AND ${AGREED} THEN ${W}
       ELSE 0 END) AS right,
     SUM(CASE
       WHEN a.check_state = 'failed' AND a.check_reason IN ('wrong_known_answer', '${TOO_FAST_REASON}') THEN 1.0
@@ -39,7 +45,7 @@ const evidenceSql = (who: string, perPerson = false) => `
       WHEN a.check_state = 'failed' AND a.check_reason = 'disagreed' THEN ${W}
       ELSE 0 END) AS wrong,
     SUM(a.check_state IN ('passed', 'failed') AND (
-      t.kind = 'golden' OR a.check_reason IN ('disagreed', '${TOO_FAST_REASON}') OR (a.check_state = 'passed' AND (t.workers_needed > 1 OR t.need_confidence IS NOT NULL))
+      t.kind = 'golden' OR a.check_reason IN ('disagreed', '${TOO_FAST_REASON}') OR (a.check_state = 'passed' AND (t.workers_needed > 1 OR t.need_confidence IS NOT NULL) AND ${AGREED})
       OR (t.answer_type = 'text' AND (a.check_state = 'passed' OR a.check_reason = 'rejected'))
     )) AS checked
   FROM answers a JOIN tasks t ON t.id = a.task_id JOIN workers w ON w.id = a.worker_id

@@ -38,6 +38,13 @@ afterEach(async () => {
 });
 
 describe('MCP server', () => {
+  it('tells a prepaid (hosted) client that its balance pays, not its own wallet', async () => {
+    await connect(undefined, { prepaid: true });
+    const ask = (await client.listTools()).tools.find((t) => t.name === 'ask_human');
+    expect(ask?.description).toMatch(/from your prepaid Blitz balance/);
+    expect(ask?.description).toMatch(/charges your prepaid balance/);
+    expect(ask?.description).not.toMatch(/your own wallet pays/);
+  });
   it('lists ask_human and spending_status with their schemas', async () => {
     await connect();
     const { tools } = await client.listTools();

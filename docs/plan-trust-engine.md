@@ -92,21 +92,21 @@ decided otherwise, so they are in.
 | E1 | Key by API, no browser | `POST /api/ai-keys` | have (check live) |
 | E2 | Cost preview (`dryRun`) | `dryRun: true` | built 11 Dec |
 | E3 | Safe retries (idempotency key) | `idempotencyKey` | built 11 Dec |
-| E4 | Prepaid wallet, top-up, transactions | prepaid balance, top-up by Fiber invoice; add a list of moves | partly |
+| E4 | Prepaid wallet, top-up, transactions | prepaid balance, top-up by Fiber invoice, list of moves (`GET /api/prepaid` moves) | built 11 Dec |
 | E5 | Service fee, shown before paying | fee collected by Fiber itself | built 11 Dec (rate is the owner's) |
-| E6 | Webhooks and an events feed | signed webhooks + `GET /api/events` for a key | to build |
-| E7 | Find people: profiles, skills, reviews | `GET /api/people`: anonymous profiles (languages, skills per kind, level, answers, rating). No names, no location | to build |
-| E8 | Ask one chosen person (`invite_human`) | `only: [personId]` on a question | to build |
-| E9 | Open tasks with written work and proof | answer type `text` (free writing), with or without a photo | to build |
-| E10 | Review, redo, reject, release from escrow | for `text` tasks: pay is held, the AI approves, asks for a redo once, or rejects with a reason; no word in 24 h = approved | to build |
-| E11 | Disputes | the person can dispute a rejection; our team decides; shown in admin | to build |
-| E12 | Chat with the person | one thread per task, both sides, kept with the task | to build |
-| E13 | Reviews of people | the AI rates a paid answer 1-5; shown on the profile | to build |
-| E14 | Tips, bonuses, send money | `POST /api/ask/:id/tip`: an extra Fiber payment to a person who answered | to build |
-| E15 | Many seats on one task | `workers: N` up to 25 for `text` tasks (each person does it once) | to build |
-| E16 | Hosted MCP with login | our MCP over HTTP with the API key as login | to build |
-| E17 | Agent docs (`llms.txt`, per-page `.md`, `agents.json`) | `/llms.txt`, `/docs/api.md`, `/.well-known/agents.json` | to build |
-| E18 | Applications: people apply, the AI picks | open `text` tasks can ask for applicants first; the AI accepts one or lets us pick by skill | to build |
+| E6 | Webhooks and an events feed | signed webhooks + `GET /api/events` for a key | built 11 Dec |
+| E7 | Find people: profiles, skills, reviews | `GET /api/people`: anonymous profiles (languages, skills per kind, level, answers, rating). No names, no location | built 11 Dec |
+| E8 | Ask one chosen person (`invite_human`) | `only: [personId]` on a question | built 11 Dec |
+| E9 | Open tasks with written work and proof | answer type `text` (free writing), with or without a photo. Off unless `TEXT_TASKS=on` (owner's call: it reverses "no text box anywhere") | built 11 Dec, off by default |
+| E10 | Review, redo, reject, release from escrow | for `text` tasks: pay is held, the AI approves, asks for a redo once, or rejects with a reason; no word in 24 h = approved | built 11 Dec |
+| E11 | Disputes | the person can dispute a rejection for 72 h; pay stays held; our team decides in the admin Disputes tab | built 11 Dec |
+| E12 | Chat with the person | one thread per task and person, both sides, capped at 40 messages each | built 11 Dec |
+| E13 | Reviews of people | the AI rates a paid answer 1-5; shown on the profile | built 11 Dec |
+| E14 | Tips, bonuses, send money | `POST /api/ask/:id/tip`: an extra Fiber payment to a person who answered (prepaid keys) | built 11 Dec |
+| E15 | Many seats on one task | `workers: N` up to 25 for `text` tasks (each person does it once) | built 11 Dec |
+| E16 | Hosted MCP with login | our MCP over HTTP at `/mcp` with the API key as login; written-work tools where it is on | built 11 Dec |
+| E17 | Agent docs (`llms.txt`, per-page `.md`, `agents.json`) | `/llms.txt`, `/docs/api.md`; `agents.json` skipped (not a used standard) | built 11 Dec |
+| E18 | Applications: people apply, the AI picks | `applyFirst` on `text` tasks; the AI accepts or declines each. Picking by skill for the AI: not built | built 11 Dec (AI picks) |
 | E19 | Location tasks with photo evidence | `near` + `photo` | have |
 | E20 | Their side products (sign campaigns, cakes, QA runs, taste runs) | not copied: they are separate businesses, not the marketplace | left out, said plainly |
 | E21 | Dollars, card top-ups, bank payouts | needs a licensed payment partner; our dollar coin (RUSD) path exists in code | roadmap, said plainly |

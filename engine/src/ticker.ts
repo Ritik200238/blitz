@@ -141,7 +141,8 @@ const engineTicker = createTicker(
     { name: 'topups', everyMs: 3_000, step: topupStep, afterBefore: true },
     // Send money our safety watcher collected from a force-closed pay line back to the person (flows/refund.ts).
     { name: 'refunds', everyMs: 60_000, step: refundStep, afterBefore: true },
-    // Keep our fee on every person's pay line (flows/fee.ts). Does nothing when no fee is set.
+    // Keep our fee on every person's public pay line (flows/fee.ts). Private ones, which is every pay line today,
+    // keep the fee they were opened with: Fiber cannot change it, so they are not tried.
     { name: 'fee', everyMs: 30_000, step: async () => void (await feeStep()), afterBefore: true },
     // Turn question changes into events for AI keys, and send those due to webhooks (flows/events-feed.ts).
     { name: 'webhooks', everyMs: 2_000, step: async () => void (await deliverStep()) },

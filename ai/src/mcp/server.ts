@@ -64,8 +64,8 @@ const askInput = {
     .min(CONFIDENCE.min)
     .max(CONFIDENCE.max)
     .optional()
-    .describe('How sure the answer must be, 0.6 to 0.99 (0.9 = 90% sure). People are asked one after another until the answers are that sure or maxBudgetCkb is used up. Do not send workers with it. Not with signoff.'),
-  maxBudgetCkb: z.number().positive().optional().describe('Only with needConfidence: the most the WHOLE question may cost, in whole coins of the pay coin. Default: maxPriceCkb for 7 people.'),
+    .describe('How sure the answer must be, 0.6 to 0.99 (0.9 = 90% sure). Asks the fewest people who could be enough if they agree (often 2), and more only while the answers are less sure than this, until maxBudgetCkb is used up. Do not send workers with it. Not with signoff.'),
+  maxBudgetCkb: z.number().positive().optional().describe('Only with needConfidence: the most the WHOLE question may cost, in whole coins of the pay coin. Default: maxPriceCkb plus our fee, for 7 people.'),
   guess: z.union([z.boolean(), z.number()]).optional().describe('Your own guess, in the same form as the answer (for choice: the option position from 0). Never shown to the worker.'),
   language: z
     .enum(Object.keys(LANGUAGE_NAMES) as [LanguageCode, ...LanguageCode[]])

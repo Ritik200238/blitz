@@ -126,7 +126,8 @@ function ipv6Words(ip: string): number[] | null {
 
 /**
  * Local addresses (and plain http) only in our tests or when switched on by hand for a developer's machine. Not by
- * default: our own servers run without NODE_ENV set, and a webhook to 127.0.0.1 there would reach the Fiber node.
+ * default: our testnet server runs without NODE_ENV set (the systemd unit sets production), and a webhook to
+ * 127.0.0.1 there would reach the Fiber node.
  */
 const allowLocal = () => process.env.NODE_ENV === 'test' || process.env.BLITZ_WEBHOOK_ALLOW_LOCAL === '1';
 

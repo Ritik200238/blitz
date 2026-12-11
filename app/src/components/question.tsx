@@ -6,6 +6,7 @@ import type { RefObject } from 'react';
 import type { AnswerValue, TaskView } from '@/lib/contract';
 import { AnswerPad } from './answer-pad';
 import { WritePad } from './write-pad';
+import { Notice } from './ui/notice';
 
 interface QuestionProps {
   task: TaskView;
@@ -14,9 +15,11 @@ interface QuestionProps {
   onChange(value: AnswerValue | string | null): void;
   disabled?: boolean;
   sendRef?: RefObject<HTMLButtonElement | null>;
+  /** A written task the AI sent back once: what it asks to change. Their first version is already in the box. */
+  redoNote?: string | null;
 }
 
-export function Question({ task, value, onChange, disabled, sendRef }: QuestionProps) {
+export function Question({ task, value, onChange, disabled, sendRef, redoNote }: QuestionProps) {
   const titleId = `question-${task.id}`;
   const signoff = task.purpose === 'signoff';
   return (
@@ -45,6 +48,12 @@ export function Question({ task, value, onChange, disabled, sendRef }: QuestionP
           </a>{' '}
           (opens OpenStreetMap).
         </p>
+      )}
+      {task.answerType === 'text' && redoNote != null && (
+        <Notice tone="wait" title="What the AI asks you to change">
+          <p dir="auto" className="whitespace-pre-line break-words">{redoNote}</p>
+          <p className="mt-2 text-sm">Your first version is in the box below. Change it and send it again: this is your one rewrite.</p>
+        </Notice>
       )}
       {task.answerType === 'text' ? (
         <WritePad

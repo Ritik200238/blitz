@@ -23,7 +23,7 @@ import { ArrowLeftIcon, CheckIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import { WORK_RULES, type AnswerRes, type AnswerValue, type TasksRes, type TaskView } from '@/lib/contract';
+import { WORK_RULES, type AnswerRes, type AnswerValue, type StartRes, type TasksRes, type TaskView } from '@/lib/contract';
 import { LocationError, shareLocation } from '@/lib/location';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
@@ -33,7 +33,7 @@ const LIST_REFRESH_MS = 4_000;
 type View =
   | { name: 'list' }
   // value is a string only for a written task.
-  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null }
+  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null; redo: StartRes['redo'] | null }
   // A written task where the AI picks who writes: a short note about why you fit.
   | { name: 'apply'; task: TaskView; pitch: string; sending: boolean; error: string | null }
   | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
@@ -121,8 +121,10 @@ function TasksFlow() {
     setOpeningId(task.id);
     setOpenError(null);
     try {
-      await withSession(() => api.startTask(task.id));
-      setView({ name: 'play', task, value: null, photoId: null, closed: false, sending: false, error: null });
+      const started = await withSession(() => api.startTask(task.id));
+      // A rewrite the AI asked for starts from what they sent, with the AI's note above it.
+      const redo = started.redo ?? null;
+      setView({ name: 'play', task, value: redo && redo.text !== '' ? redo.text : null, photoId: null, closed: false, sending: false, error: null, redo });
       // The task opens in place of the list: start it at the top, or its question is above the screen.
       window.scrollTo({ top: 0 });
     } catch (e) {
@@ -261,7 +263,7 @@ function TasksFlow() {
 
   // ---- one question ----
   if (view.name === 'play') {
-    const { task, value, photoId, closed, sending, error } = view;
+    const { task, value, photoId, closed, sending, error, redo } = view;
     return (
       <section aria-label="Task">
         <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
@@ -281,6 +283,7 @@ function TasksFlow() {
             onChange={(v) => setView((cur) => (cur.name === 'play' ? { ...cur, value: v, error: null } : cur))}
             disabled={sending}
             sendRef={sendRef}
+            redoNote={redo ? redo.note : null}
           />
 
           {task.photo && (

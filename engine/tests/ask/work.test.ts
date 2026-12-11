@@ -152,6 +152,12 @@ describe('review before pay', () => {
     expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'redo', note: 'Please name the dishes and the prices.' });
     goOnline(w);
     expect(await listTaskIds(app, w)).toContain(t);
+    // Opening the rewrite gives the AI's note and their first version to start from; a reload keeps the clock.
+    const opened = (await (await start(app, w, t)).json()) as { startedAt: number; redo?: { note: string; text: string } };
+    expect(opened.redo).toEqual({ note: 'Please name the dishes and the prices.', text: 'Food.' });
+    vi.setSystemTime(Date.now() + 5_000);
+    const reload = (await (await start(app, w, t)).json()) as { startedAt: number; redo?: unknown };
+    expect(reload).toEqual({ startedAt: opened.startedAt, redo: opened.redo });
 
     expect((await write(w, t, 'Suya skewers at 500 naira each, a plate with onions at 1500.')).status).toBe(200);
     const again = (await work(ai, t)).submissions[0];

@@ -270,11 +270,14 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   requireCanWork(w);
   const db = getDb();
   // The AI asked for a rewrite: the place is still this person's (even after the deadline), and their clock starts again now.
-  const redo = db.prepare("SELECT a.id FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.worker_id = ? AND t.answer_type = 'text' AND t.state IN ('open', 'answered') AND a.check_state = 'pending' AND a.check_reason = ?").get(taskId, w.id, REDO_REASON) as { id: string } | undefined;
+  // Opened again during the rewrite (a reload): same place, and the clock keeps running from the first opening.
+  const redo = db.prepare("SELECT a.id, a.check_state, a.started_at, a.review_note, a.value FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.worker_id = ? AND t.answer_type = 'text' AND t.state IN ('open', 'answered') AND a.check_state IN ('pending', 'started') AND a.check_reason = ?").get(taskId, w.id, REDO_REASON) as { id: string; check_state: string; started_at: number; review_note: string | null; value: string | null } | undefined;
   if (redo) {
     requireTextTasks();
-    startRedo(redo.id);
-    return { startedAt: now() };
+    const fresh = redo.check_state === 'pending';
+    if (fresh) startRedo(redo.id);
+    // What the AI asked for, and what they sent, so they change it instead of starting again from memory.
+    return { startedAt: fresh ? now() : redo.started_at, redo: { note: redo.review_note ?? '', text: parseJson<string>(redo.value) ?? '' } };
   }
   const task = loadOpenTask(taskId);
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.

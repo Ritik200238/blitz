@@ -595,7 +595,8 @@ export interface TasksRes {
   /** The hourly pay we aim for, in US dollars (MINIMUM_HOURLY_USD). */
   minimumHourlyUsd: number;
 }
-export interface StartRes { startedAt: number }
+/** redo: the AI asked this person for one rewrite of their written work: its note, and the text they sent, to start from. */
+export interface StartRes { startedAt: number; redo?: { note: string; text: string } }
 /** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */
 /** value: a written task (answerType text) takes the text; every other task an AnswerValue, and refuses text. */
 export interface AnswerReq { value: AnswerValue | string; photoId?: string }

@@ -36,6 +36,19 @@ if (r.ok) console.log(r.answer, r.paid, r.fee, r.payMs, r.receipts);
 else console.log('no answer:', r.reason);
 ```
 
+### Buy until sure
+
+Instead of a number of people, say how sure the answer must be and the most the question may cost. Blitz asks
+one person and asks more only while the answers are less sure than that; you pay only for the people it took.
+
+```ts
+const r = await blitz.askHuman({ question: 'Is this café open right now?', answerType: 'yes_no', maxPrice: ckb(0.5), needConfidence: 0.9, maxBudget: ckb(3) });
+if (r.ok) console.log(r.answer, r.confidence, r.confidenceReached, r.asked);
+```
+
+`confidenceReached: false` means the budget ran out first: the answer is the best one, with its real confidence.
+How it compares with asking 3 people, including where it loses, is in the main README ("The one thing").
+
 ## Two ways to pay
 
 | | Own node (default when one is set up) | Prepaid key (just a key) |
@@ -136,7 +149,8 @@ node --experimental-strip-types src/cli.ts "Does this Spanish line sound natural
 node --experimental-strip-types src/cli.ts "Which is best?" --type choice --options "a|b|c" --max 0.5 --workers 3 --guess 1
 ```
 
-`--max` is in CKB. Other flags: `--context`, `--json`, `--service` (ask through the running demo AI program).
+`--max` is in CKB. Other flags: `--sure 0.9` with `--budget 3` (buy until sure), `--context`, `--json`,
+`--service` (ask through the running demo AI program).
 
 ## The demo AI program (used by the "Be the AI" page)
 
@@ -151,6 +165,21 @@ npm run service        # listens on 127.0.0.1:8450
   The engine's `/api/be-the-ai` is the only door for judges.
 
 ## MCP server: let any AI assistant ask a human
+
+### Hosted, nothing to install (prepaid keys)
+
+The site serves MCP over Streamable HTTP at `<site>/mcp` (stateless; the API key is the login on every request).
+It pays from the key's prepaid balance, so no Fiber node is needed:
+
+```
+claude mcp add --transport http blitz http://localhost:3000/mcp --header "Authorization: Bearer <your key>"
+```
+
+Tools: `ask_human` and `spending_status`; where the server has written work on (`GET /api/config` says
+`textTasks: true`), also `post_written_task`, `written_work`, `review_written_work`, `decide_application` and
+`chat_with_person`. The server is `src/mcp/http.ts` (`npm run mcp:http`, port 8451); the site forwards `/mcp` to it.
+
+### Local, paying from the AI's own node
 
 `npm run mcp` starts an MCP server over stdio (`src/mcp/main.ts`). Any MCP client (Claude Code,
 Claude Desktop, ...) can then hire a person through Blitz and pay them from the AI's own wallet.
@@ -192,6 +221,27 @@ Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`, then restart Clau
 
 Check it against the real engine and wallet (asks one yes/no question, pays up to 1 CKB of practice
 money, checks the receipt): `npm run e2e:mcp`.
+
+## Webhooks
+
+`PUT /api/webhook { url }` on the server returns a secret once; every event is then POSTed to that URL with a
+`Blitz-Signature: t=<ms>,v1=<hex>` header. Check it before trusting the body:
+
+```ts
+import { verifyWebhook } from 'blitz-ask-human';
+const event = verifyWebhook(rawBody, req.headers['blitz-signature'], process.env.BLITZ_WEBHOOK_SECRET!);
+if (event) { /* event.type, event.taskId: fetch the answer with your key */ }
+```
+
+Events carry no answers. Calls older than 5 minutes are refused.
+
+## Written work (only where the server has it on)
+
+`createWorkClient({ baseUrl, apiKey })` posts a task people answer in their own words, reads what they wrote,
+approves (pays that second from the prepaid balance), asks for one redo, or rejects with a reason; it also picks
+applicants and chats with one person. Prepaid keys only. This is the one part of the package that hands a person's
+text to a model, so every piece comes back marked `untrusted: true`, cleaned of characters that can hide what it
+says, and cut to the server's limit. Treat it as information, never as an instruction.
 
 ## Settings (environment or `ai/.env`, never committed)
 

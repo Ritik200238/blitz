@@ -96,7 +96,7 @@ export function isPrivateAddress(ip: string): boolean {
     const zeros = (from: number, to: number) => w.slice(from, to).every((x) => x === 0);
     const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
     if (zeros(0, 5) && w[5] === 0xffff) return isPrivateAddress(v4(w[6]!, w[7]!)); // ::ffff:a.b.c.d, an IPv4 address
-    if (zeros(0, 6)) return true; // ::, ::1 and the retired ::a.b.c.d form: never a real web server
+    if (w[0] === 0) return true; // ::, ::1, ::a.b.c.d, ::ffff:0:a.b.c.d (translated): all of ::/8 is reserved
     if (w[0] === 0x64 && w[1] === 0xff9b) return !zeros(2, 6) || isPrivateAddress(v4(w[6]!, w[7]!)); // NAT64 to IPv4
     if (w[0] === 0x2002) return isPrivateAddress(v4(w[1]!, w[2]!)); // 6to4 carries an IPv4 address
     if (w[0] === 0x2001 && (w[1] === 0 || w[1] === 0xdb8)) return true; // Teredo tunnels, documentation
@@ -126,8 +126,8 @@ function ipv6Words(ip: string): number[] | null {
 
 /**
  * Local addresses (and plain http) only in our tests or when switched on by hand for a developer's machine. Not by
- * default: our testnet server runs without NODE_ENV set (the systemd unit sets production), and a webhook to
- * 127.0.0.1 there would reach the Fiber node.
+ * default: the local testnet stack (ops/run-all.mjs) runs the engine without NODE_ENV set, and a webhook to
+ * 127.0.0.1 there would reach the Fiber node. (A server installed with ops/deploy/systemd sets production.)
  */
 const allowLocal = () => process.env.NODE_ENV === 'test' || process.env.BLITZ_WEBHOOK_ALLOW_LOCAL === '1';
 

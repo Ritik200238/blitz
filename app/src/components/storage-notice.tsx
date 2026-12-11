@@ -15,7 +15,10 @@ export function StorageNotice() {
   const { worker } = useSession();
   const [hidden, setHidden] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem(DISMISSED) === '1');
   const hasMoney = worker !== null && (worker.earnings.total > 0 || worker.queuedAmount > 0);
-  if (hidden || !hasMoney || state.status !== 'running' || state.storageKept !== false) return null;
+  // A restored wallet whose pay line stayed in the other browser: the "old pay line" box says what to do, and two
+  // warnings on top of each other bury it.
+  const lineElsewhere = worker !== null && worker.payLineState === 'ready' && state.payLine.state === 'none';
+  if (hidden || !hasMoney || lineElsewhere || state.status !== 'running' || state.storageKept !== false) return null;
   const close = () => {
     try {
       localStorage.setItem(DISMISSED, '1');

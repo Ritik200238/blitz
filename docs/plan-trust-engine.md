@@ -152,5 +152,6 @@ they are roadmap.
 
 ## Decisions that are the owner's
 
-- The fee percent (RentAHuman takes 18%, LessonFare 2%). Built as a setting, default 5% until the owner names a number.
+- The fee percent (RentAHuman takes 18%, LessonFare 2%). Built as a setting (FEE_PERCENT); it ships at 0 (no fee)
+  until the owner names a number. Owner decision, open.
 - Whether a helper (Sonnet or Opus, never Fable) reviews at the end.

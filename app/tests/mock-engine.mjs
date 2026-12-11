@@ -211,6 +211,9 @@ function workerView(w) {
     address: w.address,
     isJudge: w.isJudge,
     isDemo: false,
+    listed: true,
+    rating: null,
+    skills: [],
     testState: w.testState,
     testAttemptsLeft: Math.max(0, TEST_MAX_ATTEMPTS - w.attemptsUsed),
     coinsState: w.coinsState,
@@ -241,6 +244,7 @@ function taskView(t) {
     options: t.answerType === 'choice' ? t.options : null,
     price: t.price,
     estSeconds: EST_SECONDS_BY_TYPE[t.answerType],
+    hourlyUsd: null,
     workersNeeded: t.workersNeeded,
   };
 }

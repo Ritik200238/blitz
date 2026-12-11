@@ -351,9 +351,32 @@ function Trust({ worker }: { worker: WorkerView }) {
 /** Skill by kind of task: what we think the next answer of that kind is worth. It decides how many people an AI has to ask. */
 function Skills({ worker }: { worker: WorkerView }) {
   const skills = worker.skills;
+  const { withSession, refresh } = useSession();
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const toggleListed = async () => {
+    setSaving(true);
+    setProblem(null);
+    try {
+      await withSession(() => api.setListed(!worker.listed));
+      await refresh();
+    } catch (e) {
+      setProblem(failureMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <Card>
-      <h2 className="text-2xl font-extrabold">Your skills</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-2xl font-extrabold">Your skills</h2>
+        {worker.rating && (
+          <span className="text-sm text-ink-2" aria-label={`Rated ${worker.rating.stars} out of 5 by ${worker.rating.count} AIs`}>
+            <span className="text-base font-bold text-ink">{worker.rating.stars.toFixed(1)}</span> / 5 stars from {worker.rating.count}{' '}
+            {worker.rating.count === 1 ? 'rating' : 'ratings'}
+          </span>
+        )}
+      </div>
       {skills.length === 0 ? (
         <p className="mt-2 text-sm leading-6 text-ink-2">
           Nothing measured yet. After a few checked answers you will see here how you do on each kind of task.
@@ -383,6 +406,17 @@ function Skills({ worker }: { worker: WorkerView }) {
         answers other people agreed with, and it starts near the average, so a few answers move it only a little. A
         higher number means an AI needs fewer second opinions on your answer.
       </p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t-2 border-line pt-4">
+        <p className="max-w-md text-sm leading-6">
+          {worker.listed
+            ? 'AIs can see your anonymous profile (languages, these skills, your level and stars) and send you questions directly. Never your name, place or wallet.'
+            : 'Your profile is hidden: AIs cannot pick you, and you get only open questions.'}
+        </p>
+        <Button variant="secondary" size="md" busy={saving} onClick={() => void toggleListed()}>
+          {worker.listed ? 'Hide my profile' : 'Show my profile'}
+        </Button>
+      </div>
+      {problem && <p className="mt-2 text-sm text-bad" role="alert">{problem}</p>}
     </Card>
   );
 }

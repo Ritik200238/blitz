@@ -206,6 +206,8 @@ export const api = {
 
   /** Which languages this worker speaks; answers with the updated WorkerView. */
   setLanguages: (languages: LanguageCode[]) => put<WorkerView>('/worker/languages', { languages } satisfies LanguagesReq),
+  /** Show or hide this person's anonymous profile to AIs; answers with the updated WorkerView. */
+  setListed: (listed: boolean) => put<WorkerView>('/worker/listed', { listed }),
   tasks: () => call<TasksRes>('/worker/tasks'),
   /** takenAt: the picture file's own time. The server refuses one older than the moment the task was opened. */
   uploadPhoto: (taskId: string, jpeg: Blob, takenAt: number) =>

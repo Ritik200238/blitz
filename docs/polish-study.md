@@ -80,7 +80,7 @@ How measured: a script run in the page (tap sizes, input sizes, sideways scroll,
 | — | Chart labels readable on a phone | Receipt chart labels about 8 px (a fixed drawing scaled down) | Drawn at its real width: 12 px |
 | — | Line length on desktop (1280 px) | /inside notes 145–169 characters a line; one /ai note 107 | 91, like the rest of the site's text (the main column reads at about 86–98) |
 | — | Questions in right-to-left languages | Only the text under a question took its own direction | Every place a question is shown does (`dir="auto"`) |
-| — | Warnings at the right moment | "This browser may clear your wallet" covered a new person's first screen and "You passed", before any money | Shows once there is money (checked live both ways) |
+| — | Warnings at the right moment | "This browser may clear your wallet" covered a new person's first screen and "You passed", before any money | Shows once there is money, and only on the task list and Earnings: never on an open task or its "Paid" result (a first try put it above the first "Paid"; caught in the photo run). Checked live |
 | — | Dates in the reader's time | Pass: all dates go through one component (UTC, labelled, until the page loads) | — |
 | — | Long words and links | Pass: every user-written text wraps (`break-words`), addresses break anywhere | — |
 | — | Empty and error states | Pass: tasks, earnings, receipts, my questions each say what to do next | — |
@@ -110,6 +110,8 @@ Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet
   145 ms, their typed question answered 64 s after asking. Two console lines came from Fiber's own browser node:
   it re-sent its funding transaction after that transaction was already on the chain (checked: committed in
   block 23349572) and logged the refusal. Nothing failed; why it re-sent is NOT VERIFIED.
+- Photo proof near a place (`photo-near.mjs`): passed, 7 of 7 checks. Near task hidden until location is
+  shared, Send off until a photo, 3,300 points paid in 269 ms, only a rounded distance kept, picture deleted.
 - Cash out (`cash-out.mjs`): passed. "Cashed out" on screen after 65 s, the transfer committed on the CKB chain,
   and a fresh pay line opened 247 s later.
 

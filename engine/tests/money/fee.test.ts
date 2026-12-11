@@ -31,10 +31,15 @@ describe('the number', () => {
 });
 
 describe('the pay lines carry it', () => {
-  it('brings every ready pay line to a person to our fee, and leaves it alone after that', async () => {
+  const publicLine = (fiber: FakeFiber) => {
+    const w = addReadyWorker(fiber);
+    fiber.channels.get(w.pubkey)![0]!.is_public = true;
+    return w;
+  };
+  it('brings every ready public pay line to a person to our fee, and leaves it alone after that', async () => {
     const fiber = new FakeFiber();
-    const a = addReadyWorker(fiber);
-    const b = addReadyWorker(fiber);
+    const a = publicLine(fiber);
+    const b = publicLine(fiber);
     expect(await feeStep(fiber.hub())).toBe(2);
     for (const w of [a, b]) expect(fiber.channels.get(w.pubkey)![0]!.tlc_fee_proportional_millionths).toBe('0xc350');
     expect(getDb().prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'payline.fee_set'").get()).toEqual({ n: 2 });
@@ -43,14 +48,20 @@ describe('the pay lines carry it', () => {
   });
   it('does not touch a pay line that is not a person\'s (the AI\'s own line to us)', async () => {
     const fiber = new FakeFiber();
-    addReadyWorker(fiber);
-    fiber.setChannel('02' + 'ab'.repeat(32), 'ChannelReady');
+    publicLine(fiber);
+    fiber.setChannel('02' + 'ab'.repeat(32), 'ChannelReady', { is_public: true });
     expect(await feeStep(fiber.hub())).toBe(1);
   });
-  it('with no fee set, a pay line is brought to 0, not left at Fiber\'s own 0.1% that we never state', async () => {
+  it('a private pay line is never tried: fnn cannot change its fee, so it keeps the one it opened with', async () => {
+    const fiber = new FakeFiber();
+    addReadyWorker(fiber);
+    expect(await feeStep(fiber.hub())).toBe(0);
+    expect(fiber.count('update_channel')).toBe(0);
+  });
+  it('with no fee set, a public pay line is brought to 0, not left at Fiber\'s own 0.1% that we never state', async () => {
     config.feeMillionths = 0;
     const fiber = new FakeFiber();
-    const w = addReadyWorker(fiber);
+    const w = publicLine(fiber);
     expect(fiber.channels.get(w.pubkey)![0]!.tlc_fee_proportional_millionths).toBe('0x3e8'); // fnn's default
     expect(await feeStep(fiber.hub())).toBe(1);
     expect(fiber.channels.get(w.pubkey)![0]!.tlc_fee_proportional_millionths).toBe('0x0');

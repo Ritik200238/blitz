@@ -4,8 +4,12 @@
 //   - an AI that pays from its own Fiber node pays each person THROUGH our hub, and Fiber itself takes the
 //     hub's forwarding fee out of that payment, in the same instant the person is paid. The fee is the hub's
 //     fee on the pay line to that person (tlc_fee_proportional_millionths), which the AI's route is built from
-//     (flows/payout.ts, last_hop). New pay lines are opened with it (flows/onboarding.ts); feeStep below brings
-//     the pay lines that already exist to it (fnn update_channel).
+//     (flows/payout.ts, last_hop). New pay lines are opened with it (flows/onboarding.ts), 0 included.
+//     A pay line's fee can be changed later only on a PUBLIC channel: fnn v0.10.1 refuses update_channel on a
+//     private one ("Only public channel can be updated", channel.rs handle_update_command, seen live 11 Dec 2026),
+//     and every pay line to a person is private. So a line keeps the fee it was opened with until it closes:
+//     lines opened before 11 Dec 2026 carry fnn's default 0.1% (at least 1 unit). Each AI-paid receipt records
+//     the fee its line really took (flows/ask.ts recordProofs), so what is shown is what was paid.
 //   - a prepaid key has no payment of its own to take a fee from: the fee comes off its balance with the price.
 // Payments our own server makes (our starter tasks, hidden checks) start at the hub, so no fee applies to them.
 import { config } from '../config.ts';
@@ -24,9 +28,8 @@ export const feeFor = (price: number): number => Math.ceil((price * feeMillionth
 const MAX_PER_RUN = 10;
 
 /**
- * Brings every ready pay line to a person to our fee, 0 included: left alone, a pay line keeps Fiber's own default
- * forwarding fee (0.1%, DEFAULT_TLC_FEE_PROPORTIONAL_MILLIONTHS in fnn v0.10.1 config.rs), and an AI paying from its
- * own node would pay that to our hub while every reply says our fee is 0. Returns how many pay lines it changed.
+ * Brings every ready PUBLIC pay line to a person to our fee, 0 included (private ones cannot be changed: see
+ * above, so they are skipped rather than tried every 30 seconds). Returns how many pay lines it changed.
  */
 export async function feeStep(hub: Hub = getHub()): Promise<number> {
   const want = feeMillionths();
@@ -37,7 +40,7 @@ export async function feeStep(hub: Hub = getHub()): Promise<number> {
   let changed = 0;
   for (const ch of await hub.listChannels()) {
     if (changed >= MAX_PER_RUN) break;
-    if (!ours.has(ch.channel_id.toLowerCase()) || !isChannelReady(ch.state.state_name)) continue;
+    if (!ours.has(ch.channel_id.toLowerCase()) || !isChannelReady(ch.state.state_name) || !ch.is_public) continue;
     if (Number(BigInt(ch.tlc_fee_proportional_millionths)) === want) continue;
     await hub.setChannelFee(ch.channel_id, want);
     changed += 1;

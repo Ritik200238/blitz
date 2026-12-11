@@ -139,7 +139,10 @@ export class FakeFiber {
       case 'update_channel': {
         const u = p as { channel_id: string; tlc_fee_proportional_millionths?: string };
         for (const list of this.channels.values()) for (const ch of list) {
-          if (ch.channel_id === u.channel_id && u.tlc_fee_proportional_millionths !== undefined) ch.tlc_fee_proportional_millionths = u.tlc_fee_proportional_millionths;
+          if (ch.channel_id !== u.channel_id) continue;
+          // As fnn v0.10.1 (channel.rs handle_update_command), seen live on our hub on 11 Dec 2026.
+          if (!ch.is_public) throw new RpcError('rpc', method, 'Invalid state: Only public channel can be updated', -32000);
+          if (u.tlc_fee_proportional_millionths !== undefined) ch.tlc_fee_proportional_millionths = u.tlc_fee_proportional_millionths;
         }
         return null;
       }

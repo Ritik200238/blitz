@@ -81,7 +81,7 @@ export default function Home() {
       </p>
       <SiteHeader wide />
 
-      <main className="flex-1">
+      <main id="main" className="flex-1">
         <div className={`${WRAP} grid items-center gap-8 pb-20 pt-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:gap-12 lg:pb-28 lg:pt-10`}>
           <section aria-labelledby="hero-title">
             <h1 id="hero-title" className="text-[clamp(3.4rem,17.5vw,8.25rem)] font-extrabold leading-[0.92] lg:text-[clamp(5rem,9vw,8.25rem)]">
@@ -229,9 +229,9 @@ export default function Home() {
       </main>
 
       <footer className="on-dark bg-ink text-white">
-        <nav aria-label="All pages" className={`${WRAP} flex flex-wrap gap-x-8 gap-y-3 border-t border-white/15 py-8 font-typewriter font-bold`}>
+        <nav aria-label="All pages" className={`${WRAP} flex flex-wrap gap-x-8 border-t border-white/15 py-5 font-typewriter font-bold`}>
           {FOOTER_LINKS.map((d) => (
-            <Link key={d.href} href={d.href} className="rounded-control underline-offset-4 hover:underline">
+            <Link key={d.href} href={d.href} className="inline-flex min-h-11 items-center rounded-control underline-offset-4 hover:underline">
               {d.label}
             </Link>
           ))}

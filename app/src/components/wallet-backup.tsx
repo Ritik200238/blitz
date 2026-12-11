@@ -35,7 +35,7 @@ export function WalletBackup() {
         <Button size="md" variant="secondary" onClick={save}>
           Save backup file
         </Button>
-        <Link href="/restore" className="text-sm font-semibold underline underline-offset-2">
+        <Link href="/restore" className="hit text-sm font-semibold underline underline-offset-2">
           Restore a backup
         </Link>
       </div>

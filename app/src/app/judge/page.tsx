@@ -48,7 +48,7 @@ export default function JudgePage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto flex w-full max-w-xl flex-col justify-center gap-6 px-5 py-10">
+      <main id="main" className="mx-auto flex w-full max-w-xl flex-col justify-center gap-6 px-5 py-10">
         <header>
           <h1 className="text-5xl font-extrabold text-ink">Try it yourself</h1>
         </header>

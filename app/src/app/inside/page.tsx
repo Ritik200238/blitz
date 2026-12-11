@@ -308,7 +308,7 @@ export default function InsidePage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
+      <main id="main" className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-8 sm:px-6">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-5xl font-extrabold text-ink">What is happening right now</h1>

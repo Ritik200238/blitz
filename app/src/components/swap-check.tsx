@@ -153,7 +153,7 @@ export function SwapCheck({ proof, payment, workerPubkey }: { proof: SwapProof; 
       )}
 
       <details className="mt-4 text-sm">
-        <summary className="cursor-pointer rounded-control text-ink-2 hover:text-ink">The raw numbers, to check with your own tools</summary>
+        <summary className="hit cursor-pointer rounded-control text-ink-2 hover:text-ink">The raw numbers, to check with your own tools</summary>
         <dl className="mt-3 space-y-2">
           <Raw term="The worker wallet’s signed invoice (Fiber, bech32m)" value={proof.invoice} />
           <Raw term="Proof code (payment hash)" value={proof.paymentHash} />

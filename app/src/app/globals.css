@@ -78,6 +78,8 @@
   html {
     background: var(--paper);
     -webkit-text-size-adjust: 100%;
+    /* A tap acts at once: no waiting to see whether it was the start of a double-tap zoom. Pinch zoom still works. */
+    touch-action: manipulation;
   }
   body {
     min-height: 100dvh;
@@ -98,6 +100,19 @@
     letter-spacing: -0.005em;
     line-height: 1;
     word-spacing: 0.06em;
+  }
+  /* A small text control (a link or button standing on its own) gets a 44px-tall place to tap, the minimum on touch
+     screens (Apple, Vercel), without growing on screen. */
+  .hit {
+    position: relative;
+  }
+  .hit::after {
+    content: '';
+    position: absolute;
+    inset-inline: -6px;
+    top: 50%;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
   }
   /* One focus style everywhere, only for keyboard users. Indigo on white, yellow on dark. */
   :focus-visible {

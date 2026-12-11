@@ -82,7 +82,7 @@ export default function MyQuestionsPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-10">
+      <main id="main" className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-10">
         <header>
           <h1 className="text-5xl font-extrabold text-ink">My questions</h1>
           <p className="mt-2 text-ink-2">
@@ -124,7 +124,7 @@ export default function MyQuestionsPage() {
           <section aria-labelledby="balance-title" className="rounded-card border-2 border-ink bg-card p-5 shadow-[5px_5px_0_var(--ink)]">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
               <h2 id="balance-title" className="text-2xl font-extrabold">{balance.prepaid ? 'Balance' : 'Paid from your own node'}</h2>
-              <button type="button" onClick={forget} className="text-sm font-semibold underline underline-offset-2">Use another key</button>
+              <button type="button" onClick={forget} className="hit text-sm font-semibold underline underline-offset-2">Use another key</button>
             </div>
             {balance.prepaid ? (
               <>
@@ -136,7 +136,7 @@ export default function MyQuestionsPage() {
                 </p>
                 {balance.moves.length > 0 && (
                   <details className="mt-3">
-                    <summary className="cursor-pointer text-sm font-semibold">Every change to the balance</summary>
+                    <summary className="hit cursor-pointer text-sm font-semibold">Every change to the balance</summary>
                     <ul className="mt-2 divide-y divide-line text-sm">
                       {balance.moves.map((m, i) => (
                         <li key={i} className="flex items-baseline justify-between gap-3 py-2">
@@ -219,7 +219,7 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
           <span>Asking until {Math.round(q.needConfidence * 100)}% sure</span>
         ) : null}
         {q.receipts.map((r, i) => (
-          <Link key={r} href={`/receipt/${r}`} className="font-semibold underline underline-offset-2">
+          <Link key={r} href={`/receipt/${r}`} className="hit font-semibold underline underline-offset-2">
             Receipt{q.receipts.length > 1 ? ` ${i + 1}` : ''}
           </Link>
         ))}

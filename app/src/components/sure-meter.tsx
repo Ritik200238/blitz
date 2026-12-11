@@ -90,7 +90,7 @@ export function SureMeter({ sure, running = false }: { sure: SureView; running?:
             <circle
               key={p.n}
               cx={x(p.n)} cy={y(p.c)} r={isLast ? 6 : 4}
-              className={`${isLast && reached ? 'fill-sun' : 'fill-brand'} stroke-ink ${isLast && running ? 'animate-pulse' : ''}`}
+              className={`${isLast && reached ? 'fill-sun' : 'fill-brand'} stroke-ink ${isLast && running ? 'motion-safe:animate-pulse' : ''}`}
               strokeWidth={isLast ? 2 : 1}
             />
           );

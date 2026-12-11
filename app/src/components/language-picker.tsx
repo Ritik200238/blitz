@@ -94,7 +94,7 @@ export function LanguagePicker() {
               aria-pressed={on}
               onClick={() => toggle(code)}
               disabled={saving || (!on && chosen.length >= MAX_WORKER_LANGUAGES)}
-              className={`rounded-full border px-3 py-1.5 text-sm transition-colors disabled:opacity-40 ${
+              className={`rounded-full border px-3 py-1.5 text-sm transition-colors disabled:opacity-40 max-sm:min-h-11 ${
                 on ? 'border-brand bg-brand text-on-brand' : 'border-line-strong bg-card hover:bg-line'
               }`}
             >

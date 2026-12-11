@@ -72,7 +72,7 @@ export function TrySure() {
         {TARGETS.map((t) => (
           <button
             key={t} type="button" aria-pressed={need === t} onClick={() => setNeed(t)}
-            className={`h-10 rounded-full border px-4 text-sm font-bold ${need === t ? 'border-brand bg-brand text-on-brand' : 'border-line-strong bg-card text-ink hover:bg-sunk'}`}
+            className={`h-11 rounded-full border px-4 text-sm font-bold ${need === t ? 'border-brand bg-brand text-on-brand' : 'border-line-strong bg-card text-ink hover:bg-sunk'}`}
           >
             {pct(t)} sure
           </button>
@@ -90,7 +90,7 @@ export function TrySure() {
                 <button
                   key={String(value)} type="button" disabled={stopped || full} aria-label={`${w.name} says ${value ? 'Yes' : 'No'}`}
                   onClick={() => setVotes([...votes, { who: w, value }])}
-                  className="h-10 flex-1 rounded-full border border-ink bg-card text-sm font-bold text-ink hover:bg-sun disabled:cursor-not-allowed disabled:opacity-40"
+                  className="h-11 flex-1 rounded-full border border-ink bg-card text-sm font-bold text-ink hover:bg-sun disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   says {value ? 'Yes' : 'No'}
                 </button>

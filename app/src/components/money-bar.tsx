@@ -31,7 +31,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
   return (
     <header className="sticky top-0 z-30 border-b-2 border-line bg-paper text-ink">
       <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 sm:px-6 md:h-16 md:flex-nowrap md:py-0">
-        <Link href="/" className="rounded-control">
+        <Link href="/" className="inline-flex min-h-11 items-center rounded-control">
           <Wordmark />
         </Link>
 

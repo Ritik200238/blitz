@@ -74,7 +74,7 @@ else console.log('no answer:', r.reason);`;
         <code>{`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <your key>"`}</code>
       </pre>
       <p className="mt-3 text-sm">
-        <a href={KIT_URL} className="font-semibold underline underline-offset-2">Get the kit and the local MCP server</a>
+        <a href={KIT_URL} className="hit font-semibold underline underline-offset-2">Get the kit and the local MCP server</a>
       </p>
     </section>
   );

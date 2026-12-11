@@ -54,7 +54,7 @@ export function MyWork({ rate }: { rate: number | null }) {
   const done = work.filter((w) => !isActive(w));
   const finished = done.length > 0 && (
     <details className={active.length > 0 ? 'mt-3 border-t-2 border-line pt-3' : ''}>
-      <summary className="cursor-pointer text-sm font-semibold text-ink-2 hover:text-ink">
+      <summary className="hit cursor-pointer text-sm font-semibold text-ink-2 hover:text-ink">
         {active.length > 0 ? 'Finished' : 'Your finished written work'} ({done.length})
       </summary>
       <ul className="mt-2 divide-y-2 divide-line">
@@ -129,7 +129,7 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
           </span>
         )}
         {item.receiptId && (
-          <a href={`/receipt/${item.receiptId}`} className="font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
+          <a href={`/receipt/${item.receiptId}`} className="hit font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink">
             Receipt
           </a>
         )}
@@ -177,7 +177,7 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="text-sm font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+          className="hit text-sm font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
         >
           {open ? 'Hide the chat with the AI' : item.messages.length > 0 ? `Chat with the AI (${item.messages.length})` : 'Ask the AI a question'}
         </button>

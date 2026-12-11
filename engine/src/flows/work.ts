@@ -155,7 +155,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
   const rows = db
     .prepare("SELECT * FROM answers WHERE task_id = ? AND check_state != 'started' AND value IS NOT NULL ORDER BY submitted_at DESC")
     .all(taskId) as WorkAnswer[];
-  const disputed = new Set((db.prepare('SELECT answer_id FROM work_disputes WHERE task_id = ?').all(taskId) as { answer_id: string }[]).map((d) => d.answer_id));
+  const disputed = new Set((db.prepare("SELECT answer_id FROM work_disputes WHERE task_id = ? AND state = 'open'").all(taskId) as { answer_id: string }[]).map((d) => d.answer_id));
   const receipt = db.prepare('SELECT id FROM payments WHERE answer_id = ?');
   const photo = db.prepare('SELECT sha256 FROM photos WHERE id = ?');
   const submissions = rows.map((a): WorkSubmissionView => {
@@ -477,14 +477,15 @@ export function myWork(w: WorkerRow): MyWorkRes {
   const rows = db
     .prepare(
       `SELECT a.*, t.question, t.price, (SELECT id FROM payments p WHERE p.answer_id = a.id) AS receipt,
-              (SELECT 1 FROM work_disputes d WHERE d.answer_id = a.id) AS disputed
-       FROM answers a JOIN tasks t ON t.id = a.task_id
+              d.state AS dispute_state, d.decided_note AS dispute_note
+       FROM answers a JOIN tasks t ON t.id = a.task_id LEFT JOIN work_disputes d ON d.answer_id = a.id
        WHERE a.worker_id = ? AND t.answer_type = 'text' ORDER BY COALESCE(a.submitted_at, a.started_at) DESC LIMIT 50`,
     )
-    .all(w.id) as (WorkAnswer & { question: string; price: number; receipt: string | null; disputed: number | null })[];
+    .all(w.id) as (WorkAnswer & { question: string; price: number; receipt: string | null; dispute_state: 'open' | 'paid' | 'kept' | null; dispute_note: string | null })[];
   const work = rows.map((a): MyWorkView => {
-    const state = a.check_state === 'started' ? 'writing' : stateOf(a, a.disputed === 1);
-    const canDispute = state === 'rejected' && a.check_reason === REJECTED && a.reviewed_at !== null && a.reviewed_at + WORK_RULES.disputeWindowMs > now();
+    // A dispute our team decided is over: kept is a rejection again (and cannot be disputed twice), paid is approved.
+    const state = a.check_state === 'started' ? 'writing' : stateOf(a, a.dispute_state === 'open');
+    const canDispute = state === 'rejected' && a.dispute_state === null && a.check_reason === REJECTED && a.reviewed_at !== null && a.reviewed_at + WORK_RULES.disputeWindowMs > now();
     return {
       taskId: a.task_id,
       question: a.question,
@@ -495,6 +496,7 @@ export function myWork(w: WorkerRow): MyWorkRes {
       disputeUntil: canDispute ? a.reviewed_at! + WORK_RULES.disputeWindowMs : null,
       receiptId: a.receipt,
       messages: thread(a.task_id, w.id),
+      dispute: a.dispute_state === null ? null : { state: a.dispute_state, note: a.dispute_note },
     };
   });
   // Apply-first tasks they applied to and have not started: how the application stands.
@@ -517,6 +519,7 @@ export function myWork(w: WorkerRow): MyWorkRes {
       disputeUntil: null,
       receiptId: null,
       messages: thread(ap.task_id, w.id),
+      dispute: null,
     }),
   );
   return { work: [...waiting, ...work] };

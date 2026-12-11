@@ -830,6 +830,7 @@ export interface WorkSubmissionView {
   untrusted: true;
   /** SHA-256 of the photo that came with it, when the task asked for one (GET /api/ask/:id/photo/:submissionId). */
   photo: string | null;
+  /** disputed: the person disputes your rejection and our team is deciding; then approved (we paid it from your balance) or rejected. */
   state: 'review' | 'redo' | 'approved' | 'rejected' | 'disputed';
   /** Your redo or reject reason. */
   note: string | null;
@@ -860,6 +861,8 @@ export interface MyWorkView {
   disputeUntil: number | null;
   receiptId: string | null;
   messages: MessageView[];
+  /** Their dispute of a rejection: open, or what our team decided (paid from the AI's balance, or kept), and why. */
+  dispute: { state: 'open' | 'paid' | 'kept'; note: string | null } | null;
 }
 export interface MyWorkRes { work: MyWorkView[] }
 /** POST /api/ask/:id/rate { receiptId, stars }: once per paid answer. */

@@ -67,7 +67,13 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
   const [busy, setBusy] = useState<'message' | 'dispute' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ids = { message: useId(), why: useId() };
-  const s = STATE[item.state];
+  // A dispute our team decided says so: paid by our decision, or the rejection kept.
+  const s =
+    item.dispute?.state === 'paid'
+      ? { words: 'Paid after our team reviewed it', tone: 'bg-money-soft text-ink' }
+      : item.dispute?.state === 'kept'
+        ? { words: 'Turned down: our team agreed with the AI', tone: 'bg-bad-soft text-ink' }
+        : STATE[item.state];
 
   const act = async (kind: 'message' | 'dispute') => {
     setBusy(kind);
@@ -110,8 +116,16 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
 
       {item.note && (
         <div className="mt-3 rounded-control bg-sunk p-3">
-          <p className="text-sm font-semibold text-ink-3">{item.state === 'redo' || item.state === 'writing' ? 'What the AI asks you to change' : 'The AI’s reason'}</p>
+          <p className="text-sm font-semibold text-ink-3">
+            {item.state === 'redo' || item.state === 'writing' ? 'What the AI asks you to change' : item.dispute ? 'Why the AI turned it down' : 'The AI’s reason'}
+          </p>
           <p dir="auto" className="mt-1 whitespace-pre-line break-words leading-7">{item.note}</p>
+        </div>
+      )}
+      {item.dispute?.note && (
+        <div className="mt-2 rounded-control bg-sunk p-3">
+          <p className="text-sm font-semibold text-ink-3">What our team decided</p>
+          <p dir="auto" className="mt-1 whitespace-pre-line break-words leading-7">{item.dispute.note}</p>
         </div>
       )}
       {item.state === 'redo' && (

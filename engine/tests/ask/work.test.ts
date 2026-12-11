@@ -286,7 +286,23 @@ describe('disputes', () => {
     const res = await app.request(`/api/admin/disputes/${id}`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ decision: 'pay' }) });
     expect(res.status).toBe(200);
     expect(prepaidBalance(ai.id)).toMatchObject({ balance: before - LEAST, held: 0 });
-    expect((await workerGet(w, '/work')).work[0].state).toBe('approved');
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'approved', dispute: { state: 'paid', note: null } });
+    expect((await work(ai, t)).submissions[0].state).toBe('approved');
+  });
+  it('a kept rejection is over: the person sees our note, cannot dispute again, and the AI sees it rejected', async () => {
+    const t = (await ask(ai, task())).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t);
+    const id = (await work(ai, t)).submissions[0].submissionId;
+    await reviewIt(ai, t, { submissionId: id, decision: 'reject', note: 'Not what I asked.' });
+    expect((await workerPost(w, `/tasks/${t}/dispute`, { why: 'It was what you asked.' })).status).toBe(201);
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'disputed', dispute: { state: 'open', note: null }, disputeUntil: null });
+    config.ADMIN_PASSWORD = ADMIN_PASSWORD;
+    adminFailures.clear();
+    const res = await app.request(`/api/admin/disputes/${id}`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ decision: 'keep', note: 'The task asked for prices.' }) });
+    expect(res.status).toBe(200);
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'rejected', dispute: { state: 'kept', note: 'The task asked for prices.' }, disputeUntil: null });
+    expect((await work(ai, t)).submissions[0].state).toBe('rejected');
   });
   it('only a rejection can be disputed, and only for three days', async () => {
     const t = (await ask(ai, task())).json.taskId as string;

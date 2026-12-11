@@ -741,7 +741,8 @@ export interface AskPreviewRes {
   /** The fewest and the most people this question can take. */
   minWorkers: number;
   maxWorkers: number;
-  /** price + fee, times minWorkers and maxWorkers. */
+  /** price + fee, times minWorkers; and the most it can cost: only agreeing answers are paid, so a plain 3-person
+   *  question pays 3 at most though it may ask 5 (maxWorkers), and "buy until sure" pays maxWorkers at most. */
   minCost: number;
   maxCost: number;
   /** People online now who could take exactly this question (language, kind). */

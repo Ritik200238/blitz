@@ -437,7 +437,9 @@ export function previewAsk(input: AskInput): AskPreviewRes {
     minWorkers: plan.workers,
     maxWorkers: plan.maxWorkers,
     minCost: each * plan.workers,
-    maxCost: each * plan.maxWorkers,
+    // Only answers that agree are paid, and a plain question stops at its first majority: a 3-person question may
+    // ask 5 people but never pays more than 3. "Buy until sure" may pay everyone it asks, if they all agree.
+    maxCost: each * (plan.confidence ? plan.maxWorkers : input.workers),
     estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null }),
   };
 }

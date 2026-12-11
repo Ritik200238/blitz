@@ -98,8 +98,8 @@ describe('dryRun: what it would cost', () => {
     expect(r.json.estimate).toBeTruthy();
     expect(getDb().prepare('SELECT COUNT(*) AS n FROM tasks').get()).toEqual({ n: 0 });
   });
-  it('a plain 3-person question: 3 at least, 5 when they disagree', async () => {
-    expect((await ask(ai, { ...q, workers: 3, dryRun: true })).json).toMatchObject({ minWorkers: 3, maxWorkers: 5 });
+  it('a plain 3-person question: 3 at least, 5 when they disagree, but never more than 3 paid', async () => {
+    expect((await ask(ai, { ...q, workers: 3, dryRun: true })).json).toMatchObject({ minWorkers: 3, maxWorkers: 5, minCost: 3 * YES, maxCost: 3 * YES });
     expect((await ask(ai, { ...q, dryRun: true })).json).toMatchObject({ minWorkers: 1, maxWorkers: 1, maxCost: YES });
   });
 });

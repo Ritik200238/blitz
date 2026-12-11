@@ -130,6 +130,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     options: answerType === 'choice' ? parseJson<string[]>(t.options) : null,
     price: t.price,
     estSeconds: EST_SECONDS_BY_TYPE[answerType],
+    hourlyUsd: t.photo === 1 ? null : hourlyUsd(t.price, EST_SECONDS_BY_TYPE[answerType] * 1000, COINS[t.coin as CoinId]?.asDollarsPerCoin ?? usdPerCoin(t.coin as CoinId)),
     workersNeeded: t.workers_needed,
     fromAi: t.kind === 'ai',
     language: t.language !== null && Object.hasOwn(LANGUAGES, t.language) ? (t.language as LanguageCode) : null,

@@ -3,7 +3,7 @@
 // The price is on every row, so nobody starts work without knowing the pay.
 
 import type { TaskView } from '@/lib/contract';
-import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdOf } from '@/lib/format';
+import { ANSWER_TYPE_LABEL, SCREEN_COIN, usd, usdOf } from '@/lib/format';
 import { Money } from './ui/money';
 import { Spinner } from './ui/icons';
 import { TaskTags } from './task-tags';
@@ -14,10 +14,21 @@ interface TaskListProps {
   /** The task being opened (its row shows a spinner; the others wait). */
   openingId: string | null;
   onOpen(task: TaskView): void;
+  /** The hourly pay we aim for, in US dollars; shown above the list. */
+  minimumHourlyUsd?: number;
 }
 
-export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
+export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: TaskListProps) {
+  // Test points are not money: the hourly figure is what the usual time would earn at our dollar prices.
+  const atDollarPrices = SCREEN_COIN.usdPerCoin === null && SCREEN_COIN.id !== 'ckb';
   return (
+    <>
+    {minimumHourlyUsd !== undefined && tasks.some((t) => t.hourlyUsd !== null) && (
+      <p className="mb-3 text-sm leading-6 text-ink-2">
+        You see the pay and the usual time before you start. We aim for at least {usd(minimumHourlyUsd)} an hour
+        {atDollarPrices ? '; the hourly figures are at our dollar prices, test points are not money.' : '.'}
+      </p>
+    )}
     <ul className="divide-y-2 divide-line overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card">
       {tasks.map((task) => {
         const opening = openingId === task.id;
@@ -42,6 +53,8 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
                   <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-3">
                     <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
                     <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
+                    {/* The pay per hour, before anyone starts: nobody should find out afterwards. */}
+                    {task.hourlyUsd !== null && <span>about {usd(task.hourlyUsd)} an hour</span>}
                     {task.workersNeeded > 1 && (
                       <>
                         <span>paid when {task.workersNeeded} people agree</span>
@@ -66,6 +79,7 @@ export function TaskList({ tasks, rate, openingId, onOpen }: TaskListProps) {
         );
       })}
     </ul>
+    </>
   );
 }
 

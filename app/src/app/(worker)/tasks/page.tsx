@@ -49,7 +49,7 @@ function TasksFlow() {
   const [view, setView] = useState<View>({ name: 'list' });
   const [tasks, setTasks] = useState<TaskView[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
-  const [hidden, setHidden] = useState<Pick<TasksRes, 'nearHidden' | 'photoHidden' | 'levelHidden'> | null>(null);
+  const [hidden, setHidden] = useState<Pick<TasksRes, 'nearHidden' | 'photoHidden' | 'levelHidden' | 'minimumHourlyUsd'> | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
@@ -82,7 +82,7 @@ function TasksFlow() {
     try {
       const res = await withSession(() => api.tasks());
       setTasks(res.tasks);
-      setHidden({ nearHidden: res.nearHidden, photoHidden: res.photoHidden, levelHidden: res.levelHidden });
+      setHidden({ nearHidden: res.nearHidden, photoHidden: res.photoHidden, levelHidden: res.levelHidden, minimumHourlyUsd: res.minimumHourlyUsd });
       setListError(null);
     } catch (e) {
       // Paused, blocked and "server unreachable" each have their own message from the session state.
@@ -349,7 +349,7 @@ function TasksFlow() {
             ) : tasks.length === 0 ? (
               <NoTasks isJudge={worker.isJudge} />
             ) : (
-              <TaskList tasks={tasks} rate={rate} openingId={openingId} onOpen={open} />
+              <TaskList tasks={tasks} rate={rate} openingId={openingId} onOpen={open} minimumHourlyUsd={hidden?.minimumHourlyUsd} />
             )}
           </>
         )}

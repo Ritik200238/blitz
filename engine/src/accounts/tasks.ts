@@ -7,6 +7,7 @@ import { classCount, decideConfidence, decideConfidenceAtDeadline, type Confiden
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
 import { validateAnswer } from '../checks/validate.ts';
+import { config } from '../config.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
@@ -202,6 +203,7 @@ export function listTasks(w: WorkerRow): TasksRes {
     nearHidden,
     photoHidden,
     levelHidden,
+    minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
   };
 }
 

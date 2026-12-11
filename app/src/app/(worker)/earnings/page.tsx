@@ -25,8 +25,8 @@ import {
   HIDDEN_CHECK_MIN_SEEN,
   type EarningsView,
   type PaymentView,
-  type WorkerView, TRUST_LEVELS } from '@/lib/contract';
-import { amountParts, moneyNote, SCREEN_COIN, seconds, usd, usdOf, workTime } from '@/lib/format';
+  type WorkerView, LANGUAGES, TRUST_LEVELS } from '@/lib/contract';
+import { amountParts, ANSWER_TYPE_LABEL, moneyNote, SCREEN_COIN, seconds, usd, usdOf, workTime } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
 export default function EarningsPage() {
@@ -102,6 +102,7 @@ function Earnings() {
 
         <Hourly earnings={e} />
         <Trust worker={worker} />
+        <Skills worker={worker} />
         {worker.inviteCode && (
           <Card>
             <h2 className="text-2xl font-extrabold">Invite a friend</h2>
@@ -342,6 +343,45 @@ function Trust({ worker }: { worker: WorkerView }) {
         About 1 task in {HIDDEN_CHECK_EVERY} is a hidden check with a known answer. It is how we keep answers good without timers or
         typing tests. A wallet under {HIDDEN_CHECK_MIN_PERCENT}% after {HIDDEN_CHECK_MIN_SEEN} checks is closed for
         tasks.
+      </p>
+    </Card>
+  );
+}
+
+/** Skill by kind of task: what we think the next answer of that kind is worth. It decides how many people an AI has to ask. */
+function Skills({ worker }: { worker: WorkerView }) {
+  const skills = worker.skills;
+  return (
+    <Card>
+      <h2 className="text-2xl font-extrabold">Your skills</h2>
+      {skills.length === 0 ? (
+        <p className="mt-2 text-sm leading-6 text-ink-2">
+          Nothing measured yet. After a few checked answers you will see here how you do on each kind of task.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-3">
+          {skills.map((s) => (
+            <li key={`${s.kind}:${s.language ?? ''}`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="font-semibold">
+                  {s.kind === 'photo' ? 'Photo tasks' : ANSWER_TYPE_LABEL[s.kind]}
+                  {s.language !== null && <span className="font-normal text-ink-2"> · {LANGUAGES[s.language].name}</span>}
+                </span>
+                <span className="text-sm text-ink-2">
+                  <span className="text-base font-bold tabular-nums text-ink">{s.percent}%</span> · {s.checked} checked
+                </span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-sunk" aria-hidden="true">
+                <div className="h-full rounded-full bg-brand" style={{ width: `${s.percent}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-sm leading-6 text-ink-3">
+        The number is our estimate that your next answer of that kind is right. It comes from hidden checks and from
+        answers other people agreed with, and it starts near the average, so a few answers move it only a little. A
+        higher number means an AI needs fewer second opinions on your answer.
       </p>
     </Card>
   );

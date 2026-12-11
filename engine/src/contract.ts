@@ -395,6 +395,8 @@ export interface TaskView {
   options: string[] | null;
   price: number;
   estSeconds: number;
+  /** What this task pays per hour if it takes estSeconds, in US dollars. null: a photo task (no usual time), or a coin with no dollar value. */
+  hourlyUsd: number | null;
   /** How many workers must agree before pay (1 = paid right after the check). */
   workersNeeded: number;
   /** Asked by an AI (paid by that AI). Our own tasks and hidden checks are both false, so checks stay hidden. */
@@ -505,6 +507,8 @@ export interface TasksRes {
   photoHidden: number;
   /** Open better-paid tasks that need a higher trust level. */
   levelHidden: number;
+  /** The hourly pay we aim for, in US dollars (MINIMUM_HOURLY_USD). */
+  minimumHourlyUsd: number;
 }
 export interface StartRes { startedAt: number }
 /** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */

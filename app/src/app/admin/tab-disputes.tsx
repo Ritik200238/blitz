@@ -54,7 +54,7 @@ export function DisputesTab({ password, onProblem }: TabProps) {
                 <span className={`${PILL} ${d.state === 'open' ? 'bg-wait-soft text-wait' : d.state === 'paid' ? 'bg-money-soft text-money' : 'bg-sunk text-ink-2'}`}>{d.state === 'open' ? 'open' : d.state === 'paid' ? 'paid' : 'rejection kept'}</span>
                 <span className="text-xs text-ink-3">{dayAndClock(d.at)} · task <span className="font-mono">{d.taskId}</span></span>
               </p>
-              <p className="mt-2 font-semibold text-ink">{d.question}</p>
+              <p dir="auto" className="mt-2 font-semibold text-ink">{d.question}</p>
               {d.redo && (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   <Side title="First, they wrote" text={d.redo.text} />

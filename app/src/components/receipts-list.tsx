@@ -110,7 +110,7 @@ export function ReceiptsList() {
                   className="group flex items-start justify-between gap-4 px-1 py-4 hover:bg-sunk"
                 >
                   <span className="min-w-0">
-                    <span className="block break-words font-semibold">{p.question}</span>
+                    <span dir="auto" className="block break-words font-semibold">{p.question}</span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-4 text-sm text-ink-2">
                       <span>{p.answerType === 'text' ? `Written work, ${p.textChars ?? 0} characters` : `Answer: ${answerText(p.answer, p.answerType, p.options)}`}</span>
                       {p.paidAt !== null && <LocalTime ms={p.paidAt} style="short" />}

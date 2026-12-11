@@ -118,7 +118,7 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
   return (
     <li className="py-4 first:pt-1 last:pb-1">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <p className="min-w-0 flex-1 break-words font-bold leading-6">{item.question}</p>
+        <p dir="auto" className="min-w-0 flex-1 break-words font-bold leading-6">{item.question}</p>
         <Money units={item.price} rate={rate} unit="short" className="shrink-0 font-black text-brand" />
       </div>
       <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">

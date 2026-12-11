@@ -166,7 +166,7 @@ export function TasksTab({ password, onProblem }: { password: string; onProblem:
             {data.tasks.map((t) => (
               <li key={t.id} className="flex flex-wrap items-start justify-between gap-3 border-t border-line py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="font-medium text-ink">{t.question}</p>
+                  <p dir="auto" className="font-medium text-ink">{t.question}</p>
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
                     <span className={`${PILL} bg-sunk text-ink-2`}>{KIND_WORDS[t.kind]}</span>
                     {t.askedByDemoAi && <span className={`${PILL} bg-wait-soft text-wait`}>demo</span>}

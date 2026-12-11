@@ -241,7 +241,7 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
 
         <div className="border-t-2 border-sunk mt-6 pt-5">
           <p className="text-sm font-semibold text-ink-3">The question</p>
-          <p className="mt-1 break-words text-lg font-semibold leading-7">{p.question}</p>
+          <p dir="auto" className="mt-1 break-words text-lg font-semibold leading-7">{p.question}</p>
 
           <dl className={`mt-4 grid gap-3 ${ai !== null ? 'sm:grid-cols-2' : ''}`}>
             <div className="rounded-control bg-sunk p-3">

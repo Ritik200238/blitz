@@ -45,7 +45,7 @@ export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: T
               <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
                 <span className="min-w-0 flex-1">
                   <TaskTags task={task} className="mb-1.5" />
-                  <span className="line-clamp-2 break-words text-lg font-bold leading-6">{task.question}</span>
+                  <span dir="auto" className="line-clamp-2 break-words text-lg font-bold leading-6">{task.question}</span>
                   {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
                   {task.context && (
                     <span dir="auto" className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>

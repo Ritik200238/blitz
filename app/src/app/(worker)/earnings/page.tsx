@@ -453,7 +453,7 @@ function ReceiptList({ payments, rate }: { payments: PaymentView[]; rate: number
             className="group flex items-center gap-4 px-4 py-3 transition-colors duration-100 ease-out hover:bg-sunk/60 sm:px-5"
           >
             <span className="min-w-0 flex-1">
-              <span className="line-clamp-1 break-words font-medium leading-6">{p.question}</span>
+              <span dir="auto" className="line-clamp-1 break-words font-medium leading-6">{p.question}</span>
               <span className="flex flex-wrap items-center gap-x-2 text-sm text-ink-3">
                 {p.state === 'paid' ? (
                   <span className="inline-flex items-center gap-1 text-money">

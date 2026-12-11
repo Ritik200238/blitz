@@ -35,7 +35,7 @@ export function PhotosTab({ password, onProblem }: { password: string; onProblem
           {photos.map((p) => (
             <li key={p.id} className="flex flex-col gap-2 border border-line p-3">
               {p.deleted_at === null ? <AdminPhoto id={p.id} password={password} /> : <p className="grid aspect-[4/3] place-items-center bg-sunk text-sm text-ink-3">Deleted ({p.delete_reason})</p>}
-              <p className="text-sm text-ink">{p.question}</p>
+              <p dir="auto" className="text-sm text-ink">{p.question}</p>
               <p className="tabular-nums text-xs text-ink-3">{dayAndClock(p.created_at)}, {Math.round(p.bytes / 1000)} KB</p>
               {p.deleted_at === null && <button type="button" className={BTN_DANGER} onClick={() => void remove(p)}>Delete picture</button>}
             </li>

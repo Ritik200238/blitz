@@ -227,7 +227,7 @@ function TasksFlow() {
           {task.context && (
             <p dir="auto" className="mb-3 whitespace-pre-line break-words rounded-control bg-sunk p-4 leading-7">{task.context}</p>
           )}
-          <h2 className="break-words text-3xl font-extrabold leading-tight">{task.question}</h2>
+          <h2 dir="auto" className="break-words text-3xl font-extrabold leading-tight">{task.question}</h2>
           <p id="apply-label" className="mt-5 font-semibold">
             The AI picks who writes this one. In a line or two, why are you a good fit?
           </p>

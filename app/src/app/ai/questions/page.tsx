@@ -190,7 +190,7 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
         {q.purpose === 'signoff' ? 'Sign-off' : 'Question'}
         {lang && ` · ${lang}`} · <LocalTime ms={q.createdAt} style="short" />
       </p>
-      <p className="mt-1 break-words text-lg font-bold leading-6">{q.question}</p>
+      <p dir="auto" className="mt-1 break-words text-lg font-bold leading-6">{q.question}</p>
       {q.context && <p dir="auto" className="mt-1 line-clamp-2 break-words text-ink-2">{q.context}</p>}
 
       <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">

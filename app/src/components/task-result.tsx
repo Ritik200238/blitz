@@ -84,6 +84,22 @@ export function TaskResult({ task, res, answeredAt, onNext }: TaskResultProps) {
     );
   }
 
+  if (res.check === 'pending' && task.answerType === 'text') {
+    return (
+      <div className="anim-rise">
+        <Notice tone="wait" title="Sent. The AI is reading it.">
+          <p>
+            When it approves your work you are paid <Money units={task.price} rate={rate} className="font-semibold text-ink" /> that
+            second. It may ask you once to change something, with a note. If it does nothing, your work is approved by
+            itself after a day.
+          </p>
+          <p>You do not need to wait here. See how it stands under “Your written work” on the tasks page.</p>
+        </Notice>
+        {next}
+      </div>
+    );
+  }
+
   if (res.check === 'pending') {
     return (
       <div className="anim-rise">

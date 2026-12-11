@@ -1,14 +1,17 @@
 'use client';
 // One question with its answer buttons. Used by the test and by paid tasks, so they feel the same.
+// A written task (only where the server allows written work) gets a box to write in instead.
 
 import type { RefObject } from 'react';
 import type { AnswerValue, TaskView } from '@/lib/contract';
 import { AnswerPad } from './answer-pad';
+import { WritePad } from './write-pad';
 
 interface QuestionProps {
   task: TaskView;
-  value: AnswerValue | null;
-  onChange(value: AnswerValue | null): void;
+  /** A string only for a written task. */
+  value: AnswerValue | string | null;
+  onChange(value: AnswerValue | string | null): void;
   disabled?: boolean;
   sendRef?: RefObject<HTMLButtonElement | null>;
 }
@@ -43,18 +46,34 @@ export function Question({ task, value, onChange, disabled, sendRef }: QuestionP
           (opens OpenStreetMap).
         </p>
       )}
-      {/* A fresh pad for each question, so a number typed for one never leaks into the next. */}
+      {task.answerType === 'text' ? (
+        <WritePad
+          key={task.id}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(t) => onChange(t.trim() === '' ? null : t)}
+          disabled={disabled}
+          labelledBy={titleId}
+        />
+      ) : (
+      /* A fresh pad for each question, so a number typed for one never leaks into the next. */
       <AnswerPad
         key={task.id}
         type={task.answerType}
         options={task.options}
-        value={value}
+        value={typeof value === 'string' ? null : value}
         onChange={onChange}
         disabled={disabled}
         sendRef={sendRef}
         labelledBy={titleId}
         {...(signoff ? { yesNoLabels: ['Approve', 'Don’t approve'] as [string, string] } : {})}
       />
+      )}
+      {task.answerType === 'text' && (
+        <p className="text-sm leading-6 text-ink-3">
+          The AI reads what you write before it pays. It can approve it, ask you once to change something, or turn it
+          down with a reason. If it does nothing, your work is approved by itself after a day.
+        </p>
+      )}
       {signoff && (
         <p className="text-sm leading-6 text-ink-3">
           An AI is waiting for a person’s yes before it acts. Approve only if you would be happy to have it done this way.

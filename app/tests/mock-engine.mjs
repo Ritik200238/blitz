@@ -246,6 +246,8 @@ function taskView(t) {
     estSeconds: EST_SECONDS_BY_TYPE[t.answerType],
     hourlyUsd: null,
     workersNeeded: t.workersNeeded,
+    applyFirst: false,
+    applied: false,
   };
 }
 
@@ -657,6 +659,9 @@ route('POST', /^\/api\/worker\/sync$/, async ({ req }) => {
     paused: scenario.paused,
   };
 });
+
+// Written work is off in the mock: nobody has any.
+route('GET', /^\/api\/worker\/work$/, ({ req }) => (requireWorker(req), { work: [] }));
 
 route('GET', /^\/api\/worker\/payments$/, ({ req }) => {
   const w = requireWorker(req);

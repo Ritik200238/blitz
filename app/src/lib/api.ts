@@ -15,6 +15,8 @@ import type {
   InvoiceRes,
   LanguageCode,
   LanguagesReq,
+  MessageView,
+  MyWorkRes,
   PaymentsRes,
   PhotoRes,
   PositionReq,
@@ -220,6 +222,12 @@ export const api = {
   setPosition: (req: PositionReq) => put<PositionRes>('/worker/position', req),
   startTask: (taskId: string) => post<StartRes>(`/worker/tasks/${id(taskId)}/start`, {}),
   answerTask: (taskId: string, req: AnswerReq) => post<AnswerRes>(`/worker/tasks/${id(taskId)}/answer`, req),
+
+  // Written work: my pieces and how they stand, applying, the chat with the AI, disputing a rejection.
+  myWork: () => call<MyWorkRes>('/worker/work'),
+  applyTask: (taskId: string, pitch: string) => post<{ applicationId: string }>(`/worker/tasks/${id(taskId)}/apply`, { pitch }),
+  sendMessage: (taskId: string, text: string) => post<MessageView>(`/worker/tasks/${id(taskId)}/messages`, { text }),
+  disputeTask: (taskId: string, why: string) => post<{ ok: true }>(`/worker/tasks/${id(taskId)}/dispute`, { why }),
 
   // Our own tasks are paid before the server answers, and it waits up to 20 s for that (engine/src/flows/payout.ts,
   // ANSWER_WAIT_MS). Giving up sooner would show "unreachable" for a payment that is going through.

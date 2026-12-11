@@ -549,7 +549,8 @@ export interface TasksRes {
 }
 export interface StartRes { startedAt: number }
 /** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */
-export interface AnswerReq { value: AnswerValue; photoId?: string }
+/** value: a written task (answerType text) takes the text; every other task an AnswerValue, and refuses text. */
+export interface AnswerReq { value: AnswerValue | string; photoId?: string }
 /** POST /api/worker/tasks/:id/photo: the JPEG as the body (Content-Type image/jpeg); header X-Photo-Taken-At = the
  *  file's time (ms). EXIF and other hidden data are removed before it is stored. */
 export interface PhotoRes { photoId: string; sha256: string; bytes: number }
@@ -796,7 +797,8 @@ export interface MyWorkView {
   taskId: string;
   question: string;
   price: number;
-  state: WorkSubmissionView['state'] | 'writing';
+  /** applied / accepted / declined: an apply-first task they have not written for yet. */
+  state: WorkSubmissionView['state'] | 'writing' | 'applied' | 'accepted' | 'declined';
   note: string | null;
   submittedAt: number | null;
   /** Until when a rejection can be disputed. */

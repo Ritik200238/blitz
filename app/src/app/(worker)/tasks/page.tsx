@@ -10,6 +10,8 @@ import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
 import { LanguagePicker } from '@/components/language-picker';
 import { LockedTasks } from '@/components/locked-tasks';
+import { MyWork } from '@/components/my-work';
+import { WritePad } from '@/components/write-pad';
 import { RecoverLine } from '@/components/recover-line';
 import { PhotoCapture } from '@/components/photo-capture';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
@@ -21,7 +23,7 @@ import { ArrowLeftIcon, CheckIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import { type AnswerRes, type AnswerValue, type TasksRes, type TaskView } from '@/lib/contract';
+import { WORK_RULES, type AnswerRes, type AnswerValue, type TasksRes, type TaskView } from '@/lib/contract';
 import { LocationError, shareLocation } from '@/lib/location';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
@@ -30,7 +32,10 @@ const LIST_REFRESH_MS = 4_000;
 
 type View =
   | { name: 'list' }
-  | { name: 'play'; task: TaskView; value: AnswerValue | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null }
+  // value is a string only for a written task.
+  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null }
+  // A written task where the AI picks who writes: a short note about why you fit.
+  | { name: 'apply'; task: TaskView; pitch: string; sending: boolean; error: string | null }
   | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
 
 export default function TasksPage() {
@@ -108,6 +113,10 @@ function TasksFlow() {
 
   // ---- open a task ----
   const open = async (task: TaskView) => {
+    if (task.applyFirst && !task.applied) {
+      setView({ name: 'apply', task, pitch: '', sending: false, error: null });
+      return;
+    }
     setOpeningId(task.id);
     setOpenError(null);
     try {
@@ -142,6 +151,19 @@ function TasksFlow() {
       void refresh();
     } catch (e) {
       setView({ ...view, sending: false, error: e instanceof LocationError ? e.message : failureMessage(e) });
+    }
+  };
+
+  const sendApplication = async () => {
+    if (view.name !== 'apply' || view.sending || !view.pitch.trim()) return;
+    const { task, pitch } = view;
+    setView({ ...view, sending: true, error: null });
+    try {
+      await withSession(() => api.applyTask(task.id, pitch.trim()));
+      setTasks((list) => list?.map((t) => (t.id === task.id ? { ...t, applied: true } : t)) ?? null);
+      setView({ name: 'list' });
+    } catch (e) {
+      setView({ ...view, sending: false, error: failureMessage(e) });
     }
   };
 
@@ -186,6 +208,54 @@ function TasksFlow() {
     );
   }
 
+  // ---- applying for a written task ----
+  if (view.name === 'apply') {
+    const { task, pitch, sending, error } = view;
+    return (
+      <section aria-label="Apply">
+        <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
+          <ArrowLeftIcon className="size-4" />
+          All tasks
+        </Button>
+        <article className="mt-3 rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5 sm:p-7">
+          <TaskTags task={task} className="mb-3" countdown={false} />
+          {task.context && (
+            <p dir="auto" className="mb-3 whitespace-pre-line break-words rounded-control bg-sunk p-4 leading-7">{task.context}</p>
+          )}
+          <h2 className="break-words text-3xl font-extrabold leading-tight">{task.question}</h2>
+          <p id="apply-label" className="mt-5 font-semibold">
+            The AI picks who writes this one. In a line or two, why are you a good fit?
+          </p>
+          <div className="mt-2">
+            <WritePad
+              value={pitch}
+              onChange={(p) => setView((cur) => (cur.name === 'apply' ? { ...cur, pitch: p, error: null } : cur))}
+              disabled={sending}
+              labelledBy="apply-label"
+              max={WORK_RULES.noteMaxChars}
+              rows={3}
+              placeholder="For example: I live near a place like this and know it well."
+            />
+          </div>
+          {error && (
+            <Notice tone="bad" className="mt-4" title="Your application was not sent">
+              <p>{error}</p>
+            </Notice>
+          )}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-5">
+            <p className="text-sm leading-6 text-ink-2">
+              Pays <Money units={task.price} rate={rate} className="font-semibold text-ink" /> if the AI picks you and
+              approves your work.
+            </p>
+            <Button onClick={() => void sendApplication()} disabled={!pitch.trim()} busy={sending}>
+              Apply
+            </Button>
+          </div>
+        </article>
+      </section>
+    );
+  }
+
   // ---- one question ----
   if (view.name === 'play') {
     const { task, value, photoId, closed, sending, error } = view;
@@ -199,7 +269,7 @@ function TasksFlow() {
           <TaskTags task={task} className="mb-3" countdown={false} />
           <p className="mb-4 flex flex-wrap gap-x-4 text-sm text-ink-3">
             <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
-            <span>{task.photo ? 'needs a photo' : `about ${task.estSeconds} s`}</span>
+            <span>{task.photo ? 'needs a photo' : task.estSeconds >= 120 ? `about ${Math.round(task.estSeconds / 60)} min` : `about ${task.estSeconds} s`}</span>
             {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : <span>no time limit</span>}
           </p>
           <Question
@@ -233,7 +303,9 @@ function TasksFlow() {
             <p className="text-sm leading-6 text-ink-2">
               Pays <Money units={task.price} rate={rate} className="font-semibold text-ink" />
               <br />
-              {task.workersNeeded > 1
+              {task.answerType === 'text'
+                ? 'when the AI approves it, or by itself after a day'
+                : task.workersNeeded > 1
                 ? `when ${task.workersNeeded} people agree on the answer`
                 : stage === 'ready'
                   ? 'within about a second of passing the check'
@@ -267,6 +339,7 @@ function TasksFlow() {
       <div className="space-y-4">
         <RecoverLine />
         <SetupStrip />
+        <MyWork rate={rate} />
         <LanguagePicker />
 
         {justReady && (

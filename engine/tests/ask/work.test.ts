@@ -245,6 +245,7 @@ describe('applications', () => {
     const ap = await workerPost(w, `/tasks/${t}/apply`, { pitch: 'I live near a market like this and eat there weekly.' });
     expect(ap.status).toBe(201);
     expect((await workerPost(w, `/tasks/${t}/apply`, { pitch: 'again' })).status).toBe(409);
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ taskId: t, state: 'applied' });
     expect((await workerGet(w, '/tasks')).tasks.find((x: { id: string }) => x.id === t).applied).toBe(true);
     expect(getDb().prepare("SELECT COUNT(*) AS n FROM ai_events WHERE type = 'work.application'").get()).toEqual({ n: 1 });
 
@@ -252,6 +253,7 @@ describe('applications', () => {
     expect(app1).toMatchObject({ state: 'waiting', untrusted: true, pitch: expect.stringContaining('market') });
     const ok = await call('POST', `/ask/${t}/applications/${app1.applicationId}`, ai.headers, { decision: 'accept' });
     expect(await ok.json()).toMatchObject({ state: 'accepted' });
+    expect((await workerGet(w, '/work')).work[0].state).toBe('accepted');
     expect((await start(app, w, t)).status).toBe(200);
   });
 });

@@ -445,7 +445,28 @@ export function myWork(w: WorkerRow): MyWorkRes {
       messages: thread(a.task_id, w.id),
     };
   });
-  return { work };
+  // Apply-first tasks they applied to and have not started: how the application stands.
+  const applied = db
+    .prepare(
+      `SELECT ap.task_id, ap.state, ap.at, t.question, t.price FROM work_applications ap JOIN tasks t ON t.id = ap.task_id
+       WHERE ap.worker_id = ? AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = ap.task_id AND a.worker_id = ap.worker_id)
+       ORDER BY ap.at DESC LIMIT 20`,
+    )
+    .all(w.id) as { task_id: string; state: string; at: number; question: string; price: number }[];
+  const waiting = applied.map(
+    (ap): MyWorkView => ({
+      taskId: ap.task_id,
+      question: ap.question,
+      price: ap.price,
+      state: ap.state === 'waiting' ? 'applied' : (ap.state as 'accepted' | 'declined'),
+      note: null,
+      submittedAt: null,
+      disputeUntil: null,
+      receiptId: null,
+      messages: thread(ap.task_id, w.id),
+    }),
+  );
+  return { work: [...waiting, ...work] };
 }
 
 /** The redo the AI asked for, as the person sees it when they open the task again. */

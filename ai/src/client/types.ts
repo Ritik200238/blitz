@@ -29,7 +29,8 @@ export interface AskQuestion {
   language?: LanguageCode;
   /** 'signoff': ask a person to approve an action before you take it. answerType must be yes_no; true = approve. */
   purpose?: AskPurpose;
-  /** Sign-offs only: seconds people have to decide, 30 to 1800. Default 120. */
+  /** A sign-off: seconds people have to decide, 30 to 1800 (default 120). With needConfidence: how long people are
+   *  asked, 30 to 1800 (default 1800); then the best answer so far is the answer, with its real confidence. */
   deadlineSeconds?: number;
   /** The person must attach a photo taken for this question. Costs more; result.photos holds it. */
   photo?: boolean;
@@ -124,6 +125,8 @@ export interface Step {
   left?: number;
   reason?: Reason;
   ok?: boolean;
+  /** On 'waiting' for a "buy until sure" question: how sure the answers so far are, 0-1. */
+  confidence?: number;
   /** On 'asked': people online now, and the usual ms to a passed answer (absent when not known). */
   online?: number;
   usualMs?: number;

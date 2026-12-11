@@ -113,7 +113,7 @@ export interface AskRes {
   coin: CoinId;
 }
 export type AskStatusRes =
-  | { status: 'waiting'; answers: number; needed: number; toReview?: number }
+  | { status: 'waiting'; answers: number; needed: number; toReview?: number; confidence?: number; need?: number }
   | { status: 'payment_required'; offers: Offer[]; total: number }
   | { status: 'settled'; paid: number; receipts: string[] }
   | { status: 'expired' }

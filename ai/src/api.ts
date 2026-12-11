@@ -52,7 +52,7 @@ export interface Quote {
 }
 
 export type StatusReply =
-  | { kind: 'waiting'; answers: number; needed: number }
+  | { kind: 'waiting'; answers: number; needed: number; confidence?: number }
   /** Offers are passed on unchecked; the client checks each one before it pays. */
   | ({ kind: 'offers'; offers: unknown[]; total: number } & Sure)
   /** answers, photos, distances: only for a prepaid question (unchecked here; the client checks each one). */
@@ -197,7 +197,8 @@ export class BlitzApi {
     if (status === 202 && json.status === 'waiting') {
       const answers = count(json.answers);
       const needed = count(json.needed);
-      return answers === null || needed === null ? { kind: 'server_error' } : { kind: 'waiting', answers, needed };
+      const confidence = typeof json.confidence === 'number' && json.confidence >= 0 && json.confidence <= 1 ? json.confidence : undefined;
+      return answers === null || needed === null ? { kind: 'server_error' } : { kind: 'waiting', answers, needed, ...(confidence === undefined ? {} : { confidence }) };
     }
     if (status === 402 && json.status === 'payment_required') {
       const total = count(json.total);

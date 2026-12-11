@@ -52,7 +52,9 @@ export function describeStep(s: Step): string {
     case 'asked':
       return `Asked. Price: ${ckbText(s.price)} per person, ${s.workers ?? 1} ${s.workers === 1 ? 'person' : 'people'} needed.${speedText(s)}`;
     case 'waiting':
-      return `Waiting for a person... (${s.answers ?? 0} of ${s.needed ?? 1} answered)`;
+      return s.confidence === undefined
+        ? `Waiting for a person... (${s.answers ?? 0} of ${s.needed ?? 1} answered)`
+        : `${s.answers ?? 0} answered, ${Math.round(s.confidence * 100)}% sure so far: not sure enough, asking ${Math.max(1, (s.needed ?? 1) - (s.answers ?? 0))} more...`;
     case 'offer':
       return `Answer ready. The server asks ${ckbText(s.total)} for ${s.count ?? 1} answer${s.count === 1 ? '' : 's'}.`;
     case 'checked':

@@ -91,7 +91,11 @@ function questionProblem(q: AskQuestion): boolean {
     if (q.answerType !== 'yes_no') return true;
     const d = q.deadlineSeconds;
     if (d !== undefined && (!Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > SIGNOFF_DEADLINE.maxSeconds)) return true;
-  } else if (q.deadlineSeconds !== undefined) return true;
+  } else if (q.deadlineSeconds !== undefined) {
+    // "Buy until sure" may say how long people are asked (30 s to 30 min).
+    const d = q.deadlineSeconds;
+    if (q.needConfidence === undefined || !Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > 1800) return true;
+  }
   if (q.photo !== undefined && typeof q.photo !== 'boolean') return true;
   if (q.photo === true && q.purpose === 'signoff') return true;
   if (q.near !== undefined) {
@@ -195,10 +199,8 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (q.idempotencyKey !== undefined) req.idempotencyKey = q.idempotencyKey;
   if (q.guess !== undefined) req.guess = q.guess;
   if (q.language !== undefined) req.language = q.language;
-  if (q.purpose === 'signoff') {
-    req.purpose = 'signoff';
-    if (q.deadlineSeconds !== undefined) req.deadlineSeconds = q.deadlineSeconds;
-  }
+  if (q.purpose === 'signoff') req.purpose = 'signoff';
+  if (q.deadlineSeconds !== undefined) req.deadlineSeconds = q.deadlineSeconds;
   if (q.photo === true) req.photo = true;
   if (q.near !== undefined) req.near = { lat: q.near.lat, lng: q.near.lng, radiusM: q.near.radiusM };
   const wantPhoto = q.photo === true;
@@ -331,7 +333,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       if (reply.kind === 'waiting') {
         if (reply.answers !== lastAnswers) {
           lastAnswers = reply.answers;
-          emit('waiting', { answers: reply.answers, needed: reply.needed });
+          emit('waiting', { answers: reply.answers, needed: reply.needed, ...(reply.confidence === undefined ? {} : { confidence: reply.confidence }) });
         }
       } else if (reply.kind === 'expired') return no('expired');
       else if (reply.kind === 'no_agreement') return no('no_agreement');
@@ -411,7 +413,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
         if (reply.kind === 'waiting') {
           if (reply.answers !== lastAnswers) {
             lastAnswers = reply.answers;
-            emit('waiting', { answers: reply.answers, needed: reply.needed });
+            emit('waiting', { answers: reply.answers, needed: reply.needed, ...(reply.confidence === undefined ? {} : { confidence: reply.confidence }) });
           }
         } else if (reply.kind === 'expired') return no('expired');
         else if (reply.kind === 'no_agreement') return no('no_agreement');

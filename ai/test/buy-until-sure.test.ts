@@ -40,6 +40,23 @@ describe('needConfidence', () => {
     const r = await blitz.askHuman({ ...q, needConfidence: 0.95 }, { pollMs: 1 });
     expect(r).toMatchObject({ ok: true, answer: true, confidence: 0.75, confidenceReached: false, workers: 3, votes: 2 });
   });
+  it('a short deadline goes with it, and the wait says how sure it is so far', async () => {
+    const steps: { step: string; confidence?: number }[] = [];
+    let polls = 0;
+    const sent: Record<string, unknown>[] = [];
+    const fetchFake = (async (url: string | URL, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (init?.method === 'POST' && path === '/api/ask') { sent.push(JSON.parse(String(init.body)) as Record<string, unknown>); return reply(202, asked()); }
+      polls += 1;
+      return polls === 1 ? reply(202, { status: 'waiting', answers: 1, needed: 2, confidence: 0.75, need: 0.9 }) : reply(200, settled());
+    }) as typeof fetch;
+    const blitz = createAskHuman({ engineUrl: 'http://blitz.test', apiKey: 'k', limit: { maxPerPayment: 50_000, maxPerWindow: 100_000 }, maxFee: 0, fetch: fetchFake });
+    const r = await blitz.askHuman({ ...q, needConfidence: 0.9, deadlineSeconds: 120 }, { pollMs: 1, onStep: (s) => steps.push(s) });
+    expect(r.ok).toBe(true);
+    expect(sent[0]).toMatchObject({ needConfidence: 0.9, deadlineSeconds: 120 });
+    expect(steps.find((s) => s.step === 'waiting')).toMatchObject({ confidence: 0.75 });
+  });
   it('a plain question carries no confidence', async () => {
     const { blitz } = blitzWith({ ask: { taskId: 't_1', price: PRICE, workers: 1, coin: 'ckb', prepaid: true }, settled: { status: 'settled', prepaid: true, paid: PRICE, receipts: ['p_1'], answers: [false] } });
     const r = await blitz.askHuman(q, { pollMs: 1 });
@@ -54,6 +71,9 @@ describe('needConfidence', () => {
     [{ maxBudget: 900 }],
     [{ needConfidence: 0.9, maxBudget: 0 }],
     [{ idempotencyKey: 'short' }],
+    [{ deadlineSeconds: 120 }],
+    [{ needConfidence: 0.9, deadlineSeconds: 10 }],
+    [{ needConfidence: 0.9, deadlineSeconds: 4000 }],
   ])('refuses %j before anything leaves the program', async (extra) => {
     const { blitz, sent } = blitzWith({ ask: asked() });
     expect(await blitz.askHuman({ ...q, ...extra }, { pollMs: 1 })).toMatchObject({ ok: false, reason: 'bad_request' });

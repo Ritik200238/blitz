@@ -12,7 +12,8 @@ export function PhoneDemo() {
   return (
     <figure className="relative mx-auto w-full max-w-[24rem] pb-20 pt-20">
       {/* A soft yellow patch behind the phone. */}
-      <div className="absolute inset-x-0 bottom-6 top-12 -rotate-6 rounded-[40%_60%_55%_45%/50%_45%_55%_50%] bg-cream" aria-hidden="true" />
+      {/* Narrower on a phone: tilted, a full-width patch would stick out past the screen and let the page scroll sideways. */}
+      <div className="absolute inset-x-6 bottom-6 top-12 -rotate-6 rounded-[40%_60%_55%_45%/50%_45%_55%_50%] bg-cream sm:inset-x-0" aria-hidden="true" />
       <p className="absolute left-4 top-4 z-10 -rotate-6 font-hand text-2xl leading-none text-brand" aria-hidden="true">
         an AI is<br />asking you ↓
       </p>

@@ -1,6 +1,9 @@
+'use client';
 // "Buy until sure", shown: how sure the answers were after each person, against the target the AI set.
 // Used live on "Be the AI" and on every receipt of such a question. Numbers come from our server's records
 // (SureView): the page draws them, it never works anything out itself.
+
+import { useEffect, useRef, useState } from 'react';
 import type { SureView } from '@/lib/contract';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -23,8 +26,20 @@ function story(s: SureView, running: boolean): string {
 }
 
 export function SureMeter({ sure, running = false }: { sure: SureView; running?: boolean }) {
-  // Wide enough that the labels stay small on a phone and on a desktop alike.
-  const W = 440;
+  // Drawn at the width it really has, so its 12px labels stay 12px: a fixed drawing scaled down to a phone made
+  // them about 8px. 440 until the page has measured it.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(440);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(([e]) => {
+      const w = Math.round(e?.contentRect.width ?? 0);
+      if (w > 0) setW(Math.max(240, Math.min(w, 720)));
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const H = 150;
   const left = 40;
   const right = 12;
@@ -53,7 +68,8 @@ export function SureMeter({ sure, running = false }: { sure: SureView; running?:
           )}
         </span>
       </figcaption>
-      <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 w-full" role="img" aria-label={story(sure, running)}>
+      <div ref={box} className="mt-2">
+      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={story(sure, running)}>
         {[lo, (lo + 1) / 2, 1].map((c) => (
           <g key={c}>
             <line x1={left} x2={W - right} y1={y(c)} y2={y(c)} className="stroke-line" strokeWidth={1} />
@@ -80,6 +96,7 @@ export function SureMeter({ sure, running = false }: { sure: SureView; running?:
           );
         })}
       </svg>
+      </div>
       <p className="mt-1 text-sm text-ink-2">{story(sure, running)}</p>
       <p className="mt-1 text-xs text-ink-3">people asked, one at a time →</p>
     </figure>

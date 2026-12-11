@@ -10,6 +10,8 @@
 // Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
 // The answer itself never passes through here: it travels locked inside each offer and only the
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
+import { myQuestions } from '../flows/my-questions.ts';
+import type { MyQuestionsRes } from '../contract.ts';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { AskEstimate, AskPaidRes, AskPreviewRes, AskRes, AskStatusRes } from '../contract.ts';
@@ -45,6 +47,13 @@ askRoutes.post('/', async (c) => {
 });
 
 // Public: no key needed. Counts and times only, nothing about any one person or question.
+// This key's own questions, newest first.
+askRoutes.get('/', (c) => {
+  const client = requireAiClient(c);
+  expireOverdueAsks();
+  return c.json<MyQuestionsRes>({ questions: myQuestions(client.id) });
+});
+
 askRoutes.get('/estimate', (c) => {
   const type = c.req.query('type');
   if (type !== undefined && !isAnswerTypeParam(type)) return fail(400, 'bad_type', 'type must be yes_no, choice or number.');

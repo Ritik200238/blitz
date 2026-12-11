@@ -1,0 +1,68 @@
+// What one AI key can look back on: its questions (GET /api/ask) and every change to its balance (GET /api/prepaid).
+// Only the key's own rows. An answer shows only once it is paid: before that it is locked to the AI's payment.
+import type { AnswerType, AnswerValue, AskPurpose, LanguageCode, MyQuestionView, PrepaidMoveView } from '../contract.ts';
+import { getDb } from '../db.ts';
+import { parseJson } from '../util.ts';
+import { prepaidAnswers } from './prepaid.ts';
+
+const LIMIT = 50;
+
+interface Row {
+  id: string; question: string; context: string | null; answer_type: string; options: string | null; language: string | null;
+  purpose: string | null; state: string; created_at: number; settled_at: number | null; price: number; fee: number;
+  prepaid: number; workers_needed: number; need_confidence: number | null; confidence: number | null;
+  confidence_reached: number | null; asked: number | null; ai_guess: string | null;
+}
+
+export function myQuestions(aiClientId: string): MyQuestionView[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT id, question, context, answer_type, options, language, purpose, state, created_at, settled_at, price, fee, prepaid,
+              workers_needed, need_confidence, confidence, confidence_reached, asked, ai_guess
+       FROM tasks WHERE kind = 'ai' AND ai_client_id = ? ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(aiClientId, LIMIT) as Row[];
+  const paidOf = db.prepare(
+    `SELECT a.value, p.id, p.amount, p.payer, p.fee FROM payments p JOIN answers a ON a.id = p.answer_id
+     WHERE p.task_id = ? AND p.state = 'paid' AND p.payer = 'ai' AND p.amount > 0 AND a.check_state = 'passed' ORDER BY a.submitted_at`,
+  );
+  return rows.map((t) => {
+    // A prepaid key paid when its balance was charged: it has its answers even while our hub is still paying the person.
+    const pre = t.prepaid === 1 ? prepaidAnswers(t.id) : null;
+    const paid = paidOf.all(t.id) as { value: string | null; id: string; amount: number; payer: string; fee: number | null }[];
+    return {
+      taskId: t.id,
+      question: t.question,
+      context: t.context,
+      answerType: t.answer_type as AnswerType,
+      options: t.answer_type === 'choice' ? parseJson<string[]>(t.options) : null,
+      language: t.language as LanguageCode | null,
+      purpose: (t.purpose === 'signoff' ? 'signoff' : 'question') as AskPurpose,
+      state: t.state,
+      createdAt: t.created_at,
+      settledAt: t.settled_at,
+      price: t.price,
+      fee: t.fee,
+      prepaid: t.prepaid === 1,
+      workersNeeded: t.workers_needed,
+      needConfidence: t.need_confidence,
+      confidence: t.confidence,
+      confidenceReached: t.confidence_reached === null ? null : t.confidence_reached === 1,
+      asked: t.asked,
+      answers: pre ? pre.values : paid.filter((p) => p.value !== null).map((p) => parseJson<AnswerValue>(p.value!) as AnswerValue),
+      // A prepaid key: what came off its balance. Its own node: the price plus the fee Fiber recorded.
+      paid: pre ? pre.charged : paid.reduce((sum, p) => sum + p.amount + (p.fee ?? 0), 0),
+      receipts: pre ? pre.receipts : paid.map((p) => p.id),
+      guess: t.ai_guess === null ? null : (parseJson<AnswerValue>(t.ai_guess) as AnswerValue),
+    };
+  });
+}
+
+export function prepaidMoves(aiClientId: string): PrepaidMoveView[] {
+  return (
+    getDb()
+      .prepare('SELECT kind, amount, coin, task_id, payment_id, note, at FROM prepaid_moves WHERE ai_client_id = ? ORDER BY at DESC, id DESC LIMIT ?')
+      .all(aiClientId, LIMIT) as { kind: PrepaidMoveView['kind']; amount: number; coin: string; task_id: string | null; payment_id: string | null; note: string | null; at: number }[]
+  ).map((m) => ({ kind: m.kind, amount: m.amount, coin: m.coin, taskId: m.task_id, paymentId: m.payment_id, note: m.note, at: m.at }));
+}

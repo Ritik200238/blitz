@@ -676,6 +676,50 @@ export interface PrepaidRes {
   topupMinCoins: number;
   topupMaxCoins: number;
   topups: TopupView[];
+  /** Every change to the balance, newest first (the last 50): top-ups, grants, and what each paid answer cost. */
+  moves: PrepaidMoveView[];
+}
+/** One change to a prepaid balance. amount is positive; a spend takes it away. */
+export interface PrepaidMoveView {
+  kind: 'topup' | 'grant' | 'spend';
+  amount: number;
+  coin: string;
+  taskId: string | null;
+  paymentId: string | null;
+  note: string | null;
+  at: number;
+}
+/** GET /api/ask: this key's questions, newest first (the last 50). */
+export interface MyQuestionsRes { questions: MyQuestionView[] }
+export interface MyQuestionView {
+  taskId: string;
+  question: string;
+  context: string | null;
+  answerType: AnswerType;
+  options: string[] | null;
+  language: LanguageCode | null;
+  purpose: AskPurpose;
+  /** open | answered | settled | expired | cancelled | no_agreement */
+  state: string;
+  createdAt: number;
+  settledAt: number | null;
+  /** Per person, and our fee on top of it. */
+  price: number;
+  fee: number;
+  prepaid: boolean;
+  /** People asked for (1 or 3), or for buy-until-sure the fewest. */
+  workersNeeded: number;
+  needConfidence: number | null;
+  /** Buy until sure, once decided: how sure, from how many people, and whether the target was met. */
+  confidence: number | null;
+  confidenceReached: boolean | null;
+  asked: number | null;
+  /** The paid answers, in the order they came in. Empty until paid: an unpaid answer stays locked. */
+  answers: AnswerValue[];
+  /** What was paid in all, our fee included, and the receipt of each paid answer. */
+  paid: number;
+  receipts: string[];
+  guess: AnswerValue | null;
 }
 export interface TopupView {
   id: string;

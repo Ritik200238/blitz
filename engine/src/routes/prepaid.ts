@@ -4,6 +4,7 @@
 //   POST /api/prepaid/topup    { amount } in whole coins -> an invoice       -> 201 TopupRes
 //
 // Every call needs `Authorization: Bearer <api key>`. A key that pays with its own node gets 409 on top-up.
+import { prepaidMoves } from '../flows/my-questions.ts';
 import { Hono } from 'hono';
 import type { PrepaidRes, TopupRes } from '../contract.ts';
 import { UNITS_PER_COIN } from '../contract.ts';
@@ -29,6 +30,7 @@ prepaidRoutes.get('/', (c) => {
     topupMinCoins: TOPUP_MIN_COINS,
     topupMaxCoins: TOPUP_MAX_COINS,
     topups: recentTopups(client.id),
+    moves: prepaidMoves(client.id),
   });
 });
 

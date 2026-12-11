@@ -105,6 +105,19 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
   const at = now();
   if (at - startedAt < MIN_WRITE_MS) return fail(409, 'too_fast', 'Please read the task and write your answer yourself.');
   const db = getDb();
+  // Held time ran out and others filled every place meanwhile: taking this too would pay one place twice.
+  if (at - startedAt >= PHOTO_CLAIM_MS) {
+    const c = db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state IN ('pending', 'passed')) AS taken,
+           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND started_at > @cut) AS writing`,
+      )
+      .get({ t: task.id, w: w.id, cut: at - PHOTO_CLAIM_MS }) as { taken: number; writing: number };
+    if (c.taken + c.writing >= task.workers_needed) {
+      return fail(409, 'place_taken', 'Your held time ran out and someone else took this place meanwhile. Copy your text if you want to keep it.');
+    }
+  }
   db.transaction(() => {
     if (photo) {
       const used = db.prepare('UPDATE photos SET answer_id = ? WHERE id = ? AND answer_id IS NULL AND data IS NOT NULL').run(answerId, photo.id);
@@ -170,6 +183,11 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
 function approve(task: TaskRow, a: WorkAnswer, by: 'ai' | 'auto' | 'team'): string {
   const db = getDb();
   const at = now();
+  // Never more paid places than the AI asked (and held) for. A dispute our team pays is held on its own.
+  if (by !== 'team') {
+    const { passed } = db.prepare("SELECT COUNT(*) AS passed FROM answers WHERE task_id = ? AND check_state = 'passed'").get(task.id) as { passed: number };
+    if (passed >= task.workers_needed) return fail(409, 'places_full', 'Every place on this task is already paid.');
+  }
   db.prepare("UPDATE answers SET check_state = 'passed', check_reason = NULL, reviewed_at = ? WHERE id = ?").run(at, a.id);
   const p = createPayment({ answerId: a.id, workerId: a.worker_id, taskId: task.id, taskKind: 'ai', price: task.price });
   // createPayment charges a prepaid key only while the task runs; approved work is always the AI's to pay.
@@ -249,9 +267,19 @@ export function workStep(at: number = now()): number {
   for (const a of late) {
     db.transaction(() => {
       const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(a.tid) as TaskRow;
-      if (a.check_reason === REVIEW) approve(task, a, 'auto');
-      else {
-        db.prepare("UPDATE answers SET check_state = 'failed', check_reason = ?, reviewed_at = ? WHERE id = ?").run(REDO_EXPIRED, at, a.id);
+      const { passed } = db.prepare("SELECT COUNT(*) AS passed FROM answers WHERE task_id = ? AND check_state = 'passed'").get(task.id) as { passed: number };
+      if (a.check_reason === REVIEW && passed < task.workers_needed) approve(task, a, 'auto');
+      else if (a.check_reason === REVIEW) {
+        // Cannot happen with the place checks on sending; if it does, it is our team's to look at, not a silent payment.
+        db.prepare("UPDATE answers SET check_state = 'failed', check_reason = 'places_full', reviewed_at = ? WHERE id = ?").run(at, a.id);
+        logEvent('work.places_full', { workerId: a.worker_id, taskId: task.id });
+      } else {
+        db.prepare("UPDATE answers SET check_state = 'failed', check_reason = ?, review_note = ?, reviewed_at = ? WHERE id = ?").run(
+          REDO_EXPIRED,
+          'No new version came within a day of the request.',
+          at,
+          a.id,
+        );
         logEvent('work.redo_expired', { workerId: a.worker_id, taskId: task.id });
       }
       finishIfDone(task.id);
@@ -282,8 +310,8 @@ export function dispute(w: WorkerRow, taskId: string, body: Record<string, unkno
   const why = cleanText(body.why, WORK_RULES.noteMaxChars, 'Your reason', 'bad_why');
   const db = getDb();
   const a = db.prepare('SELECT * FROM answers WHERE task_id = ? AND worker_id = ?').get(taskId, w.id) as WorkAnswer | undefined;
-  if (!a || a.check_state !== 'failed' || (a.check_reason !== REJECTED && a.check_reason !== REDO_EXPIRED)) {
-    return fail(409, 'not_rejected', 'Only work that was rejected can be disputed.');
+  if (!a || a.check_state !== 'failed' || a.check_reason !== REJECTED) {
+    return fail(409, 'not_rejected', 'Only work the AI rejected can be disputed.');
   }
   if ((a.reviewed_at ?? 0) + WORK_RULES.disputeWindowMs < now()) return fail(409, 'too_late', `A rejection can be disputed for ${WORK_RULES.disputeWindowMs / 3600_000} hours.`);
   const done = db.prepare('INSERT OR IGNORE INTO work_disputes (answer_id, task_id, worker_id, why, at) VALUES (?, ?, ?, ?, ?)').run(a.id, taskId, w.id, why, now());
@@ -432,7 +460,7 @@ export function myWork(w: WorkerRow): MyWorkRes {
     .all(w.id) as (WorkAnswer & { question: string; price: number; receipt: string | null; disputed: number | null })[];
   const work = rows.map((a): MyWorkView => {
     const state = a.check_state === 'started' ? 'writing' : stateOf(a, a.disputed === 1);
-    const canDispute = state === 'rejected' && a.reviewed_at !== null && a.reviewed_at + WORK_RULES.disputeWindowMs > now();
+    const canDispute = state === 'rejected' && a.check_reason === REJECTED && a.reviewed_at !== null && a.reviewed_at + WORK_RULES.disputeWindowMs > now();
     return {
       taskId: a.task_id,
       question: a.question,
@@ -448,17 +476,18 @@ export function myWork(w: WorkerRow): MyWorkRes {
   // Apply-first tasks they applied to and have not started: how the application stands.
   const applied = db
     .prepare(
-      `SELECT ap.task_id, ap.state, ap.at, t.question, t.price FROM work_applications ap JOIN tasks t ON t.id = ap.task_id
+      `SELECT ap.task_id, ap.state, ap.at, t.question, t.price, t.state AS task_state FROM work_applications ap JOIN tasks t ON t.id = ap.task_id
        WHERE ap.worker_id = ? AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = ap.task_id AND a.worker_id = ap.worker_id)
        ORDER BY ap.at DESC LIMIT 20`,
     )
-    .all(w.id) as { task_id: string; state: string; at: number; question: string; price: number }[];
+    .all(w.id) as { task_id: string; state: string; at: number; question: string; price: number; task_state: string }[];
   const waiting = applied.map(
     (ap): MyWorkView => ({
       taskId: ap.task_id,
       question: ap.question,
       price: ap.price,
-      state: ap.state === 'waiting' ? 'applied' : (ap.state as 'accepted' | 'declined'),
+      // A task that ended before the AI decided: nobody was picked.
+      state: ap.task_state !== 'open' ? (ap.state === 'accepted' ? 'accepted' : 'declined') : ap.state === 'waiting' ? 'applied' : (ap.state as 'accepted' | 'declined'),
       note: null,
       submittedAt: null,
       disputeUntil: null,

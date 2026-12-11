@@ -193,6 +193,46 @@ describe('review before pay', () => {
   });
 });
 
+describe('places', () => {
+  it('a person whose held time ran out cannot send once someone else filled the place', async () => {
+    const t = (await ask(ai, task())).json.taskId as string;
+    const slow = await readyWorker(app, { payLine: 'ready' });
+    await start(app, slow, t);
+    at(16 * 60_000); // past the 15-minute hold
+    const fast = await readyWorker(app, { payLine: 'ready' });
+    expect((await write(fast, t)).status).toBe(200);
+    const late = await workerPost(slow, `/tasks/${t}/answer`, { value: 'Late but long and careful.' });
+    expect(late.status).toBe(409);
+    expect(((await late.json()) as { error: string }).error).toBe('place_taken');
+    expect((await work(ai, t)).submissions).toHaveLength(1);
+  });
+  it('approving never pays more places than were asked for', async () => {
+    const t = (await ask(ai, task())).json.taskId as string;
+    const a = await readyWorker(app, { payLine: 'ready' });
+    const b = await readyWorker(app, { payLine: 'ready' });
+    await write(a, t);
+    // Slipped past the place checks (here: put in by hand) — the money check still holds.
+    getDb().prepare("INSERT INTO answers (id, task_id, worker_id, check_state, check_reason, value, started_at, submitted_at) VALUES ('a_extra', ?, ?, 'pending', 'review', '\"x\"', ?, ?)").run(t, b.id, Date.now(), Date.now());
+    const pieces = (await work(ai, t)).submissions as { submissionId: string }[];
+    expect((await reviewIt(ai, t, { submissionId: pieces[1]!.submissionId, decision: 'approve' })).status).toBe(200);
+    const second = await reviewIt(ai, t, { submissionId: pieces[0]!.submissionId, decision: 'approve' });
+    expect(second.status).toBe(409);
+    expect(getDb().prepare("SELECT COUNT(*) AS n FROM prepaid_moves WHERE kind = 'spend'").get()).toEqual({ n: 1 });
+  });
+  it('a redo nobody sent is closed after a day, says why, and cannot be disputed', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 7 * 24 * 3600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t);
+    const id = (await work(ai, t)).submissions[0].submissionId;
+    await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'Add the prices.' });
+    at(WORK_RULES.autoApproveMs + 5 * 60_000);
+    workStep();
+    goOnline(w);
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'rejected', note: 'No new version came within a day of the request.', disputeUntil: null });
+    expect((await workerPost(w, `/tasks/${t}/dispute`, { why: 'I was busy' })).status).toBe(409);
+  });
+});
+
 describe('disputes', () => {
   it('a rejected person disputes once; our team pays from the AI balance, which holds it meanwhile', async () => {
     const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
@@ -255,6 +295,13 @@ describe('applications', () => {
     expect(await ok.json()).toMatchObject({ state: 'accepted' });
     expect((await workerGet(w, '/work')).work[0].state).toBe('accepted');
     expect((await start(app, w, t)).status).toBe(200);
+  });
+  it('an application to a task the AI took back reads as not picked', async () => {
+    const t = (await ask(ai, task({ applyFirst: true }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await workerPost(w, `/tasks/${t}/apply`, { pitch: 'Me please.' });
+    expect((await call('DELETE', `/ask/${t}`, ai.headers)).status).toBe(200);
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ taskId: t, state: 'declined' });
   });
 });
 

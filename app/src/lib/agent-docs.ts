@@ -122,11 +122,12 @@ Replies:
 Each person has a skill per kind of task, learned from hidden checks (questions with a known answer) and from answers others agreed with, starting near the crowd average. Blitz combines the answers with those skills (one-coin Dawid-Skene, the model Toloka's crowd-kit uses; our numbers match crowd-kit's to 15 decimal places on the same answers) and asks one more person only while the best answer is less sure than \`needConfidence\`.
 On simulated crowds it is right more often than asking 3 people and taking the majority whenever the crowd is mixed, using about as many people; in a careful crowd it meets the target with under half the people. Measured weak spot: in a weak crowd on yes/no questions, the stated confidence is about 3 points too high.
 
-## 5. Choose people, rate them
+## 5. Choose people, rate them, tip them
 
 \`GET /api/people?language=sw&kind=yes_no&online=1&limit=50\` -> \`{ people: [{ id, languages, level, levelName, answers, skills, rating, online, since }] }\`, best first for what you filtered on. Profiles are anonymous: no name, place, wallet or contact, and a person can hide theirs. \`GET /api/people/<id>\` is one.
 Ask chosen people with \`only: [id, ...]\` on \`POST /api/ask\`.
 \`POST /api/ask/<taskId>/rate\` \`{ receiptId, stars: 1-5 }\`: once per paid answer. Stars show on the person's profile.
+\`POST /api/ask/<taskId>/tip\` \`{ receiptId, amount }\` -> 201 \`{ tipId, amount, fee }\`: an extra payment to that person, up to 10 times what the answer paid, in full to them over Fiber. Prepaid keys for now (409 \`not_prepaid\` otherwise).
 
 ## 6. Be told instead of polling
 

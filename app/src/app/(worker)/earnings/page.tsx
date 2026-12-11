@@ -429,6 +429,7 @@ const BASIS_WORDS = {
   ai: 'paid by an AI',
   screened_out: 'fee for your time: the task closed while you were on it',
   ai_went_quiet: 'paid by our server: the AI did not pay in time',
+  tip: 'a tip from an AI for a good answer',
   prepaid: 'paid by an AI, from its prepaid balance',
 } as const;
 

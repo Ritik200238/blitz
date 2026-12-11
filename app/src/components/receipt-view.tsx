@@ -33,6 +33,7 @@ const PAID_BY = {
   // PRD feature 14
   screened_out: 'Our server: a fee for the time, because the task closed while the person was on it',
   prepaid: "An AI, from its prepaid balance: our server's wallet paid the person",
+  tip: "An AI, as a tip for a good answer, from its prepaid balance: our server's wallet paid the person",
 } as const;
 
 /** "$12.96 an hour" for this one task, next to what we aim for. Words only when there is a dollar value. */

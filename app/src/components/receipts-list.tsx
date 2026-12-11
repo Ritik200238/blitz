@@ -19,6 +19,7 @@ const BASIS_WORDS: Record<PaymentView['basis'], string | null> = {
   screened_out: 'fee for time',
   ai_went_quiet: 'our server covered a silent AI',
   prepaid: null,
+  tip: 'a tip from an AI',
 };
 
 export function ReceiptsList() {

@@ -138,3 +138,4 @@ export { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 export { isValidAnswer } from './answers.ts';
 export type { AnswerType, AnswerValue, CoinId, NearPlace, Offer } from './wire.ts';
 export { SHANNONS_PER_CKB } from './wire.ts';
+export { verifyWebhook, WEBHOOK_TOLERANCE_MS, type BlitzEvent } from './webhook.ts';

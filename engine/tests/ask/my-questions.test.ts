@@ -61,7 +61,7 @@ describe('an AI paying from its own node', () => {
     expect((await status(ai, t)).json).toMatchObject({ status: 'settled', paid: YES + hubFee, fee: hubFee });
     expect((await mine(ai)).questions[0]).toMatchObject({ state: 'settled', answers: [true], paid: YES + hubFee, feesPaid: hubFee, receipts: [a.paymentId] });
     // A receipt recorded before fees were stored is filled in from the rate saved with it, once.
-    getDb().prepare('UPDATE payments SET fee = NULL WHERE id = ?').run(a.paymentId);
+    getDb().prepare('UPDATE payments SET fee = NULL, paid_at = ? WHERE id = ?').run(Date.UTC(2026, 11, 10), a.paymentId);
     expect(fillMissingFees(getDb())).toBe(1);
     expect(getDb().prepare('SELECT fee FROM payments WHERE id = ?').get(a.paymentId)).toEqual({ fee: hubFee });
     expect(fillMissingFees(getDb())).toBe(0);

@@ -748,27 +748,29 @@ export interface AskStatus {
 }
 
 /** For a "buy until sure" question that has been decided: how sure, from how many people. And our fee on the paid answers, when there is one. */
-function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number } {
+function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number } {
   const t = getDb()
     .prepare('SELECT need_confidence, confidence, confidence_reached, asked FROM tasks WHERE id = ?')
     .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null } | undefined;
-  if (!t) return {};
+  if (!t || t.need_confidence === null || t.confidence === null || t.confidence_reached === null) return {};
+  return { confidence: Math.round(t.confidence * 10_000) / 10_000, confidenceReached: t.confidence_reached === 1, asked: t.asked ?? 0 };
+}
+
+/** For a settled reply only: the part of `paid` that was fees, when there was any (prepaid.ts feesPaid). */
+function feeOf(taskId: string): { fee?: number } {
   const fees = feesPaid(taskId);
-  const fee = fees > 0 ? { fee: fees } : {};
-  if (t.need_confidence === null || t.confidence === null || t.confidence_reached === null) return fee;
-  return {
-    ...fee, confidence: Math.round(t.confidence * 10_000) / 10_000, confidenceReached: t.confidence_reached === 1, asked: t.asked ?? 0 };
+  return fees > 0 ? { fee: fees } : {};
 }
 
 function settledStatus(taskId: string): AskStatus {
   const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
   if (task?.prepaid === 1) {
     const done = prepaidAnswers(taskId);
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(taskId) } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(taskId), ...feeOf(taskId) } };
   }
   // What it paid in all, as on a prepaid question: the prices and the fee our hub took to forward them.
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
-  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0) + feesPaid(taskId), receipts: paid.map((p) => p.id), ...confidenceOf(taskId) } };
+  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0) + feesPaid(taskId), receipts: paid.map((p) => p.id), ...confidenceOf(taskId), ...feeOf(taskId) } };
 }
 
 /**
@@ -807,7 +809,7 @@ function workStatus(task: AskTaskRow): AskStatus {
   finishIfDone(task.id);
   const t = getDb().prepare('SELECT state FROM tasks WHERE id = ?').get(task.id) as { state: string };
   const done = prepaidAnswers(task.id);
-  if (t.state === 'settled') return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, prepaid: true } };
+  if (t.state === 'settled') return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, prepaid: true, ...feeOf(task.id) } };
   if (t.state !== 'open' && t.state !== 'answered') return { http: 410, body: { status: 'expired' } };
   const c = getDb()
     .prepare(
@@ -841,7 +843,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
         .run(now(), task.id);
       if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
     }
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(task.id) } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(task.id), ...feeOf(task.id) } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
     if (settleChargedPrepaid(task)) return settledStatus(task.id);

@@ -943,6 +943,7 @@ export interface TopupView {
 /** POST /api/prepaid/topup { amount: whole coins } */
 export interface TopupRes { topup: TopupView }
 export interface AskPaidReq { proofs: { paymentHash: string; preimage: string }[] }
-export interface AskPaidRes { status: 'settled'; paid: number; receipts: string[] }
+/** paid: what was paid in all, fees included; fee (only when above 0): the part of it that was fees. */
+export interface AskPaidRes { status: 'settled'; paid: number; receipts: string[]; fee?: number }
 
 export interface ApiError { error: string; message: string }

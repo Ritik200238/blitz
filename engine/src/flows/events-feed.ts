@@ -96,7 +96,7 @@ export function isPrivateAddress(ip: string): boolean {
     const zeros = (from: number, to: number) => w.slice(from, to).every((x) => x === 0);
     const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
     if (zeros(0, 5) && w[5] === 0xffff) return isPrivateAddress(v4(w[6]!, w[7]!)); // ::ffff:a.b.c.d, an IPv4 address
-    if (w[0] === 0) return true; // ::, ::1, ::a.b.c.d, ::ffff:0:a.b.c.d (translated): all of ::/8 is reserved
+    if (w[0] === 0) return true; // 0::/16 (::, ::1, ::a.b.c.d, ::ffff:0:a.b.c.d): reserved, no public server there
     if (w[0] === 0x64 && w[1] === 0xff9b) return !zeros(2, 6) || isPrivateAddress(v4(w[6]!, w[7]!)); // NAT64 to IPv4
     if (w[0] === 0x2002) return isPrivateAddress(v4(w[1]!, w[2]!)); // 6to4 carries an IPv4 address
     if (w[0] === 0x2001 && (w[1] === 0 || w[1] === 0xdb8)) return true; // Teredo tunnels, documentation

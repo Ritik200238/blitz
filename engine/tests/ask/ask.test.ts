@@ -167,8 +167,9 @@ describe('status', () => {
     const partial = await paid(ai, id, [a]);
     expect(partial.status).toBe(402); // one worker still unpaid
     expect(partial.json.offers).toHaveLength(1);
+    expect(partial.json).not.toHaveProperty('fee'); // a 402 has no "paid", so no fee beside "total"
     expect(taskRow(id).state).toBe('open');
-    expect((await paid(ai, id, [b])).json).toMatchObject({ status: 'settled', paid: 2 * (YES + HUB) });
+    expect((await paid(ai, id, [b])).json).toMatchObject({ status: 'settled', paid: 2 * (YES + HUB), fee: 2 * HUB });
     expect(taskRow(id).state).toBe('settled');
   });
 

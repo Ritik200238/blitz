@@ -53,14 +53,14 @@ export function ReceiptsList() {
     <div className="min-h-dvh">
       <SiteHeader />
 
-      <main className="mx-auto max-w-3xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
+      <main id="main" className="mx-auto max-w-3xl px-4 pb-20 pt-8 sm:px-6 sm:pt-12">
         <h1 className="text-5xl font-extrabold">Every paid task</h1>
         <p className="mt-2 leading-7 text-ink-2">
           Each one was a real Fiber payment to a person&rsquo;s browser wallet, in test money. Open any of them to
           see the receipt and check it in your own browser.
         </p>
 
-        <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
+        <label className="mt-5 inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
           <input
             type="checkbox"
             className="size-4 accent-[var(--color-brand)]"
@@ -70,17 +70,16 @@ export function ReceiptsList() {
           Real people only (leave out our demo robot)
         </label>
 
-        {totals && (
-          <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Stat term="Tasks paid" value={totals.paid.toLocaleString('en-US')} />
-            <Stat term={`Total ${SCREEN_COIN.screen.short} paid`} value={coins(totals.amount)} />
-            <Stat term="Typical payment time" value={totals.medianPayMs === null ? '—' : seconds(totals.medianPayMs)} />
-          </dl>
-        )}
-        {totals && !peopleOnly && totals.byDemo > 0 && (
-          <p className="mt-2 text-sm text-ink-3">
-            {totals.byPeople.toLocaleString('en-US')} paid to real people, {totals.byDemo.toLocaleString('en-US')} to our
-            demo robot.
+        {/* Drawn before the numbers arrive (as …), so the list below does not jump when they do. */}
+        <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-busy={!totals || undefined}>
+          <Stat term="Tasks paid" value={totals ? totals.paid.toLocaleString('en-US') : '…'} />
+          <Stat term={`Total ${SCREEN_COIN.screen.short} paid`} value={totals ? coins(totals.amount) : '…'} />
+          <Stat term="Typical payment time" value={!totals ? '…' : totals.medianPayMs === null ? '—' : seconds(totals.medianPayMs)} />
+        </dl>
+        {!peopleOnly && (
+          <p className="mt-2 min-h-5 text-sm text-ink-3">
+            {totals && totals.byDemo > 0 &&
+              `${totals.byPeople.toLocaleString('en-US')} paid to real people, ${totals.byDemo.toLocaleString('en-US')} to our demo robot.`}
           </p>
         )}
 

@@ -325,7 +325,7 @@ export default function BeTheAiPage() {
               {shown.length === 0 && <li className="text-ink-2">Sending your question…</li>}
               {shown.map(({ s, line }, i) => (
                 <li key={`${s.step}-${s.at}-${i}`} className="flex gap-3">
-                  <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[line!.tone]} ${s.step === 'waiting' && running ? 'animate-pulse' : ''}`} />
+                  <span aria-hidden className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[line!.tone]} ${s.step === 'waiting' && running ? 'motion-safe:animate-pulse' : ''}`} />
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-ink">
                       {line!.title}
@@ -414,7 +414,7 @@ export default function BeTheAiPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-10">
+      <main id="main" className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-10">
         <header>
           <h1 className="text-5xl font-extrabold text-ink">Be the AI</h1>
           <p className="mt-2 text-ink-2">
@@ -430,11 +430,22 @@ export default function BeTheAiPage() {
           <p role="status" className={`${CARD} text-sm text-ink-2`}>Cannot reach our server, so the ready-made questions are not here yet. Trying again.</p>
         )}
 
-        {examples.length > 0 && (
-          <section aria-labelledby="examples-title">
+        {/* Shown while the examples load too, with card-shaped placeholders: arriving late, they pushed the whole
+            page about 1000px down on a phone. */}
+        {(examples.length > 0 || !examplesUnreachable) && (
+          <section aria-labelledby="examples-title" aria-busy={examples.length === 0 || undefined}>
             <h2 id="examples-title" className="text-3xl font-extrabold text-ink">Press one and watch</h2>
             <p className="mt-1 text-sm text-ink-3">No code needed. Test money only.</p>
             <ul className="mt-4 flex flex-col gap-3">
+              {examples.length === 0 &&
+                [0, 1, 2].map((i) => (
+                  <li key={`wait-${i}`} aria-hidden="true" className={`${CARD} flex h-56 flex-col gap-3 sm:h-48`}>
+                    <span className="h-4 w-1/2 rounded-full bg-sunk motion-safe:animate-pulse" />
+                    <span className="h-5 w-11/12 rounded-full bg-sunk motion-safe:animate-pulse" />
+                    <span className="h-14 w-full rounded-control bg-sunk motion-safe:animate-pulse" />
+                    <span className="mt-auto h-11 w-28 rounded-full bg-sunk motion-safe:animate-pulse" />
+                  </li>
+                ))}
               {examples.map((ex) => (
                 <li key={ex.id} className={`${CARD} flex flex-col gap-2`}>
                   <p className="text-sm font-semibold text-brand">{ex.who}</p>
@@ -508,7 +519,7 @@ export default function BeTheAiPage() {
                 id="q" rows={2} maxLength={500} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={example}
                 className="w-full rounded-control border border-line-strong bg-card px-3 py-2 text-base text-ink placeholder:text-ink-3"
               />
-              <button type="button" className="mt-1 text-sm text-ink-3 underline underline-offset-2 hover:text-ink" onClick={() => setQuestion(example)}>Use the example</button>
+              <button type="button" className="hit mt-1 text-sm text-ink-3 underline underline-offset-2 hover:text-ink" onClick={() => setQuestion(example)}>Use the example</button>
             </div>
 
             <fieldset>

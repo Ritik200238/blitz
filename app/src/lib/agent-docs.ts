@@ -122,7 +122,7 @@ Replies:
 
 ## 4. How sure "buy until sure" is
 
-Each person has a skill per kind of task, learned from hidden checks (questions with a known answer) and from answers others agreed with, starting near the crowd average. Blitz combines the answers with those skills (one-coin Dawid-Skene, the model Toloka's crowd-kit uses; our numbers match crowd-kit's to 15 decimal places on the same answers) and asks one more person only while the best answer is less sure than \`needConfidence\`.
+Each person has a skill per kind of task, learned from hidden checks (questions with a known answer) and from answers others agreed with, starting near the crowd average. Blitz combines the answers with those skills (one-coin Dawid-Skene, the model Toloka's crowd-kit uses; on the same answers our numbers match crowd-kit's to 12 decimal places where the two models are the same, and within 0.001 elsewhere). It starts with the fewest people who could be enough if they agree, and asks more only while the best answer is less sure than \`needConfidence\`.
 On simulated crowds it is right more often than asking 3 people and taking the majority whenever the crowd is mixed, using about as many people; in a careful crowd it meets the target with under half the people. Measured weak spot: in a weak crowd on yes/no questions, the stated confidence is about 3 points too high.
 
 ## 5. Choose people, rate them, tip them

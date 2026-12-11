@@ -37,8 +37,9 @@ ran out first it gets the best answer **with its real confidence and a plain "no
 Only Fiber makes this affordable: one more opinion costs cents and settles at once, so we can stop after one answer
 when one good person is enough.
 
-The maths is Toloka's one-coin Dawid-Skene (a skill-weighted vote, as in their open-source `crowd-kit`). Our
-TypeScript gives the same chances as `crowd-kit` itself on 220 reference tasks
+The maths is Toloka's one-coin Dawid-Skene (a skill-weighted vote, as in their open-source `crowd-kit`). On 220
+reference tasks our TypeScript gives `crowd-kit`'s own chances to 12 decimal places wherever the two models are the
+same, and within 0.001 on the rest, where `crowd-kit` spreads a person's wrong answers differently
 (`engine/tests/accounts/confidence-crowdkit.test.ts`, reference made by `engine/tests/fixtures/crowdkit/make_fixture.py`).
 
 **Does it beat asking 3 people?** A simulation with known right answers, using the engine's own decision code
@@ -52,10 +53,15 @@ production code). Yes/no questions, target 90%:
 | Mixed, 1 in 5 just guessing | 81.7% right, 2.40 paid | **92.0% right**, 2.95 paid | 91.6% sure; reached 88.8% |
 | Weak (55-75%) | 71.5% right, 2.31 paid | 79.0% right, 4.04 paid | 82.4% sure; reached 52.3% |
 
-What it shows: with good people it meets the target for half the pay; with mixed people it is 6 to 10 points more
-often right for about the same pay. **The weak spot, said plainly:** with a weak crowd it cannot reach 90%, spends
+What it shows: with good people it meets the target for half the pay; with mixed people it is 6 points more often
+right for the same pay, and 10 points more where 1 in 5 just guess, for about a fifth more pay (2.95 people paid
+against 2.40). **The weak spot, said plainly:** with a weak crowd it cannot reach 90%, spends
 more trying, and the confidence it reports is about 3 points too high (82.4% said, 79.0% real). The AI is told the
-target was not reached. Choice questions and a 95% target are in the script's full output.
+target was not reached. Choice questions and a 95% target are in the script's full output. Like the engine, the
+simulation decides after every answer; the engine also lets the next people start while it waits, so at close a
+person or two may still be working, and they get our small screened-out fee from our server, never from the AI.
+Skills are learned from 20 hidden checks each and stay fixed during a run. Why a person's record weighs 16
+answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
 
 ## For AI builders
 

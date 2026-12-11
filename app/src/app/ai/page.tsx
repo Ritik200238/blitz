@@ -14,7 +14,7 @@ import { TrySure } from '@/components/try-sure';
 /** Our prices, in the coin this site pays in (the demo AI pays in the same coin). */
 const PRICE_BY_TYPE = SCREEN_COIN.prices;
 import { ApiProblem, forgetJudgeCode, getAsk, getExamples, getStatus, readAccess, saveJudgeCode, startAsk, startExample, type Access, type AskBody, type AskView, type Example, type StatusView } from './api';
-import { answerWords, money, reasonWords, seconds, stepLine, type Tone } from './words';
+import { answerWords, money, moneyRounded, reasonWords, seconds, stepLine, type Tone } from './words';
 import { SiteHeader } from '@/components/site-header';
 import { ConnectYourAi } from './connect';
 
@@ -505,7 +505,7 @@ export default function BeTheAiPage() {
             </div>
             <div className="rounded-card border border-line bg-card p-4">
               <dt className="text-sm font-semibold text-ink-3">In the AI&apos;s pay line</dt>
-              <dd className="mt-1 tabular-nums text-lg text-ink">{status.payLine ? money(status.payLine.balance) : 'Not known'}</dd>
+              <dd className="mt-1 tabular-nums text-lg text-ink" title={status.payLine ? money(status.payLine.balance) : undefined}>{status.payLine ? moneyRounded(status.payLine.balance) : 'Not known'}</dd>
               <dd className="text-xs text-ink-3">{status.aiOnline ? 'the most it could ever spend' : 'the demo AI is not running right now'}</dd>
             </div>
           </dl>

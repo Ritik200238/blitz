@@ -7,6 +7,14 @@ import type { Step } from './api';
 
 /** A pay amount in the pay coin: "$0.04", "0.4 CKB" or "400 points". */
 export const money = (units: number | null | undefined) => priceWords(units ?? 0);
+const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', compactDisplay: 'long', maximumFractionDigits: 1 });
+/** A cap too big to read digit by digit, rounded: "about 5 billion points" instead of "4,999,952,604 points". */
+export function moneyRounded(units: number): string {
+  const exact = money(units);
+  const lead = /^([\d,.]+)( .*)$/.exec(exact);
+  const n = lead ? Number(lead[1]!.replace(/,/g, '')) : NaN;
+  return lead && n >= 1_000_000 ? `about ${COMPACT.format(n)}${lead[2]}` : exact;
+}
 export const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(2)} s`);
 
 export function answerWords(type: AnswerType, value: AnswerValue | null | undefined, options: string[] | null): string {

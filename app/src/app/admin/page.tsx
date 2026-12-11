@@ -7,9 +7,10 @@ import { ApiFailure, BTN_DANGER, BTN_PRIMARY, BTN_SECOND, CARD, INPUT, LABEL, PI
 import { BudgetTab, CodesTab, FlagsTab } from './tabs-other';
 import { TasksTab } from './tabs-tasks';
 import { PhotosTab } from './tab-photos';
+import { DisputesTab } from './tab-disputes';
 
-type Tab = 'tasks' | 'codes' | 'flags' | 'photos' | 'budget';
-const TABS: [Tab, string][] = [['tasks', 'Tasks'], ['codes', 'Judge codes'], ['flags', 'Flags'], ['photos', 'Photos'], ['budget', 'Budget']];
+type Tab = 'tasks' | 'codes' | 'flags' | 'photos' | 'disputes' | 'budget';
+const TABS: [Tab, string][] = [['tasks', 'Tasks'], ['codes', 'Judge codes'], ['flags', 'Flags'], ['photos', 'Photos'], ['disputes', 'Disputes'], ['budget', 'Budget']];
 
 export default function AdminPage() {
   // undefined = still looking in this tab's storage.
@@ -144,6 +145,7 @@ export default function AdminPage() {
         {tab === 'codes' && <CodesTab password={password} onProblem={onProblem} />}
         {tab === 'flags' && <FlagsTab password={password} onProblem={onProblem} />}
         {tab === 'photos' && <PhotosTab password={password} onProblem={onProblem} />}
+        {tab === 'disputes' && <DisputesTab password={password} onProblem={onProblem} />}
         {tab === 'budget' && <BudgetTab password={password} onProblem={onProblem} />}
       </div>
     </main>

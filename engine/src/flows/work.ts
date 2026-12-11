@@ -111,6 +111,11 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
   const at = now();
   if (at - startedAt < MIN_WRITE_MS) return fail(409, 'too_fast', 'Please read the task and write your answer yourself.');
   const db = getDb();
+  // A rewrite past its day is closed, even in the minute before workStep marks it so: the same rule as workStep.
+  const mine = db.prepare('SELECT check_reason, reviewed_at FROM answers WHERE id = ?').get(answerId) as { check_reason: string | null; reviewed_at: number | null } | undefined;
+  if (mine?.check_reason === REDO && mine.reviewed_at !== null && !rewriteStillOpen(mine.reviewed_at, startedAt, at)) {
+    return fail(409, 'redo_closed', 'No new version came within a day of the request, so this rewrite is closed. Copy your text if you want to keep it.');
+  }
   // Held time ran out and others filled every place meanwhile: taking this too would pay one place twice.
   if (at - startedAt >= PHOTO_CLAIM_MS) {
     const c = db
@@ -262,6 +267,16 @@ export function finishIfDone(taskId: string): void {
 }
 
 /** The ticker: approves work nobody reviewed in time, closes rewrites nobody sent, and ends finished tasks. */
+/**
+ * May a rewrite asked for at `reviewedAt` and opened at `startedAt` still be sent at `at`? Within its day; or, past
+ * it, while it is being written (opened within the held time), never later than one held time past the day. The
+ * same rule as the SQL in workStep below, which closes it.
+ */
+export function rewriteStillOpen(reviewedAt: number, startedAt: number, at: number): boolean {
+  if (at - reviewedAt < WORK_RULES.autoApproveMs) return true;
+  return at - startedAt < PHOTO_CLAIM_MS && at - reviewedAt < WORK_RULES.autoApproveMs + PHOTO_CLAIM_MS;
+}
+
 export function workStep(at: number = now()): number {
   const db = getDb();
   const late = db

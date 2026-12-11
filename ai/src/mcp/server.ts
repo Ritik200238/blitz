@@ -9,6 +9,8 @@ import { z } from 'zod';
 import { ckb, toCkb, type AskHuman, type AskOptions } from '../index.ts';
 import type { AskQuestion, AskResult, Step } from '../client/types.ts';
 import { ckbText, describeStep, moneyNote, moneySymbol, waitText } from '../words.ts';
+import type { WorkClient } from '../work.ts';
+import { registerWorkTools } from './work-tools.ts';
 import { CONFIDENCE, LANGUAGE_NAMES, NEAR_RADIUS, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '../wire.ts';
 
 export interface McpServerOptions {
@@ -21,6 +23,8 @@ export interface McpServerOptions {
   log?: (line: string) => void;
   /** Paid from a prepaid balance at Blitz (the hosted server): the tool description says so instead of "your own wallet". */
   prepaid?: boolean;
+  /** Written work (src/work.ts): adds its tools. Only for a prepaid key on a server that has written work on. */
+  work?: WorkClient;
 }
 
 const ASK_DESCRIPTION = `Ask a real human something you cannot answer alone and pay them for the answer yourself, in about a second, over the Fiber Network (CKB testnet, practice money).
@@ -341,5 +345,6 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
     },
   );
 
+  if (opts.work) registerWorkTools(server, opts.work);
   return server;
 }

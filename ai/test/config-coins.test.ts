@@ -8,7 +8,9 @@ import { SpendingLimit } from '../src/limit.ts';
 
 describe.each(['ckb', 'rusd', 'cwbtc'] as const)('default limits in %s', (coin) => {
   const { blitz } = loadConfig({ BLITZ_API_KEY: 'k', AI_COIN: coin }, { dotEnvFile: 'none', stateFile: 'none' });
-  const dearest = Math.max(...Object.values(COINS[coin].prices)) + COINS[coin].photoFee;
+  // A written task (prices.text) is paid from a prepaid balance, never through this limit, so it is left out.
+  const { yes_no, choice, number } = COINS[coin].prices;
+  const dearest = Math.max(yes_no, choice, number) + COINS[coin].photoFee;
 
   it('uses the coin\'s own fee allowance', () => {
     expect(blitz.maxFee).toBe(DEFAULT_MAX_FEES[coin]);

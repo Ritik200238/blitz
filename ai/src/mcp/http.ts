@@ -16,6 +16,7 @@ import { createAskHuman, type AskHuman } from '../index.ts';
 import { setMoneyUnit } from '../words.ts';
 import type { CoinId } from '../wire.ts';
 import { createMcpServer } from './server.ts';
+import { createWorkClient, type WorkClient } from '../work.ts';
 
 const port = Number(process.env.BLITZ_MCP_PORT || 8451);
 const engineUrl = process.env.BLITZ_ENGINE_URL || 'http://127.0.0.1:8460';
@@ -54,6 +55,31 @@ function clientFor(apiKey: string): AskHuman {
   return c;
 }
 
+const workClients = new Map<string, WorkClient>();
+function workFor(apiKey: string): WorkClient {
+  const id = createHash('sha256').update(apiKey).digest('hex');
+  let w = workClients.get(id);
+  if (!w) {
+    if (workClients.size >= 1000) workClients.delete(workClients.keys().next().value!);
+    w = createWorkClient({ baseUrl: engineUrl, apiKey });
+    workClients.set(id, w);
+  }
+  return w;
+}
+
+/** Whether the engine has written work on, read at most every 30 s (it can be switched on with a restart). */
+let textTasks = { on: false, at: 0 };
+async function textTasksOn(): Promise<boolean> {
+  if (Date.now() - textTasks.at < 30_000) return textTasks.on;
+  try {
+    const r = (await (await fetch(`${engineUrl}/api/config`, { signal: AbortSignal.timeout(4000) })).json()) as { textTasks?: boolean };
+    textTasks = { on: r.textTasks === true, at: Date.now() };
+  } catch {
+    // keep what we had
+  }
+  return textTasks.on;
+}
+
 const MAX_BODY = 256 * 1024;
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -72,9 +98,11 @@ function jsonError(res: ServerResponse, status: number, message: string, headers
 }
 
 /** The key is checked with the engine before any tool runs, so a wrong key gets a plain 401, not a tool error. */
-async function keyIsKnown(apiKey: string): Promise<boolean> {
+async function keyInfo(apiKey: string): Promise<{ known: boolean; prepaid: boolean }> {
   const r = await fetch(`${engineUrl}/api/prepaid`, { headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(5000) });
-  return r.status !== 401;
+  if (r.status === 401) return { known: false, prepaid: false };
+  const j = (await r.json().catch(() => ({}))) as { prepaid?: boolean };
+  return { known: true, prepaid: j.prepaid === true };
 }
 
 const server = createServer(async (req, res) => {
@@ -92,12 +120,16 @@ const server = createServer(async (req, res) => {
   } catch (e) {
     return jsonError(res, (e as Error).message === 'too_big' ? 413 : 400, 'The body must be one JSON-RPC message, under 256 KB.');
   }
+  let key: { known: boolean; prepaid: boolean };
   try {
-    if (!(await keyIsKnown(apiKey))) return jsonError(res, 401, 'Unknown API key.', { 'www-authenticate': 'Bearer' });
+    key = await keyInfo(apiKey);
+    if (!key.known) return jsonError(res, 401, 'Unknown API key.', { 'www-authenticate': 'Bearer' });
   } catch {
     return jsonError(res, 503, 'Blitz is not reachable right now. Try again in a moment.');
   }
-  const mcp = createMcpServer(clientFor(apiKey), { appUrl, log, prepaid: true });
+  // Written-work tools only where they can work: a prepaid key on a server that has written work on.
+  const work = key.prepaid && (await textTasksOn()) ? workFor(apiKey) : undefined;
+  const mcp = createMcpServer(clientFor(apiKey), { appUrl, log, prepaid: true, ...(work ? { work } : {}) });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on('close', () => {
     void transport.close();

@@ -53,6 +53,10 @@ else console.log('no answer:', r.reason);`;
       </p>
       <FreeKey />
       <p className="mt-3 text-sm text-ink-2">
+        Have a key? <a href="/ai/questions" className="font-semibold underline underline-offset-2">See your questions, answers and balance</a>.
+        Building an agent? It can learn the whole API from <a href="/llms.txt" className="font-semibold underline underline-offset-2">/llms.txt</a>.
+      </p>
+      <p className="mt-3 text-sm text-ink-2">
         The kit is not on npm yet. Install it from our repository, in your project&apos;s folder:
       </p>
       <pre tabIndex={0} aria-label="Install commands" className="mt-2 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">

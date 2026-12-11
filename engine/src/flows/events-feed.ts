@@ -8,7 +8,10 @@
 // Events are thin: type, question id, state, time. The answers are fetched with the key, so a webhook address
 // that is wrong or leaked never receives an answer.
 import { createHmac, randomBytes } from 'node:crypto';
+import { lookup as lookupCb, type LookupAddress, type LookupOptions } from 'node:dns';
 import { lookup } from 'node:dns/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import type { AiEventType, AiEventView } from '../contract.ts';
 import { getDb, now } from '../db.ts';
@@ -93,8 +96,11 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
-/** Local addresses are allowed only when this engine runs on a developer's machine (NODE_ENV not production). */
-const allowLocal = () => process.env.NODE_ENV !== 'production' || process.env.BLITZ_WEBHOOK_ALLOW_LOCAL === '1';
+/**
+ * Local addresses (and plain http) only in our tests or when switched on by hand for a developer's machine. Not by
+ * default: our own servers run without NODE_ENV set, and a webhook to 127.0.0.1 there would reach the Fiber node.
+ */
+const allowLocal = () => process.env.NODE_ENV === 'test' || process.env.BLITZ_WEBHOOK_ALLOW_LOCAL === '1';
 
 /** Checks a webhook address. Throws a plain-words 400 when it cannot be used. */
 export async function checkWebhookUrl(raw: unknown): Promise<string> {
@@ -148,10 +154,53 @@ export function signature(secret: string, body: string, t: number): string {
   return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
 }
 
+type LookupDone = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+/**
+ * The address lookup a webhook call connects with. The address was checked when it was set and again just before
+ * each send, but a name can be pointed somewhere else between that check and the connection (DNS rebinding): this
+ * checks the very addresses the connection is about to use.
+ */
+export function webhookLookup(hostname: string, options: LookupOptions, done: LookupDone): void {
+  lookupCb(hostname, { ...options, all: true }, (err, list) => {
+    if (err) return done(err, options.all ? [] : '');
+    if (list.length === 0 || (!allowLocal() && list.some((a) => isPrivateAddress(a.address)))) {
+      return done(Object.assign(new Error('That address points inside a private network.'), { code: 'EPRIVATE' }), options.all ? [] : '');
+    }
+    if (options.all) return done(null, list);
+    done(null, list[0]!.address, list[0]!.family);
+  });
+}
+
 type Sender = (url: string, init: RequestInit) => Promise<Response>;
-let send: Sender = (url, init) => fetch(url, init);
+
+/** One POST, with the lookup above, no redirects followed, and only the status kept. */
+export const sendWebhook: Sender = (url, init) =>
+  new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const body = typeof init.body === 'string' ? init.body : '';
+    const req = (u.protocol === 'https:' ? httpsRequest : httpRequest)(
+      u,
+      {
+        method: 'POST',
+        headers: { ...(init.headers as Record<string, string>), 'content-length': String(Buffer.byteLength(body)) },
+        lookup: webhookLookup as never,
+        agent: false, // a fresh connection each time, so every send goes through the lookup above
+        signal: init.signal ?? undefined,
+      },
+      (res) => {
+        res.resume(); // the body is not read: only whether it took the event
+        const status = res.statusCode ?? 0;
+        resolve(new Response(null, { status: status >= 200 && status <= 599 ? status : 502 }));
+      },
+    );
+    req.on('error', reject);
+    req.end(body);
+  });
+
+let send: Sender = sendWebhook;
 export function setWebhookSenderForTests(s: Sender | null): void {
-  send = s ?? ((url, init) => fetch(url, init));
+  send = s ?? sendWebhook;
 }
 
 /** Sends due webhook events. Returns how many were delivered this run. */

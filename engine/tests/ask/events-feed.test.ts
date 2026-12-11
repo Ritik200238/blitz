@@ -2,7 +2,9 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { checkWebhookUrl, deliverStep, isPrivateAddress, noticeChanges, RETRY_AFTER_S, setWebhookSenderForTests } from '../../src/flows/events-feed.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { checkWebhookUrl, deliverStep, isPrivateAddress, noticeChanges, RETRY_AFTER_S, sendWebhook, setWebhookSenderForTests } from '../../src/flows/events-feed.ts';
 import { ask, call, newClient, setTaskState, YES } from './helpers.ts';
 
 const q = { question: 'Is this café open right now?', answerType: 'yes_no', maxPrice: YES, coin: 'ckb' };
@@ -116,6 +118,42 @@ describe('the address', () => {
       expect(isPrivateAddress(ip), ip).toBe(true);
     }
     for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it('strict unless switched on: our servers run without NODE_ENV, and must still refuse their own machine', async () => {
+    const before = process.env.NODE_ENV;
+    delete process.env.NODE_ENV;
+    try {
+      await expect(checkWebhookUrl('http://agent.example/x')).rejects.toThrow();
+      await expect(checkWebhookUrl('https://127.0.0.1:8227/')).rejects.toThrow();
+      await expect(checkWebhookUrl('https://localhost/x')).rejects.toThrow();
+    } finally {
+      process.env.NODE_ENV = before;
+    }
+  });
+  it('the sending itself refuses a name that now points inside, even after the address was checked', async () => {
+    let hits = 0;
+    const server = createServer((_req, res) => {
+      hits += 1;
+      res.writeHead(204).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://localhost:${(server.address() as AddressInfo).port}/hook`;
+    const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' };
+    try {
+      // In our tests local addresses are allowed: the real sender reaches the server and reports its status.
+      expect((await sendWebhook(url, init)).status).toBe(204);
+      expect(hits).toBe(1);
+      const before = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        await expect(sendWebhook(url, init)).rejects.toThrow(/private network/);
+      } finally {
+        process.env.NODE_ENV = before;
+      }
+      expect(hits).toBe(1);
+    } finally {
+      server.close();
+    }
   });
   it('in production: https only, and never an address inside a network', async () => {
     const before = process.env.NODE_ENV;

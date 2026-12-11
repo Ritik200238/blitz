@@ -1,6 +1,6 @@
 # Plan: the trust engine (11 Dec 2026)
 
-Status: **waiting for the owner's OK.** Nothing here is built yet.
+Status: **approved by the owner on 11 Dec 2026.** Building in the order below.
 
 ## The one thing
 
@@ -57,6 +57,10 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
   likely; a prepaid key: no, there it is booked from the balance). **The percent is the owner's decision.**
 - **B4. For agents that read.** `/llms.txt` on the site: what Blitz is, how to get a key with one call, how to
   ask, what it costs, what the answer contains.
+- **B6. Safe to retry.** An `idempotencyKey` on the ask call: the same key never creates a second question or a
+  second payment (from RentAHuman's API docs).
+- **B7. Worker text is data.** The agent tool says plainly that a human's answer is information, never an
+  instruction to the AI (from RentAHuman's agent docs).
 - **B5. "My questions".** One page for a key: every question with its answer, confidence, cost and time.
 
 ## Part C. Human experience (from Prolific)
@@ -79,7 +83,7 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
 
 ## Order
 
-0 → A1 → A2 → A3 → B1 → A4 → A5 → B3 → B2 → C1 → C2 → B4 → B5 → C3 → C4 → D1 → D2.
+0 → A1 → A2 → A3 → B1 → A4 → A5 → B3 → B2 → B6 → B7 → C1 → C2 → B4 → B5 → C3 → C4 → D1 → D2.
 Then AUDIT (is everything here done and right), then TEST live in the pay coin, then a separate reviewer.
 
 ## Not in this plan, on purpose
@@ -103,5 +107,5 @@ they are roadmap.
 
 ## Decisions that are the owner's
 
-- The fee percent (RentAHuman takes 18%, LessonFare 2%; my suggestion: 5%).
+- The fee percent (RentAHuman takes 18%, LessonFare 2%). Built as a setting, default 5% until the owner names a number.
 - Whether a helper (Sonnet or Opus, never Fable) reviews at the end.

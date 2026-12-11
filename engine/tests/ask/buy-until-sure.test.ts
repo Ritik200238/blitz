@@ -264,6 +264,41 @@ describe('people answer until it is sure', () => {
     await answer(app, b!, t, true);
     expect(skillsFor([a!.id], kind).get(a!.id)!).toBeGreaterThan(fresh);
   });
+  it('agreeing with our demo robot, or being outvoted by one person alone, does not move a skill', async () => {
+    const [robot, a, b, c, fresh] = await people(5);
+    getDb().prepare('UPDATE workers SET is_demo = 1 WHERE id = ?').run(robot!.id);
+    const kind = { kind: 'yes_no' as const, language: null };
+    const skill = (w: TestWorker) => skillsFor([w.id], kind).get(w.id)!;
+    const add = (task: string, w: TestWorker, value: boolean, state: 'passed' | 'failed', reason: string | null) =>
+      getDb()
+        .prepare('INSERT INTO answers (id, task_id, worker_id, value, check_state, check_reason, started_at, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(`a_${task}_${w.id}`, task, w.id, String(value), state, reason, Date.now(), Date.now());
+    const sure = () => {
+      const t = addTask();
+      getDb().prepare('UPDATE tasks SET need_confidence = 0.9, max_workers = 5 WHERE id = ?').run(t);
+      return t;
+    };
+    // Skill is read against the crowd, so each step compares with someone who never answered, at the same moment.
+    // A person and the robot gave the same answer and both passed: the robot's agreement is no evidence.
+    const t1 = sure();
+    add(t1, robot!, true, 'passed', null);
+    add(t1, a!, true, 'passed', null);
+    expect(skill(a!)).toBe(skill(fresh!));
+    // One person passed alone and the other was marked disagreed: one person's word does not lower the other.
+    const t2 = sure();
+    add(t2, b!, true, 'passed', null);
+    add(t2, c!, false, 'failed', 'disagreed');
+    expect(skill(b!)).toBe(skill(fresh!));
+    expect(skill(c!)).toBe(skill(fresh!));
+    // Two people agreed against a third: that still counts, both ways.
+    const t3 = sure();
+    add(t3, a!, true, 'passed', null);
+    add(t3, b!, true, 'passed', null);
+    add(t3, c!, false, 'failed', 'disagreed');
+    expect(skill(a!)).toBeGreaterThan(skill(fresh!));
+    expect(skill(b!)).toBeGreaterThan(skill(fresh!));
+    expect(skill(c!)).toBeLessThan(skill(fresh!));
+  });
 });
 
 describe('skill per kind of task', () => {

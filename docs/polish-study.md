@@ -1,0 +1,95 @@
+# Polish study: what the best-polished products do, and the checks Blitz must pass
+
+Written 11 Dec 2026 for the POLISH step of `docs/plan-trust-engine.md`. First what the best do (with sources),
+then the checks we hold Blitz to. A check either passes or fails on a real page; "looks nice" is not a check.
+
+## What the best do
+
+| Product | What they do that we can copy | Source |
+|---|---|---|
+| Stripe Checkout | Motion links one state to the next (the pay button slides into the success state) so a payment feels continuous; touch-first, full-page on phones; inputs format themselves; calm, specific errors; polish is a trust signal ("typos or misaligned elements can look suspicious"); the total is always on screen. | [Stripe: checkout best practices](https://stripe.com/resources/more/checkout-screen-best-practices), [mobile checkout UI](https://stripe.com/en-cn/resources/more/mobile-checkout-ui), [Stripe Checkout animations](https://medium.com/p/3d1b0a9b810e) |
+| Apple Pay, Stripe success | Success is short and restrained: a circle, a check, a line of text, under a second. No confetti. Sound and haptic match the check when a device has them, and can be turned off. | [WWDC19 payment feedback](https://developer.apple.com/wwdc19/810), [Apple HIG: haptics](https://developer.apple.com/design/human-interface-guidelines/playing-haptics) |
+| Linear | Every action answers in under 100 ms: the UI changes first and syncs after (optimistic, rolled back on failure). Keyboard reaches everything. Craft is a stated value, not a phase. | [Linear design refresh](https://linear.app/now/behind-the-latest-design-refresh), [why Linear feels fast](https://dev.to/0xgosu/why-linear-feels-fast-local-data-small-updates-and-product-discipline-1m53), [Sequoia on Linear](https://sequoiacap.com/article/linear-spotlight) |
+| Wise | Removes doubt before you commit (exact fee and arrival time up front), shows evidence instead of claims, and after you pay tells you where your money is and when it lands. | [Wise transparency UX](https://raw.studio/blog/how-wise-uses-3-transparency-first-ux-principles/), [Wise vs Revolut fee study](https://www.lyssna.com/blog/fee-transparency-ux-wise-vs-revolut/) |
+| Uber (driver earnings) | Daily and weekly totals, then each trip with its full breakdown; where every part of the fare went; late changes (tips) shown as their own line. | [Uber earnings](https://www.uber.com/us/en/drive/basics/earnings/), [refining the earnings experience](https://www.uber.com/us/en/newsroom/refining-the-earnings-experience-2/) |
+| Vercel (Web Interface Guidelines) | A public MUST/SHOULD/NEVER list used to review every screen. Most of our checks below come from it. | [vercel.com/design/guidelines](https://vercel.com/design/guidelines), [repo](https://github.com/vercel-labs/web-interface-guidelines) |
+
+What this means for Blitz: our wow moment is money arriving in about a second. The best payment products make that
+moment calm, exact and provable (Stripe, Apple, Wise), make every press answer at once (Linear), and show a worker
+exactly where each payment came from (Uber). We already prove each payment with a receipt; polish is making every
+screen around it feel as sure as the payment itself.
+
+## The checks
+
+Phone = 390 px wide. Desktop = 1280 px. Every page: home, /guide, /ai, /ai/questions, /start, /tasks, /earnings,
+/receipts, a receipt, /admin.
+
+**Money moments (Stripe, Apple, Wise, Uber)**
+1. The amount, the fee and the time a payment took are on screen at the moment of payment, and on its receipt.
+2. Success is short and calm (under a second of motion), never confetti; with reduced motion it is instant.
+3. Before a person starts a task they see the pay, the usual time and the hourly rate; before an AI asks, the most it can cost.
+4. Every number that changes uses tabular digits, so it does not jitter.
+5. Amounts in one view use the same unit and the same decimals.
+
+**Speed (Linear)**
+6. Every press shows a change within 100 ms (pressed state, busy state or the result).
+7. A busy button keeps its label and shows that it is working.
+8. Nothing on screen jumps when data arrives (no layout shift from late content).
+
+**States (Vercel)**
+9. Every list has a loading, an empty and an error state, and the empty and error states say what to do next.
+10. No dead ends: every result screen has a next step.
+
+**Touch and keyboard (Vercel, Apple)**
+11. Phone tap targets are at least 44 px (24 px on desktop), or have a bigger hit area.
+12. Phone text inputs are at least 16 px (else iPhones zoom in).
+13. A visible focus ring on everything that takes focus; a skip link; Escape closes overlays.
+14. No sideways scrolling on a phone.
+15. No double-tap zoom delay (`touch-action: manipulation`).
+
+**Motion (Vercel, Kowalski)**
+16. No `transition: all`; only transform, opacity and colours animate.
+17. Every animation stops or becomes instant with reduced motion.
+
+**Words and content (Vercel)**
+18. Each page has its own `<title>`.
+19. The ellipsis character (…) is used, not three dots.
+20. Long text (a long question, a long name) wraps or truncates without breaking the layout.
+21. Dates, times and numbers follow the reader's locale.
+
+## Audit results (11 Dec 2026, local stack, phone 390 px and desktop 1280 px)
+
+How measured: a script run in the page (tap sizes, input sizes, sideways scroll, `transition: all`, three dots,
+`touch-action`, skip link, title) and the browser's own layout-shift record (the CLS score Google uses).
+
+| # | Check | Before | After |
+|---|---|---|---|
+| 8 | Nothing jumps while loading | /ai shift score 0.496 (examples arrived late, page pushed ~1000 px down); /receipts 0.073 | 0.000 and 0.000: card-shaped placeholders, totals drawn as "…" first |
+| 11 | Phone taps ≥ 44 px | Menu links 36 px, footer links 24 px, language chips 34 px, try-it buttons 40 px, logo 39 px, a dozen text links 17–20 px | All 44 px; small text links get an invisible 44 px tap area (`.hit`) so the page looks the same |
+| 12 | Phone inputs ≥ 16 px | Pass on every page | — |
+| 13 | Skip link | Only on worker pages | On every public page too, to `<main id="main">` |
+| 14 | No sideways scroll | Home scrolled 15 px (tilted patch behind the phone) | 0 px on every page |
+| 15 | No double-tap delay | `touch-action: auto` | `manipulation` on `<html>` (pinch zoom still works) |
+| 16 | No `transition: all` | Pass: buttons list their properties, 100 ms | — |
+| 17 | Reduced motion | All custom animations wrapped; two Tailwind pulses were not | Both `motion-safe:` |
+| 18 | Own `<title>` | "My questions" was titled "For AI builders" | Fixed |
+| 19 | "…" not "..." | Pass in the site; the AI kit's terminal text keeps plain dots on purpose | — |
+| 4 | Even-width digits | Pass: every amount goes through `Money` (`tabular-nums`) | — |
+| 6, 7 | Press answers at once; busy keeps its label | Pass: 100 ms press, spinner beside the label, `aria-busy` | — |
+| 1, 3 | Amount, fee, time at payment; pay and time before starting | Pass (seen live: "Paid 300 points, 1 point fee, 266 ms"; tasks show pay, time, hourly) | — |
+| — | Chart labels readable on a phone | Receipt chart labels about 8 px (a fixed drawing scaled down) | Drawn at its real width: 12 px |
+
+Found on the way, in QA as a real user (also fixed, see the commits of 11 Dec):
+- A person's written work was readable by anyone on the public receipt (and the proof would unlock it).
+- The least written-task pay showed $7.50 an hour under our own "$8.00 an hour" promise.
+- A rewrite opened with an empty box and no word of what the AI asked.
+- A dispute our team decided kept saying "our team is deciding"; our note was never shown.
+- Our team judged disputes without seeing what the AI first asked.
+- Finished written work filled a phone's first screen above every open task.
+
+Deliberate choices (the owner can change them):
+- Numbers are written one way for everyone (11,600 and 0.3 s), not in each reader's local style: amounts on a
+  receipt must read the same to everyone who checks them. Dates and times are shown in the reader's own time.
+
+Not checked yet (NOT VERIFIED): a real iPhone and a real Android phone; Safari on a Mac; dark mode (the site has
+no dark theme: it is light only, on purpose).

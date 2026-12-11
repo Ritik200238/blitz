@@ -47,12 +47,14 @@ describe('the pay lines carry it', () => {
     fiber.setChannel('02' + 'ab'.repeat(32), 'ChannelReady');
     expect(await feeStep(fiber.hub())).toBe(1);
   });
-  it('does nothing at all when no fee is set', async () => {
+  it('with no fee set, a pay line is brought to 0, not left at Fiber\'s own 0.1% that we never state', async () => {
     config.feeMillionths = 0;
     const fiber = new FakeFiber();
-    addReadyWorker(fiber);
+    const w = addReadyWorker(fiber);
+    expect(fiber.channels.get(w.pubkey)![0]!.tlc_fee_proportional_millionths).toBe('0x3e8'); // fnn's default
+    expect(await feeStep(fiber.hub())).toBe(1);
+    expect(fiber.channels.get(w.pubkey)![0]!.tlc_fee_proportional_millionths).toBe('0x0');
     expect(await feeStep(fiber.hub())).toBe(0);
-    expect(fiber.count('list_channels')).toBe(0);
   });
 });
 

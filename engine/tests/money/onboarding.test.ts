@@ -335,7 +335,7 @@ describe('pay line', () => {
 
     fiber.peers.add(notPeer.pubkey);
     await payLineStep();
-    expect(fiber.callsTo('open_channel')).toEqual([{ pubkey: notPeer.pubkey, funding_amount: '0x' + BigInt(config.WORKER_CHANNEL_CKB * CKB).toString(16), public: false }]);
+    expect(fiber.callsTo('open_channel')).toEqual([{ pubkey: notPeer.pubkey, funding_amount: '0x' + BigInt(config.WORKER_CHANNEL_CKB * CKB).toString(16), public: false, tlc_fee_proportional_millionths: '0x0' }]);
     expect(worker(notPeer.id)).toMatchObject({ channel_state: 'opening', channel_attempts: 1 });
   });
 

@@ -24,12 +24,12 @@ export const feeFor = (price: number): number => Math.ceil((price * feeMillionth
 const MAX_PER_RUN = 10;
 
 /**
- * Brings every ready pay line to a person to our fee. Does nothing when no fee is set (the node's own default
- * stays). Returns how many pay lines it changed.
+ * Brings every ready pay line to a person to our fee, 0 included: left alone, a pay line keeps Fiber's own default
+ * forwarding fee (0.1%, DEFAULT_TLC_FEE_PROPORTIONAL_MILLIONTHS in fnn v0.10.1 config.rs), and an AI paying from its
+ * own node would pay that to our hub while every reply says our fee is 0. Returns how many pay lines it changed.
  */
 export async function feeStep(hub: Hub = getHub()): Promise<number> {
   const want = feeMillionths();
-  if (want <= 0) return 0;
   const ours = new Set(
     (getDb().prepare("SELECT channel_id FROM workers WHERE channel_state = 'ready' AND channel_id IS NOT NULL").all() as { channel_id: string }[]).map((r) => r.channel_id.toLowerCase()),
   );

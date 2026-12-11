@@ -788,8 +788,8 @@ async function openNext(): Promise<void> {
 
   try {
     // Our fee rides on the pay line itself: Fiber takes it from every payment an AI sends through us (flows/fee.ts).
-    const fee = feeMillionths();
-    const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: payLineFunding(), fundingUdt: PAY.udt, isPublic: false, ...(fee > 0 ? { feeMillionths: fee } : {}) });
+    // Always set, 0 included: otherwise the line gets Fiber's default forwarding fee, which we never state.
+    const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: payLineFunding(), fundingUdt: PAY.udt, isPublic: false, feeMillionths: feeMillionths() });
     db.prepare("UPDATE workers SET channel_state = 'opening', channel_attempts = ?, channel_error = NULL, channel_opened_at = ? WHERE id = ?").run(attempt, now(), w.id);
     logEvent('payline.opening', { workerId: w.id }, {
       attempt,

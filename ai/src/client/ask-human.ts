@@ -23,7 +23,7 @@ import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
 import { createHash } from 'node:crypto';
 import { acceptAnswer, lockedPhoto, secretMatchesHash, unlock } from '../unlock.ts';
-import { MAJORITY_MAX_WORKERS, NEAR_RADIUS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
+import { CONFIDENCE, MAJORITY_MAX_WORKERS, NEAR_RADIUS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
 import { coinInvoiceUdt } from '../coin.ts';
 import { isDistance, isSha256, judgeInvoice, parseOffer } from './offer.ts';
 import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type HumanPhoto, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
@@ -72,6 +72,12 @@ function questionProblem(q: AskQuestion): boolean {
   if (!isAnswerType(q.answerType)) return true;
   if (!Number.isSafeInteger(q.maxPrice) || q.maxPrice <= 0) return true;
   if (q.workers !== undefined && q.workers !== 1 && q.workers !== 3) return true;
+  if (q.needConfidence !== undefined) {
+    if (typeof q.needConfidence !== 'number' || !(q.needConfidence >= CONFIDENCE.min && q.needConfidence <= CONFIDENCE.max)) return true;
+    if (q.workers !== undefined || q.purpose === 'signoff') return true;
+  }
+  if (q.maxBudget !== undefined && (q.needConfidence === undefined || !Number.isSafeInteger(q.maxBudget) || q.maxBudget <= 0)) return true;
+  if (q.idempotencyKey !== undefined && (typeof q.idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(q.idempotencyKey))) return true;
   if (q.answerType === 'choice') {
     if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 6) return true;
     if (q.options.some((o) => typeof o !== 'string' || o.trim() === '' || o.trim().length > 80)) return true;
@@ -153,7 +159,25 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
 
   if (typeof maxFee !== 'number' || !Number.isSafeInteger(maxFee) || maxFee < 0) throw new Error('maxFee must be a whole number of shannons');
   if (questionProblem(q)) return no('bad_request');
-  const workers = q.workers ?? 1;
+  const sure = q.needConfidence !== undefined;
+  // "Buy until sure": the most people this program will ever pay for the question, worked out here from its own
+  // budget. The server's number is only accepted when it is not above this one.
+  const budget = q.maxBudget ?? q.maxPrice * CONFIDENCE.maxWorkers;
+  let workers: number = q.workers ?? 1;
+  /** The most people that may be paid: `workers` for a plain question. */
+  let payCap = workers;
+  /** How sure the server says the answer is; filled in from its replies. */
+  let surety: { confidence: number; confidenceReached: boolean; asked: number } | null = null;
+  const noteSure = (r: { confidence: number | null; confidenceReached: boolean | null; asked: number | null }) => {
+    if (sure && r.confidence !== null && r.confidenceReached !== null) surety = { confidence: r.confidence, confidenceReached: r.confidenceReached, asked: r.asked ?? 0 };
+  };
+  /** The answer the paid answers stand for. Plain question: the majority of the people asked. "Buy until sure": the
+   *  server only charges for the answers that agree, so they must all be the same one. */
+  const agreedOf = (values: AnswerValue[]) => {
+    if (!sure) return agreedAnswer(values, workers);
+    const top = agreedAnswer(values, 1);
+    return top !== null && top.votes === values.length ? top : null;
+  };
   const optionCount = q.options?.length ?? 0;
 
   // ---- 1. ask ----
@@ -162,6 +186,9 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (q.context !== undefined && q.context.trim() !== '') req.context = q.context;
   if (q.options !== undefined) req.options = q.options;
   if (q.workers !== undefined) req.workers = q.workers;
+  if (q.needConfidence !== undefined) req.needConfidence = q.needConfidence;
+  if (q.maxBudget !== undefined) req.maxBudget = q.maxBudget;
+  if (q.idempotencyKey !== undefined) req.idempotencyKey = q.idempotencyKey;
   if (q.guess !== undefined) req.guess = q.guess;
   if (q.language !== undefined) req.language = q.language;
   if (q.purpose === 'signoff') {
@@ -212,7 +239,20 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       ...(est ? { online: est.online, demoOnline: est.demoOnline, ...(est.usualMs === null ? {} : { usualMs: est.usualMs }) } : {}),
     });
     // The price is a number of units: in another coin it would be a different amount of money.
-    if (reply.workers !== workers || reply.coin !== coin) {
+    if (reply.coin !== coin) {
+      await takeBack();
+      return no('server_error');
+    }
+    if (sure) {
+      // The server says how many people it starts with and the most it may ask; neither may be above our budget.
+      const most = Math.min(CONFIDENCE.maxWorkers, Math.floor(budget / (reply.price + reply.fee)));
+      if (reply.maxWorkers === null || reply.maxWorkers < 1 || reply.maxWorkers > most || reply.workers < 1 || reply.workers > reply.maxWorkers) {
+        await takeBack();
+        return no('server_error');
+      }
+      workers = reply.workers;
+      payCap = reply.maxWorkers;
+    } else if (reply.workers !== workers) {
       await takeBack();
       return no('server_error');
     }
@@ -228,7 +268,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   }
   // A prepaid majority question can pay up to 5 people if they disagree (the server holds that much), so the
   // limit is checked for that many; with its own node the AI sees and checks each invoice before paying it.
-  const mostPaid = prepaid && workers > 1 ? Math.max(workers, MAJORITY_MAX_WORKERS) : workers;
+  const mostPaid = sure ? payCap : prepaid && workers > 1 ? Math.max(workers, MAJORITY_MAX_WORKERS) : workers;
   const quoteRefusal = limit.check(Array<number>(mostPaid).fill(price), maxFee);
   if (quoteRefusal) {
     await takeBack();
@@ -276,6 +316,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       if (reply.kind === 'offers') {
         rawOffers = reply.offers;
         offersTotal = reply.total;
+        noteSure(reply);
         break;
       }
       if (reply.kind === 'waiting') {
@@ -330,6 +371,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
         failuresInARow = 0;
         if (reply.kind === 'settled') {
           if (reply.answers === null) return no('server_error');
+          noteSure(reply);
           const valid: AnswerValue[] = [];
           for (const [i, v] of reply.answers.entries()) {
             if (!isValidAnswer(q.answerType, v, optionCount)) continue;
@@ -347,13 +389,15 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
           // The server reports the total; it is booked on the first receipt so the sums are right.
           reply.receipts.forEach((id, i) => payments.push({ paymentId: id, amount: i === 0 ? reply.paid : 0, fee: 0, payMs: 0 }));
           emit('charged', { count: reply.receipts.length, total: reply.paid });
-          const agreed = agreedAnswer(valid, workers);
+          const agreed = agreedOf(valid);
+          // "Buy until sure" without the server's word on how sure: not the answer that was asked for.
+          if (sure && surety === null) return no('server_error');
           if (!agreed) return no(valid.length < reply.answers.length ? 'answer_discarded' : 'no_majority');
           if (!isSafeId(taskId)) return no('server_error');
           const extra = await evidence();
           emit('done', { ok: true });
           const sums = totals();
-          return { ok: true, ...sums, payMs: 0, taskId: taskId as string, answer: agreed.value, answerType: q.answerType, votes: agreed.votes, workers, ...extra };
+          return { ok: true, ...sums, payMs: 0, taskId: taskId as string, answer: agreed.value, answerType: q.answerType, votes: agreed.votes, workers: sure ? (surety!.asked || valid.length) : workers, ...(sure ? surety! : {}), ...extra };
         }
         if (reply.kind === 'waiting') {
           if (reply.answers !== lastAnswers) {
@@ -387,6 +431,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       }
       if (reply?.kind === 'offers') {
         offersTotal = reply.total;
+        noteSure(reply);
         return reply.offers;
       }
       if (reply !== null && reply.kind !== 'waiting' && reply.kind !== 'server_error') return null;
@@ -419,7 +464,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       if (!paidIds.has(offer.paymentId)) offers.push(offer);
     }
     // The AI agreed to pay at most `workers` people. More invoices than that is not what was asked.
-    if (offers.length + paidIds.size > workers) return 'too_many_offers';
+    if (offers.length + paidIds.size > payCap) return 'too_many_offers';
     if (offers.length === 0) return firstRound ? 'server_error' : null;
 
     // From here to the last payment nothing else may spend: check, pay and record are one unit.
@@ -517,7 +562,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   // we were paying did the work too, and we agreed to pay up to `workers` people.
   let failedLastRound = tally.failed;
   const moreToPay = () =>
-    (failedLastRound > 0 && payments.length > 0 && !agreedAnswer(answers, workers)) || (tally.proofReply === 'partial' && paidIds.size < workers);
+    (failedLastRound > 0 && payments.length > 0 && !agreedOf(answers)) || (tally.proofReply === 'partial' && paidIds.size < payCap);
   for (let round = 0; round < MAX_RETRY_ROUNDS && moreToPay(); round += 1) {
     const again = await unpaidOffers();
     if (again === null) break;
@@ -526,14 +571,14 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     const refusal = await payRound(again, false);
     // A refusal now must not throw away an answer that was already paid for and agreed.
     if (refusal) {
-      if (agreedAnswer(answers, workers)) break;
+      if (agreedOf(answers)) break;
       return no(refusal);
     }
     failedLastRound = tally.failed - before;
   }
 
   // ---- 6. the answer ----
-  const agreed = agreedAnswer(answers, workers);
+  const agreed = agreedOf(answers);
   if (!agreed) {
     if (payments.length === 0) return no(tally.payProblem ?? 'payment_failed');
     // Some payments did not go through and nothing that was paid for had to be thrown away: the payment is the story.
@@ -552,7 +597,8 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     answer: agreed.value,
     answerType: q.answerType,
     votes: agreed.votes,
-    workers,
+    workers: sure ? (surety?.asked || answers.length) : workers,
+    ...(surety ?? {}),
     payMs: sums.payMs ?? 0,
   };
   }

@@ -23,20 +23,40 @@ export class ServerUnreachableError extends Error {
   }
 }
 
-export type AskRefusal = 'price_too_low' | 'wrong_coin' | 'balance_low' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
+export type AskRefusal = 'budget_too_low' | 'price_too_low' | 'wrong_coin' | 'balance_low' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
 
 export type AskReply =
   /** prepaid: our hub pays the workers from this key's balance; the answers come back in 'settled'. */
-  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId; prepaid: boolean; estimate: Estimate | null }
+  /** maxWorkers: only for a "buy until sure" question, the most people it may take. fee: our fee per paid answer. */
+  | { kind: 'asked'; taskId: string; price: number; workers: number; coin: CoinId; prepaid: boolean; estimate: Estimate | null; maxWorkers: number | null; fee: number }
   /** requiredPrice: what the server charges per worker, when it said so. */
   | { kind: 'refused'; reason: AskRefusal; requiredPrice: number | null };
+
+/** "Buy until sure": how sure the server says the answer is (0-1), whether that reached what was asked, and from how many people. null: not such a question. */
+export interface Sure {
+  confidence: number | null;
+  confidenceReached: boolean | null;
+  asked: number | null;
+}
+
+/** What a question would cost (dryRun). Amounts in units of the pay coin. */
+export interface Quote {
+  coin: CoinId;
+  price: number;
+  fee: number;
+  minWorkers: number;
+  maxWorkers: number;
+  minCost: number;
+  maxCost: number;
+  estimate: Estimate | null;
+}
 
 export type StatusReply =
   | { kind: 'waiting'; answers: number; needed: number }
   /** Offers are passed on unchecked; the client checks each one before it pays. */
-  | { kind: 'offers'; offers: unknown[]; total: number }
+  | ({ kind: 'offers'; offers: unknown[]; total: number } & Sure)
   /** answers, photos, distances: only for a prepaid question (unchecked here; the client checks each one). */
-  | { kind: 'settled'; paid: number; receipts: string[]; answers: unknown[] | null; photos: unknown[]; distances: unknown[] }
+  | ({ kind: 'settled'; paid: number; receipts: string[]; answers: unknown[] | null; photos: unknown[]; distances: unknown[] } & Sure)
   | { kind: 'expired' }
   | { kind: 'no_agreement' }
   | { kind: 'not_found' }
@@ -142,9 +162,10 @@ export class BlitzApi {
       // A server from before coins existed sends no coin: it priced in CKB.
       const coin = json.coin === undefined ? 'ckb' : json.coin;
       if (!isCoinId(coin)) return { kind: 'refused', reason: 'server_error', requiredPrice: null };
-      return { kind: 'asked', taskId: json.taskId, price, workers, coin, prepaid: json.prepaid === true, estimate: toEstimate(json.estimate) };
+      return { kind: 'asked', taskId: json.taskId, price, workers, coin, prepaid: json.prepaid === true, estimate: toEstimate(json.estimate), maxWorkers: count(json.maxWorkers), fee: count(json.fee) ?? 0 };
     }
-    const refused = (reason: AskRefusal): AskReply => ({ kind: 'refused', reason, requiredPrice: reason === 'price_too_low' ? count(json.price) : null });
+    const refused = (reason: AskRefusal): AskReply => ({ kind: 'refused', reason, requiredPrice: reason === 'price_too_low' || reason === 'budget_too_low' ? count(json.price) : null });
+    if (status === 422 && json.error === 'budget_too_low') return refused('budget_too_low');
     if (status === 422 && json.error === 'price_too_low') return refused('price_too_low');
     if (status === 422 && json.error === 'wrong_coin') return refused('wrong_coin');
     if (status === 402 && json.error === 'balance_low') return refused('balance_low');
@@ -153,6 +174,22 @@ export class BlitzApi {
     if (status === 503) return refused('paused');
     if (status >= 400 && status < 500) return refused('bad_request');
     return refused('server_error');
+  }
+
+  /** What this question would cost and how long it usually takes. Nothing is asked. null: the server gave no sensible answer. */
+  async quote(req: AskReq): Promise<Quote | { refused: AskRefusal; requiredPrice: number | null } | null> {
+    const { status, json } = await this.send('POST', '', { ...req, dryRun: true });
+    if (status === 200 && json.dryRun === true) {
+      const n = ['price', 'fee', 'minWorkers', 'maxWorkers', 'minCost', 'maxCost'].map((k) => count(json[k]));
+      if (n.some((x) => x === null) || !isCoinId(json.coin)) return null;
+      const [price, fee, minWorkers, maxWorkers, minCost, maxCost] = n as number[];
+      return { coin: json.coin, price: price!, fee: fee!, minWorkers: minWorkers!, maxWorkers: maxWorkers!, minCost: minCost!, maxCost: maxCost!, estimate: toEstimate(json.estimate) };
+    }
+    if (status === 422 && (json.error === 'price_too_low' || json.error === 'budget_too_low')) return { refused: json.error, requiredPrice: count(json.price) };
+    if (status === 422 && json.error === 'wrong_coin') return { refused: 'wrong_coin', requiredPrice: null };
+    if (status === 401 || status === 403) return { refused: 'unauthorized', requiredPrice: null };
+    if (status >= 400 && status < 500) return { refused: 'bad_request', requiredPrice: null };
+    return null;
   }
 
   async status(taskId: string): Promise<StatusReply> {
@@ -164,7 +201,7 @@ export class BlitzApi {
     }
     if (status === 402 && json.status === 'payment_required') {
       const total = count(json.total);
-      return !Array.isArray(json.offers) || total === null ? { kind: 'server_error' } : { kind: 'offers', offers: json.offers as unknown[], total };
+      return !Array.isArray(json.offers) || total === null ? { kind: 'server_error' } : { kind: 'offers', offers: json.offers as unknown[], total, ...toSure(json) };
     }
     if (status === 200 && json.status === 'settled') return toSettled(json);
     if (status === 410) return { kind: 'expired' };
@@ -245,11 +282,17 @@ export class BlitzApi {
   }
 }
 
+function toSure(json: Record<string, unknown>): Sure {
+  const c = json.confidence;
+  const ok = typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 1 && typeof json.confidenceReached === 'boolean';
+  return ok ? { confidence: c, confidenceReached: json.confidenceReached as boolean, asked: count(json.asked) } : { confidence: null, confidenceReached: null, asked: null };
+}
+
 function toSettled(json: Record<string, unknown>): StatusReply {
   const paid = count(json.paid);
   const receipts = Array.isArray(json.receipts) ? json.receipts.filter(isSafeId) : [];
   const answers = json.prepaid === true && Array.isArray(json.answers) ? (json.answers as unknown[]) : null;
   const photos = Array.isArray(json.photos) ? (json.photos as unknown[]) : [];
   const distances = Array.isArray(json.distances) ? (json.distances as unknown[]) : [];
-  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts, answers, photos, distances };
+  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts, answers, photos, distances, ...toSure(json) };
 }

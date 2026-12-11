@@ -13,6 +13,16 @@ export interface AskQuestion {
   maxPrice: number;
   /** 1 (default) or 3. With 3 the answer is the one most of them gave. */
   workers?: 1 | 3;
+  /**
+   * "Buy until sure": how sure the answer must be, 0.6 to 0.99 (0.9 = 90% sure). People are asked one after
+   * another until the answers so far are that sure, or maxBudget is used up. Not together with workers.
+   * The result says how sure it ended up (confidence) and whether that reached what you asked (confidenceReached).
+   */
+  needConfidence?: number;
+  /** With needConfidence: the most the whole question may cost, in shannons. Default: maxPrice for 7 people. */
+  maxBudget?: number;
+  /** Ask again with the same key (8-80 letters, digits, - or _) after a crash or a timeout: you get the first question back, never a second one. */
+  idempotencyKey?: string;
   /** The AI's own guess. Never shown to the worker; shown next to the human's answer afterwards. */
   guess?: AnswerValue;
   /** Only people who speak this language may answer, e.g. 'ta' for Tamil (LANGUAGE_NAMES). */
@@ -49,6 +59,7 @@ export type Reason =
   // refusals (nothing was paid for the offer in question)
   | 'bad_request' // the question itself is not valid
   | 'price_too_low' // the server's price is above maxPrice (asked for nothing; nobody worked)
+  | 'budget_too_low' // maxBudget does not pay for one person (asked for nothing)
   | 'wrong_coin' // the server pays workers in another coin than this AI's pay line (asked for nothing)
   | 'price_above_max' // an invoice asks for more than maxPrice
   | 'offer_mismatch' // the invoice is not the one the offer described
@@ -153,6 +164,15 @@ export interface AskOk extends AskOutcomeBase {
   /** How many paid answers gave this value, out of how many workers were asked. */
   votes: number;
   workers: number;
+  /**
+   * Only with needConfidence. confidence: how sure the answer is, 0-1, worked out by the server from who said
+   * what and how good each of them has been on checked tasks. confidenceReached: false when the budget or the
+   * time ran out first, so this is the best answer, not a sure one. asked: how many people answered in all
+   * (the ones who disagreed are not paid).
+   */
+  confidence?: number;
+  confidenceReached?: boolean;
+  asked?: number;
   payMs: number;
   /** Photo questions: one per paid answer. */
   photos?: HumanPhoto[];
@@ -176,6 +196,7 @@ export const REFUSALS: ReadonlySet<Reason> = new Set<Reason>([
   'needs_node',
   'bad_request',
   'price_too_low',
+  'budget_too_low',
   'wrong_coin',
   'price_above_max',
   'offer_mismatch',
@@ -190,6 +211,7 @@ export const REFUSALS: ReadonlySet<Reason> = new Set<Reason>([
 export const REASON_TEXT: Record<Reason, string> = {
   bad_request: 'The question is not valid (check the type, the options and the max price).',
   price_too_low: 'The max price is below what this kind of question costs. Nothing was asked.',
+  budget_too_low: 'The max budget does not pay for even one person. Nothing was asked.',
   wrong_coin: 'Blitz pays workers in a different coin than this AI pays in. Nothing was asked.',
   price_above_max: 'Refused: the invoice asks for more than the max price. Nothing was paid.',
   offer_mismatch: 'Refused: the invoice does not match the offer. Nothing was paid.',

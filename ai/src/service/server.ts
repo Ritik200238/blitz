@@ -70,6 +70,9 @@ function toQuestion(body: unknown): AskQuestion {
   if (b.context !== undefined) q.context = b.context as string;
   if (b.options !== undefined) q.options = b.options as string[];
   if (b.workers !== undefined) q.workers = b.workers as 1 | 3;
+  if (b.needConfidence !== undefined) q.needConfidence = b.needConfidence as number;
+  if (b.maxBudget !== undefined) q.maxBudget = b.maxBudget as number;
+  if (b.idempotencyKey !== undefined) q.idempotencyKey = b.idempotencyKey as string;
   if (b.guess !== undefined) q.guess = b.guess as boolean | number;
   if (b.language !== undefined) q.language = b.language as AskQuestion['language'];
   if (b.purpose !== undefined) q.purpose = b.purpose as AskQuestion['purpose'];

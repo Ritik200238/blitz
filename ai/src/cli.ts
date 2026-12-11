@@ -6,9 +6,15 @@
 //   node --experimental-strip-types src/cli.ts "OK to send this refund note?" --type yes_no --max 3 --signoff --deadline 60 --context "..."
 //   node --experimental-strip-types src/cli.ts "What does 1 litre of milk cost near you, in your local money?" --type number --max 5 --workers 3
 //   node --experimental-strip-types src/cli.ts "Is the pharmacy open? Photo of the door." --type yes_no --max 5 --photo --near "-23.5558,-46.6620,500"
+//   node --experimental-strip-types src/cli.ts "Is this medicine label readable?" --type yes_no --max 3 --sure 0.9 --budget 15
+//   node --experimental-strip-types src/cli.ts "Is this medicine label readable?" --type yes_no --max 3 --sure 0.9 --quote
 //   (or: npm run ask -- "question" --type yes_no --max 3)
 //
 //   --max       the most to pay ONE person, in CKB
+//   --sure      how sure the answer must be, 0.6 to 0.99: people are asked one by one until it is, or --budget is used up
+//   --budget    with --sure: the most the WHOLE question may cost, in coins (default: --max for 7 people)
+//   --quote     ask nobody: only say what this question would cost and how long it usually takes
+//   --key       a name for this ask (8-80 letters, digits, - or _): asking again with it never asks twice
 //   --guess     the AI's own guess: yes / no, an option number starting at 1, or a number
 //   --language  only people who speak this language answer (es, pt, ar, hi, id, sw, ... see LANGUAGE_NAMES)
 //   --signoff   a human yes before an action: yes/no only, yes = approve; --deadline <seconds> (30-1800, default 120)
@@ -27,11 +33,11 @@ import { ConfigError, loadConfig } from './config.ts';
 import { ckb, createAskHuman, type BlitzApi } from './index.ts';
 import type { AskQuestion, AskResult, HumanPhoto, Step } from './client/types.ts';
 import { ckbText, describeStep, moneyNote, setMoneyUnit, waitText } from './words.ts';
-import { LANGUAGE_NAMES, NEAR_RADIUS, isLanguageCode, type AnswerType, type AnswerValue, type NearPlace } from './wire.ts';
+import { CONFIDENCE, LANGUAGE_NAMES, NEAR_RADIUS, isLanguageCode, type AnswerType, type AnswerValue, type NearPlace } from './wire.ts';
 import { isAnswerType, isSafeId } from './answers.ts';
 
 const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
-       [--options "a|b|c"] [--workers 1|3] [--guess <value>] [--context "<text>"] [--service] [--json]
+       [--options "a|b|c"] [--workers 1|3 | --sure 0.9 [--budget <coins>]] [--quote] [--key <name>] [--guess <value>] [--context "<text>"] [--service] [--json]
        [--language <code>] [--signoff [--deadline <seconds>]] [--photo [--photo-dir <folder>]] [--near "lat,lng,metres"]
        --balance            show this key's prepaid balance
        --speed [--type t]   how many people are online and how fast they usually answer
@@ -184,6 +190,10 @@ async function main(): Promise<number> {
         max: { type: 'string' },
         options: { type: 'string' },
         workers: { type: 'string' },
+        sure: { type: 'string' },
+        budget: { type: 'string' },
+        quote: { type: 'boolean', default: false },
+        key: { type: 'string' },
         guess: { type: 'string' },
         context: { type: 'string' },
         language: { type: 'string' },
@@ -222,6 +232,24 @@ async function main(): Promise<number> {
     if (values.workers !== '1' && values.workers !== '3') return die('--workers must be 1 or 3');
     question.workers = values.workers === '3' ? 3 : 1;
   }
+  if (values.sure !== undefined) {
+    const sure = Number(values.sure);
+    if (!(sure >= CONFIDENCE.min && sure <= CONFIDENCE.max)) return die(`--sure must be a number from ${CONFIDENCE.min} to ${CONFIDENCE.max} (0.9 = 90% sure)`);
+    if (values.workers !== undefined) return die('use --sure or --workers, not both');
+    if (values.signoff) return die('--signoff takes no --sure; use --workers 3 for three people');
+    question.needConfidence = sure;
+    if (values.budget !== undefined) {
+      try {
+        question.maxBudget = ckb(values.budget);
+      } catch {
+        return die('--budget must be an amount in whole coins of the pay coin, like 0.5');
+      }
+    }
+  } else if (values.budget !== undefined) return die('--budget only goes with --sure');
+  if (values.key !== undefined) {
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(values.key)) return die('--key must be 8 to 80 letters, digits, - or _');
+    question.idempotencyKey = values.key;
+  }
   if (values.context !== undefined) question.context = values.context;
   if (values.guess !== undefined) question.guess = parseGuess(answerType, values.guess);
   if (values.language !== undefined) {
@@ -259,9 +287,23 @@ async function main(): Promise<number> {
   const t0 = Date.now();
   const onStep = (step: Step) => console.log(`${String(((step.at - t0) / 1000).toFixed(2)).padStart(7)}s  ${describeStep(step)}`);
   console.log(`Q: ${question.question}`);
-  console.log(`   answer type ${answerType}, max price ${ckbText(maxPrice)} per person${question.workers === 3 ? ', 3 people (majority wins)' : ''}\n`);
+  console.log(`   answer type ${answerType}, max price ${ckbText(maxPrice)} per person${question.workers === 3 ? ', 3 people (majority wins)' : ''}${question.needConfidence === undefined ? '' : `, until ${Math.round(question.needConfidence * 100)}% sure`}\n`);
 
   const blitz = createAskHuman(config.blitz);
+  if (values.quote) {
+    const quote = await blitz.quote(question);
+    if (quote === null) return die('The Blitz server gave no price. Is it running?');
+    if ('refused' in quote) return die(`No price: ${quote.refused}${quote.requiredPrice === null ? '' : ` (one person costs ${ckbText(quote.requiredPrice)})`}`);
+    const people = quote.minWorkers === quote.maxWorkers ? `${quote.minWorkers}` : `${quote.minWorkers} to ${quote.maxWorkers}`;
+    console.log(`Would ask ${people} ${quote.maxWorkers === 1 ? 'person' : 'people'}: ${ckbText(quote.price)} each${quote.fee > 0 ? ` + ${ckbText(quote.fee)} fee` : ''}.`);
+    console.log(`Cost: ${quote.minCost === quote.maxCost ? ckbText(quote.minCost) : `${ckbText(quote.minCost)} to ${ckbText(quote.maxCost)}`}. ${moneyNote()}`);
+    if (quote.estimate) {
+      const e = quote.estimate;
+      console.log(`${e.online} ${e.online === 1 ? 'person' : 'people'} online now${e.usualMs === null ? '' : `, usually answered in about ${waitText(e.usualMs)}`}.`);
+    }
+    console.log('Nothing was asked and nothing was paid.');
+    return 0;
+  }
   const result = values.service
     ? await viaService(question, `http://127.0.0.1:${config.port}`, config.serviceToken, onStep)
     : await blitz.askHuman(question, { onStep, onDebug: (line) => console.error(`           (debug) ${line}`) });
@@ -269,6 +311,9 @@ async function main(): Promise<number> {
   console.log('');
   if (result.ok) {
     console.log(`HUMAN ANSWER: ${answerText(answerType, result.answer, question.options)}${result.workers > 1 ? `  (${result.votes} of ${result.workers} agreed)` : ''}`);
+    if (result.confidence !== undefined) {
+      console.log(`HOW SURE:     ${Math.round(result.confidence * 100)}%${result.confidenceReached ? '' : '  (NOT as sure as asked: the budget or the time ran out first)'}`);
+    }
     if (question.guess !== undefined) console.log(`AI'S GUESS:   ${answerText(answerType, question.guess, question.options)}${question.guess === result.answer ? '  (same)' : '  (different)'}`);
   } else {
     console.log(`NO ANSWER: ${result.message}`);

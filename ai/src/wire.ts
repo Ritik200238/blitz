@@ -41,6 +41,8 @@ export interface NearPlace { lat: number; lng: number; radiusM: number }
 export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
 /** A majority question with no majority after the first answers asks more people, up to this many (engine contract.ts). */
 export const MAJORITY_MAX_WORKERS = 5;
+/** "Buy until sure" (needConfidence): the range the server takes, and the most people it ever asks. */
+export const CONFIDENCE = { min: 0.6, max: 0.99, maxWorkers: 7 } as const;
 /** yes_no -> boolean. choice -> the option's position (0, 1, 2...). number -> a finite number. Nothing else, ever. */
 export type AnswerValue = boolean | number;
 
@@ -76,6 +78,14 @@ export interface AskReq {
   maxPrice: number;
   /** 1 (default) or 3 (majority wins). */
   workers?: 1 | 3;
+  /** "Buy until sure": how sure the answer must be (CONFIDENCE.min to max). Not together with workers. */
+  needConfidence?: number;
+  /** With needConfidence: the most the whole question may cost. */
+  maxBudget?: number;
+  /** A retried call with the same key gets the first question back. */
+  idempotencyKey?: string;
+  /** true: nothing is asked; the reply says what it would cost. */
+  dryRun?: boolean;
   /** The AI's own guess. Never shown to the worker. */
   guess?: AnswerValue;
   /** The coin the AI pays in. Absent means CKB. */

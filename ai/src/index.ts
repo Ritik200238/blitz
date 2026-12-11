@@ -7,7 +7,7 @@
 // photo: true also brings back a picture from the real world (r.photos); near: { lat, lng, radiusM } asks someone there.
 //
 // See README.md.
-import { BlitzApi, type Estimate, type PrepaidView } from './api.ts';
+import { BlitzApi, type Estimate, type PrepaidView, type Quote } from './api.ts';
 import { askHuman as runAsk, type AskOptions } from './client/ask-human.ts';
 import type { AskQuestion, AskResult } from './client/types.ts';
 import { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
@@ -51,6 +51,8 @@ export interface WalletStatus {
 
 export interface AskHuman {
   askHuman(question: AskQuestion, options?: AskOptions): Promise<AskResult>;
+  /** What this question would cost and how long it usually takes. Asks nobody, pays nothing. null: the server gave no sensible answer. */
+  quote(question: AskQuestion): Promise<Quote | { refused: string; requiredPrice: number | null } | null>;
   /** The spending limit (used / left) and the money in the AI's pay line. */
   status(): Promise<WalletStatus>;
   readonly limit: SpendingLimit;
@@ -94,6 +96,10 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
     limit,
     maxFee,
     askHuman: (question, options) => runAsk(question, { api, node, limit, maxFee, currency: config.currency, coin: config.coin }, options),
+    quote: (q) => {
+      const { purpose, deadlineSeconds, idempotencyKey: _key, ...rest } = q;
+      return api.quote({ ...rest, ...(config.coin && config.coin !== 'ckb' ? { coin: config.coin } : {}), ...(purpose === 'signoff' ? { purpose, ...(deadlineSeconds === undefined ? {} : { deadlineSeconds }) } : {}) });
+    },
     async status() {
       let payLine: WalletStatus['payLine'] = null;
       let prepaid: PrepaidView | null = null;
@@ -126,7 +132,7 @@ export function createAskHuman(config: AskHumanConfig): AskHuman {
 export { askHuman as askHumanWith, type AskDeps, type AskOptions } from './client/ask-human.ts';
 export type { AskNo, AskOk, AskQuestion, AskResult, HumanPhoto, Reason, Receipt, Step, StepCode } from './client/types.ts';
 export { REASON_TEXT } from './client/types.ts';
-export { BlitzApi, ServerUnreachableError, type Estimate, type PrepaidView } from './api.ts';
+export { BlitzApi, ServerUnreachableError, type Estimate, type PrepaidView, type Quote } from './api.ts';
 export { FiberNode, NodeRpcError, NodeUnreachableError } from './node-rpc.ts';
 export { SpendingLimit, type LimitConfig, type LimitStatus } from './limit.ts';
 export { isValidAnswer } from './answers.ts';

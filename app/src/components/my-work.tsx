@@ -110,7 +110,7 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
 
       {item.note && (
         <div className="mt-3 rounded-control bg-sunk p-3">
-          <p className="text-sm font-semibold text-ink-3">{item.state === 'redo' ? 'What the AI asks you to change' : 'The AI’s reason'}</p>
+          <p className="text-sm font-semibold text-ink-3">{item.state === 'redo' || item.state === 'writing' ? 'What the AI asks you to change' : 'The AI’s reason'}</p>
           <p dir="auto" className="mt-1 whitespace-pre-line break-words leading-7">{item.note}</p>
         </div>
       )}

@@ -214,7 +214,7 @@ export function review(aiClientId: string, taskId: string, body: Record<string, 
     if (decision === 'approve') approve(task, a!, 'ai');
     else if (decision === 'redo') {
       if (a!.redone === 1) fail(409, 'redo_used', 'You already asked for one redo of this piece. Approve or reject it.');
-      db.prepare('UPDATE answers SET check_reason = ?, review_note = ?, reviewed_at = ?, redone = 1 WHERE id = ?').run(REDO, note, at, a!.id);
+      db.prepare('UPDATE answers SET check_reason = ?, review_note = ?, reviewed_at = ?, redone = 1, redo_note = ?, first_text = value WHERE id = ?').run(REDO, note, at, note, a!.id);
       logEvent('work.redo', { workerId: a!.worker_id, taskId: task.id });
     } else {
       db.prepare("UPDATE answers SET check_state = 'failed', check_reason = ?, review_note = ?, reviewed_at = ? WHERE id = ?").run(REJECTED, note, at, a!.id);
@@ -320,17 +320,41 @@ export function dispute(w: WorkerRow, taskId: string, body: Record<string, unkno
   return { ok: true };
 }
 
-export interface DisputeView { answerId: string; taskId: string; question: string; text: string; note: string | null; why: string; state: string; at: number }
+/** redo: the one change the AI asked for first, and the version it was asked of; messages: their chat on the task. */
+export interface DisputeView {
+  answerId: string;
+  taskId: string;
+  question: string;
+  text: string;
+  note: string | null;
+  why: string;
+  state: string;
+  at: number;
+  redo: { note: string; text: string } | null;
+  messages: MessageView[];
+}
 
 export function disputes(): DisputeView[] {
   return (
     getDb()
       .prepare(
-        `SELECT d.answer_id, d.task_id, t.question, a.value, a.review_note, d.why, d.state, d.at
+        `SELECT d.answer_id, d.task_id, t.question, a.value, a.review_note, a.redo_note, a.first_text, a.worker_id, d.why, d.state, d.at
          FROM work_disputes d JOIN answers a ON a.id = d.answer_id JOIN tasks t ON t.id = d.task_id ORDER BY d.state = 'open' DESC, d.at DESC LIMIT 100`,
       )
-      .all() as { answer_id: string; task_id: string; question: string; value: string | null; review_note: string | null; why: string; state: string; at: number }[]
-  ).map((r) => ({ answerId: r.answer_id, taskId: r.task_id, question: r.question, text: parseJson<string>(r.value) ?? '', note: r.review_note, why: r.why, state: r.state, at: r.at }));
+      .all() as { answer_id: string; task_id: string; question: string; value: string | null; review_note: string | null; redo_note: string | null; first_text: string | null; worker_id: string; why: string; state: string; at: number }[]
+  ).map((r) => ({
+    answerId: r.answer_id,
+    taskId: r.task_id,
+    question: r.question,
+    text: parseJson<string>(r.value) ?? '',
+    note: r.review_note,
+    why: r.why,
+    state: r.state,
+    at: r.at,
+    // A rejection after a rewrite is judged against what the AI asked for the first time.
+    redo: r.redo_note !== null ? { note: r.redo_note, text: parseJson<string>(r.first_text) ?? '' } : null,
+    messages: thread(r.task_id, r.worker_id),
+  }));
 }
 
 /** Our team decides: pay (the AI's balance pays, as if approved) or keep the rejection. */

@@ -1,12 +1,24 @@
 'use client';
 // Admin: disputed rejections of written work (engine/src/flows/work.ts). Both sides are shown: what the person
-// wrote, the AI's reason, and the person's reason for disputing. Pay charges the AI's prepaid balance as if it
+// wrote, the AI's reason, and the person's reason for disputing; before that, any one change the AI asked for (and
+// the version it asked it of), and their chat on the task. Pay charges the AI's prepaid balance as if it
 // had approved; Keep leaves the rejection. The pay stays held on the AI's balance until one is chosen.
 import { useCallback, useEffect, useState } from 'react';
 import { BTN_PRIMARY, BTN_SECOND, CARD, PILL, api, dayAndClock } from '../inside/client';
 
 interface TabProps { password: string; onProblem: (e: unknown) => void }
-interface Dispute { answerId: string; taskId: string; question: string; text: string; note: string | null; why: string; state: 'open' | 'paid' | 'kept'; at: number }
+interface Dispute {
+  answerId: string;
+  taskId: string;
+  question: string;
+  text: string;
+  note: string | null;
+  why: string;
+  state: 'open' | 'paid' | 'kept';
+  at: number;
+  redo: { note: string; text: string } | null;
+  messages: { id: number; from: 'ai' | 'person'; text: string; at: number }[];
+}
 
 export function DisputesTab({ password, onProblem }: TabProps) {
   const [list, setList] = useState<Dispute[] | null>(null);
@@ -43,11 +55,27 @@ export function DisputesTab({ password, onProblem }: TabProps) {
                 <span className="text-xs text-ink-3">{dayAndClock(d.at)} · task <span className="font-mono">{d.taskId}</span></span>
               </p>
               <p className="mt-2 font-semibold text-ink">{d.question}</p>
+              {d.redo && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <Side title="First, they wrote" text={d.redo.text} />
+                  <Side title="The AI asked for one change" text={d.redo.note} />
+                </div>
+              )}
               <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                <Side title="What they wrote" text={d.text} />
+                <Side title={d.redo ? 'Their rewrite' : 'What they wrote'} text={d.text} />
                 <Side title="The AI’s reason" text={d.note ?? '(none given)'} />
                 <Side title="Why they dispute it" text={d.why} />
               </div>
+              {d.messages.length > 0 && (
+                <div className="mt-2 rounded-control bg-sunk p-3">
+                  <p className="text-xs font-semibold text-ink-3">Their chat on this task</p>
+                  <ul className="mt-1 flex flex-col gap-1 text-sm">
+                    {d.messages.map((m) => (
+                      <li key={m.id} dir="auto" className="break-words"><span className="font-semibold">{m.from === 'ai' ? 'The AI' : 'The person'}:</span> {m.text}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {d.state === 'open' && (
                 <p className="mt-3 flex flex-wrap gap-2">
                   <button type="button" className={BTN_PRIMARY} disabled={busy !== null} onClick={() => void decide(d, 'pay')}>Pay them</button>

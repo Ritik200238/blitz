@@ -117,6 +117,9 @@ function upgrade(d: Database.Database): void {
   add('answers', 'review_note', 'TEXT');
   add('answers', 'reviewed_at', 'INTEGER');
   add('answers', 'redone', 'INTEGER NOT NULL DEFAULT 0');
+  // The one rewrite an AI asked for: its note and the first version, kept for a dispute (review_note is replaced).
+  add('answers', 'redo_note', 'TEXT');
+  add('answers', 'first_text', 'TEXT');
   d.exec(`CREATE TABLE IF NOT EXISTS work_applications (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, pitch TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'waiting', at INTEGER NOT NULL, UNIQUE (task_id, worker_id))`);

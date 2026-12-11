@@ -169,6 +169,12 @@ describe('review before pay', () => {
     // The seat is free for someone else.
     const other = await readyWorker(app, { payLine: 'ready' });
     expect(await listTaskIds(app, other)).toContain(t);
+    // A dispute is judged against what the AI asked the first time: our team sees that and the first version.
+    expect((await workerPost(w, `/tasks/${t}/dispute`, { why: 'I named the dishes and the prices, as asked.' })).status).toBe(201);
+    config.ADMIN_PASSWORD = ADMIN_PASSWORD;
+    adminFailures.clear();
+    const list = (await (await app.request('/api/admin/disputes', { headers: adminHeaders() })).json()) as { disputes: any[] };
+    expect(list.disputes[0]).toMatchObject({ note: 'Prices are wrong.', redo: { note: 'Please name the dishes and the prices.', text: 'Food.' }, text: expect.stringContaining('500') });
   });
   it('work nobody reviews is approved after a day; the task settles when its seats are filled', async () => {
     const t = (await ask(ai, task())).json.taskId as string;
@@ -274,7 +280,7 @@ describe('disputes', () => {
     config.ADMIN_PASSWORD = ADMIN_PASSWORD;
     adminFailures.clear();
     const list = (await (await app.request('/api/admin/disputes', { headers: adminHeaders() })).json()) as { disputes: any[] };
-    expect(list.disputes[0]).toMatchObject({ answerId: id, why: expect.stringContaining('described'), note: 'Not what I asked.', state: 'open' });
+    expect(list.disputes[0]).toMatchObject({ answerId: id, why: expect.stringContaining('described'), note: 'Not what I asked.', state: 'open', redo: null, messages: [] });
     expect((await app.request('/api/admin/disputes', {})).status).toBe(401);
     const before = prepaidBalance(ai.id).balance;
     const res = await app.request(`/api/admin/disputes/${id}`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ decision: 'pay' }) });

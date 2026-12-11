@@ -14,6 +14,7 @@ import { WalletBackup } from '@/components/wallet-backup';
 import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
+import { StorageNotice } from '@/components/storage-notice';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { AlertIcon, CheckIcon, ClockIcon, ShieldIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
@@ -73,6 +74,7 @@ function Earnings() {
 
   return (
     <section aria-labelledby="earnings-title">
+      <StorageNotice />
       <h1 id="earnings-title" className="text-5xl font-extrabold sm:text-6xl">
         Earnings
       </h1>

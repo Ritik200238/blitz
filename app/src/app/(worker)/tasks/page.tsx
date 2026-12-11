@@ -13,6 +13,7 @@ import { LockedTasks } from '@/components/locked-tasks';
 import { MyWork } from '@/components/my-work';
 import { WritePad } from '@/components/write-pad';
 import { RecoverLine } from '@/components/recover-line';
+import { StorageNotice } from '@/components/storage-notice';
 import { PhotoCapture } from '@/components/photo-capture';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
 import { Countdown, TaskTags } from '@/components/task-tags';
@@ -337,103 +338,108 @@ function TasksFlow() {
   }
 
   // ---- the list ----
+  // The wallet warning lives here and on Earnings, never on a task or its result: the first payment's
+  // "Paid" moment is the one screen that must stay clear.
   return (
-    <Frame
-      title="Tasks"
-      intro={`Tap a task to answer it. You are paid when your answer passes its check. Prices are in ${SCREEN_COIN.words}.`}
-    >
-      <div className="space-y-4">
-        <RecoverLine />
-        <SetupStrip />
-        <MyWork rate={rate} />
-        <LanguagePicker />
+    <>
+      <StorageNotice />
+      <Frame
+        title="Tasks"
+        intro={`Tap a task to answer it. You are paid when your answer passes its check. Prices are in ${SCREEN_COIN.words}.`}
+      >
+        <div className="space-y-4">
+          <RecoverLine />
+          <SetupStrip />
+          <MyWork rate={rate} />
+          <LanguagePicker />
 
-        {justReady && (
-          <Notice tone="good" title="Your pay line is ready">
-            <p>From now on, each passed task is paid within about a second. Any pay that was waiting is arriving now.</p>
-          </Notice>
-        )}
+          {justReady && (
+            <Notice tone="good" title="Your pay line is ready">
+              <p>From now on, each passed task is paid within about a second. Any pay that was waiting is arriving now.</p>
+            </Notice>
+          )}
 
-        {paused ? (
-          <Notice tone="wait" title="Tasks are paused for a moment">
-            <p>
-              Our team has paused new tasks. Your money is safe and nothing you earned is lost. The list comes back
-              here by itself.
-            </p>
-          </Notice>
-        ) : !serverOnline ? (
-          <Notice tone="bad" title="We cannot reach our server" live="polite">
-            <p>This page keeps trying every few seconds. Your earnings are safe. The tasks come back by themselves.</p>
-          </Notice>
-        ) : (
-          <>
-            {payLineNearlyUsed(session.worker?.payLineRoom ?? null) && (
-              <Notice
-                tone="wait"
-                title="Your pay line is nearly used up"
-                actions={
-                  <Button size="md" variant="secondary" onClick={() => router.push('/earnings')}>
-                    Go to cash out
-                  </Button>
-                }
-              >
-                <p>
-                  A pay line cannot be topped up, so tasks it could not pay for are hidden. Cash out: everything on it
-                  goes to your own address, and a fresh pay line opens by itself a couple of minutes later.
-                </p>
-              </Notice>
-            )}
-            {openError && (
-              <Notice tone="wait" title="That task could not be opened">
-                <p>{openError}</p>
-              </Notice>
-            )}
-            {hidden && hidden.nearHidden > 0 && (
-              <Notice
-                tone="wait"
-                title={hidden.nearHidden === 1 ? '1 task is for people near a place' : `${hidden.nearHidden} tasks are for people near a place`}
-                actions={
-                  <Button size="md" variant="secondary" busy={locating} onClick={() => void findNearTasks()}>
-                    Check near me
-                  </Button>
-                }
-              >
-                <p>
-                  Your location is used only to see if you are close. We do not store it, and the AI never sees where
-                  you are, only about how far from the place you were.
-                </p>
-                {locationError && <p className="mt-2 font-semibold text-bad">{locationError}</p>}
-              </Notice>
-            )}
-            {hidden && worker && <LockedTasks level={worker.level} count={hidden.levelHidden + hidden.photoHidden} />}
-            {listError && tasks === null ? (
-              <Notice
-                tone="bad"
-                title="The tasks could not be loaded"
-                actions={
-                  <Button size="md" variant="secondary" onClick={() => void loadTasks()}>
-                    Try again
-                  </Button>
-                }
-              >
-                <p>{listError}</p>
-              </Notice>
-            ) : tasks === null ? (
-              <>
-                <p className="sr-only" role="status">
-                  Loading tasks
-                </p>
-                <TaskListSkeleton />
-              </>
-            ) : tasks.length === 0 ? (
-              <NoTasks isJudge={worker.isJudge} />
-            ) : (
-              <TaskList tasks={tasks} rate={rate} openingId={openingId} onOpen={open} minimumHourlyUsd={hidden?.minimumHourlyUsd} />
-            )}
-          </>
-        )}
-      </div>
-    </Frame>
+          {paused ? (
+            <Notice tone="wait" title="Tasks are paused for a moment">
+              <p>
+                Our team has paused new tasks. Your money is safe and nothing you earned is lost. The list comes back
+                here by itself.
+              </p>
+            </Notice>
+          ) : !serverOnline ? (
+            <Notice tone="bad" title="We cannot reach our server" live="polite">
+              <p>This page keeps trying every few seconds. Your earnings are safe. The tasks come back by themselves.</p>
+            </Notice>
+          ) : (
+            <>
+              {payLineNearlyUsed(session.worker?.payLineRoom ?? null) && (
+                <Notice
+                  tone="wait"
+                  title="Your pay line is nearly used up"
+                  actions={
+                    <Button size="md" variant="secondary" onClick={() => router.push('/earnings')}>
+                      Go to cash out
+                    </Button>
+                  }
+                >
+                  <p>
+                    A pay line cannot be topped up, so tasks it could not pay for are hidden. Cash out: everything on it
+                    goes to your own address, and a fresh pay line opens by itself a couple of minutes later.
+                  </p>
+                </Notice>
+              )}
+              {openError && (
+                <Notice tone="wait" title="That task could not be opened">
+                  <p>{openError}</p>
+                </Notice>
+              )}
+              {hidden && hidden.nearHidden > 0 && (
+                <Notice
+                  tone="wait"
+                  title={hidden.nearHidden === 1 ? '1 task is for people near a place' : `${hidden.nearHidden} tasks are for people near a place`}
+                  actions={
+                    <Button size="md" variant="secondary" busy={locating} onClick={() => void findNearTasks()}>
+                      Check near me
+                    </Button>
+                  }
+                >
+                  <p>
+                    Your location is used only to see if you are close. We do not store it, and the AI never sees where
+                    you are, only about how far from the place you were.
+                  </p>
+                  {locationError && <p className="mt-2 font-semibold text-bad">{locationError}</p>}
+                </Notice>
+              )}
+              {hidden && worker && <LockedTasks level={worker.level} count={hidden.levelHidden + hidden.photoHidden} />}
+              {listError && tasks === null ? (
+                <Notice
+                  tone="bad"
+                  title="The tasks could not be loaded"
+                  actions={
+                    <Button size="md" variant="secondary" onClick={() => void loadTasks()}>
+                      Try again
+                    </Button>
+                  }
+                >
+                  <p>{listError}</p>
+                </Notice>
+              ) : tasks === null ? (
+                <>
+                  <p className="sr-only" role="status">
+                    Loading tasks
+                  </p>
+                  <TaskListSkeleton />
+                </>
+              ) : tasks.length === 0 ? (
+                <NoTasks isJudge={worker.isJudge} />
+              ) : (
+                <TaskList tasks={tasks} rate={rate} openingId={openingId} onOpen={open} minimumHourlyUsd={hidden?.minimumHourlyUsd} />
+              )}
+            </>
+          )}
+        </div>
+      </Frame>
+    </>
   );
 }
 

@@ -27,7 +27,7 @@ const STEPS: { n: string; time: string; title: string; text: string; href: strin
     n: '2',
     time: 'about a minute',
     title: 'Be the AI: pay for an answer',
-    text: 'Press one ready-made question. Our demo AI pays from its own wallet and the answer unlocks only when the payment lands. Our demo robot answers if no person does, and the screen says so. Then the part no one else does: "How sure is sure?" shows how an AI buys answers one person at a time until it is as sure as it needs, and stops paying there.',
+    text: 'Press one ready-made question. Our demo AI pays from its own wallet and the answer unlocks only when the payment lands. Our demo robot answers if no person does, and the screen says so. Then the main idea: "How sure is sure?" shows how an AI buys answers one person at a time until it is as sure as it needs, and stops paying there.',
     href: '/ai',
     cta: 'Be the AI',
   },

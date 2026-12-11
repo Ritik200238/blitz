@@ -18,7 +18,7 @@ function story(s: SureView, running: boolean): string {
   if (running || s.reached === null) {
     return last.confidence >= s.need
       ? `${now} sure after ${people}. Target reached: stopping.`
-      : `${now} sure after ${people}. Not ${target} yet, so one more person is asked.`;
+      : `${now} sure after ${people}. Not ${target} yet, so more people are asked.`;
   }
   return s.reached
     ? `${now} sure after ${people}: the target was ${target}, so Blitz stopped there. Nobody else was asked or paid.`
@@ -98,7 +98,7 @@ export function SureMeter({ sure, running = false }: { sure: SureView; running?:
       </svg>
       </div>
       <p className="mt-1 text-sm text-ink-2">{story(sure, running)}</p>
-      <p className="mt-1 text-xs text-ink-3">people asked, one at a time →</p>
+      <p className="mt-1 text-xs text-ink-3">answers, in the order they came →</p>
     </figure>
   );
 }

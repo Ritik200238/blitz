@@ -63,7 +63,7 @@ export function TrySure() {
     <section aria-labelledby="try-sure-title" className="rounded-card border-2 border-ink bg-cream p-5 shadow-[5px_5px_0_var(--ink)]">
       <h2 id="try-sure-title" className="text-3xl font-extrabold text-ink">How sure is sure? Try it</h2>
       <p className="mt-1 text-ink-2">
-        An AI says how sure it must be. Blitz asks one person at a time, weighs each answer by that person&apos;s record, and stops the moment it is sure
+        An AI says how sure it must be. Blitz asks as few people as could be enough, weighs each answer by that person&apos;s record, and stops the moment it is sure
         enough. Pick who answers below: this is the exact maths our server runs on a real question. Nothing is paid.
       </p>
 

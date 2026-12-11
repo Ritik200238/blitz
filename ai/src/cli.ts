@@ -11,7 +11,7 @@
 //   (or: npm run ask -- "question" --type yes_no --max 3)
 //
 //   --max       the most to pay ONE person, in CKB
-//   --sure      how sure the answer must be, 0.6 to 0.99: people are asked one by one until it is, or --budget is used up
+//   --sure      how sure the answer must be, 0.6 to 0.99: the fewest people who could be enough are asked, then more until it is, or --budget is used up
 //   --budget    with --sure: the most the WHOLE question may cost, in coins (default: --max for 7 people)
 //   --quote     ask nobody: only say what this question would cost and how long it usually takes
 //   --key       a name for this ask (8-80 letters, digits, - or _): asking again with it never asks twice

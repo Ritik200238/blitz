@@ -568,7 +568,7 @@ export default function BeTheAiPage() {
                 )}
                 <p className="mt-1 text-sm text-ink-3">
                   {sure !== null
-                    ? `One person at a time, each weighed by their record on this kind of question. Stops as soon as the answer is ${Math.round(sure * 100)}% sure: up to ${SURE_PEOPLE} people and ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * SURE_PEOPLE)}, for at most ${SURE_SECONDS / 60} minutes.`
+                    ? `As few people as could be enough, each weighed by their record on this kind of question. Stops as soon as the answer is ${Math.round(sure * 100)}% sure: up to ${SURE_PEOPLE} people and ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * SURE_PEOPLE)}, for at most ${SURE_SECONDS / 60} minutes.`
                     : workers === 3 ? `Most common answer wins. Up to ${money(price * 3)} in total.` : 'Paid right after the check.'}
                 </p>
               </fieldset>

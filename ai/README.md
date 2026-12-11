@@ -39,7 +39,8 @@ else console.log('no answer:', r.reason);
 ### Buy until sure
 
 Instead of a number of people, say how sure the answer must be and the most the question may cost. Blitz asks
-one person and asks more only while the answers are less sure than that; you pay only for the people it took.
+the fewest people who could be enough if they agree (often 2 at 0.9), and more only while the answers are less sure
+than that; you pay only for the people it took.
 
 ```ts
 const r = await blitz.askHuman({ question: 'Is this café open right now?', answerType: 'yes_no', maxPrice: ckb(0.5), needConfidence: 0.9, maxBudget: ckb(3) });

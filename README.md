@@ -27,9 +27,10 @@ test token cWBTC, which screens count as **test points**. The setup we run and m
 
 ## The one thing: buy until sure
 
-The AI says how sure it must be and the most it will spend: `needConfidence: 0.9, maxBudget: ...`. Blitz asks one
-person, works out how likely each answer is from who said it and how good each of them has been at this kind of
-task, and asks one more person only while that is short of the target. Each person is paid over Fiber the second
+The AI says how sure it must be and the most it will spend: `needConfidence: 0.9, maxBudget: ...`. Blitz asks the
+fewest people who could be enough if they agree (one when one answer can do it; at 90% with typical people, two),
+works out how likely each answer is from who said it and how good each of them has been at this kind of task, and
+asks more people only while that is short of the target. Each person is paid over Fiber the second
 their answer is in. The AI gets the answer, how sure it is, how many people it took and what it cost; if the budget
 ran out first it gets the best answer **with its real confidence and a plain "not reached"**.
 

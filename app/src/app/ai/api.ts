@@ -1,6 +1,6 @@
 // Calls and shapes for the "Be the AI" page. Self-contained: this page uses no worker session and no wallet.
 // The shapes mirror engine/src/routes/be-the-ai.ts (they are not in the shared contract file).
-import type { AnswerType, AnswerValue, LanguageCode, NearPlace } from '@/lib/contract';
+import type { AnswerType, AnswerValue, LanguageCode, NearPlace, SureView } from '@/lib/contract';
 
 export interface Step {
   step: string;
@@ -39,6 +39,8 @@ export interface AskView {
   state: 'running' | 'done';
   timeline: Step[];
   result: Result | null;
+  /** A "buy until sure" question: how sure it is after each answer, from our server's records. */
+  sure: SureView | null;
   answerType: AnswerType | null;
   options: string[] | null;
   guess: AnswerValue | null;
@@ -54,7 +56,11 @@ export interface AskBody {
   answerType: AnswerType;
   options?: string[];
   maxPrice: number;
-  workers: 1 | 3;
+  /** 1 or 3 people; left out for "until sure". */
+  workers?: 1 | 3;
+  /** "Until sure": how sure (0.6-0.99), the most the whole question may cost, and how long people are asked. */
+  needConfidence?: number;
+  maxBudget?: number;
   guess?: AnswerValue;
   /** Only speakers of this language answer. */
   language?: LanguageCode;

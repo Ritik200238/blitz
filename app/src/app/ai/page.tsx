@@ -4,10 +4,12 @@
 // (/api/be-the-ai). When our demo robot answered instead of a person, the page says so in plain words.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LANGUAGE_CODES, LANGUAGES, NEAR_RULES, SIGNOFF_DEADLINE, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
+import { LANGUAGE_CODES, LANGUAGES, NEAR_RULES, SIGNOFF_DEADLINE, SKILL_RULES, type AnswerType, type AnswerValue, type LanguageCode } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { SpeedEstimate } from '@/components/speed-estimate';
 import { ProofPhotos } from '@/components/proof-photos';
+import { SureMeter } from '@/components/sure-meter';
+import { TrySure } from '@/components/try-sure';
 
 /** Our prices, in the coin this site pays in (the demo AI pays in the same coin). */
 const PRICE_BY_TYPE = SCREEN_COIN.prices;
@@ -50,6 +52,12 @@ function parsePoint(text: string): { lat: number; lng: number } | null {
 /** A long answer (a chosen name) is set smaller on a phone, so no word is cut in half in its column. */
 const answerSize = (text: string) => (text.split(' ').some((word) => word.length > 6) ? 'text-xl sm:text-3xl' : 'text-3xl');
 
+/** "Until sure" on this page: the targets offered, the most people, and how long people are asked. */
+const SURE_TARGETS = [0.8, 0.9, 0.95] as const;
+const SURE_PEOPLE = 5;
+const SURE_SECONDS = 180;
+/** The skill our demo robot's answer is weighed with: the lowest we ever use (engine SKILL_RULES.min). */
+const ROBOT_SKILL = Math.round(SKILL_RULES.min * 100);
 const TONE_DOT: Record<Tone, string> = { plain: 'bg-ink-3', wait: 'bg-wait', money: 'bg-money', bad: 'bg-bad' };
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -76,6 +84,8 @@ export default function BeTheAiPage() {
   const [options, setOptions] = useState<string[]>(['', '']);
   const [maxPrice, setMaxPrice] = useState(String(PRICE_BY_TYPE.yes_no / SCREEN_COIN.screen.per));
   const [workers, setWorkers] = useState<1 | 3>(1);
+  /** "Until sure": the target (0.8, 0.9 or 0.95), or null for a fixed number of people. */
+  const [sure, setSure] = useState<number | null>(null);
   const [language, setLanguage] = useState<LanguageCode | ''>('');
   const [signoff, setSignoff] = useState(false);
   const [deadline, setDeadline] = useState(String(SIGNOFF_DEADLINE.defaultSeconds));
@@ -215,6 +225,7 @@ export default function BeTheAiPage() {
     : signoff && answerType === 'yes_no' && !(Number.isInteger(Number(deadline)) && Number(deadline) >= SIGNOFF_DEADLINE.minSeconds && Number(deadline) <= SIGNOFF_DEADLINE.maxSeconds)
       ? `The deadline must be ${SIGNOFF_DEADLINE.minSeconds} to ${SIGNOFF_DEADLINE.maxSeconds} seconds.`
     : nearOn && !parsePoint(point) ? 'Give the place as "latitude, longitude", or use your location.'
+    : isSignoff && sure !== null ? 'A sign-off is one person approving: pick 1 or 3 people, not Until sure.'
     : null;
 
   const ask = async () => {
@@ -223,7 +234,13 @@ export default function BeTheAiPage() {
       answerType === 'yes_no' ? guessYesNo
       : answerType === 'choice' ? (guessChoice !== null && guessChoice < cleanOptions.length ? guessChoice : null)
       : guessNumber.trim() === '' ? null : Number(guessNumber);
-    const body: AskBody = { question: question.trim(), answerType, maxPrice: maxShannons, workers };
+    const body: AskBody = { question: question.trim(), answerType, maxPrice: maxShannons };
+    if (sure === null) body.workers = workers;
+    else {
+      body.needConfidence = sure;
+      body.maxBudget = maxShannons * SURE_PEOPLE;
+      body.deadlineSeconds = SURE_SECONDS;
+    }
     if (answerType === 'choice') body.options = cleanOptions;
     if (guess !== null) body.guess = guess;
     if (language !== '') body.language = language;
@@ -292,7 +309,7 @@ export default function BeTheAiPage() {
   const robot = result?.robot ?? null;
   const answers = result?.workers ?? 1;
   const allRobot = robot !== null && robot.answers >= answers;
-  const lines = (view?.timeline ?? []).map((s) => ({ s, line: stepLine(s, allRobot) })).filter((x) => x.line !== null);
+  const lines = (view?.timeline ?? []).map((s) => ({ s, line: stepLine(s, allRobot, view?.sure ?? null) })).filter((x) => x.line !== null);
   // Only the newest "waiting" line is kept, so the list reads as a story and not as a log.
   const lastWaiting = lines.map((x) => x.s.step).lastIndexOf('waiting');
   const shown = lines.filter((x, i) => x.s.step !== 'waiting' || i === lastWaiting);
@@ -303,6 +320,7 @@ export default function BeTheAiPage() {
         {(view || busy) && (
           <section className={CARD} aria-live="polite">
             <h2 className="text-2xl font-extrabold text-ink">What the AI is doing</h2>
+            {view?.sure && running && <div className="mt-4"><SureMeter sure={view.sure} running /></div>}
             <ol className="mt-4 flex flex-col gap-4">
               {shown.length === 0 && <li className="text-ink-2">Sending your question…</li>}
               {shown.map(({ s, line }, i) => (
@@ -342,7 +360,7 @@ export default function BeTheAiPage() {
                   <div>
                     <p className="text-sm text-ink-2">{allRobot ? 'The robot said' : 'The human said'}</p>
                     <p className={`mt-1 break-words font-black text-ink ${answerSize(answerWords(asked.type, result.answer, asked.options))}`}>{answerWords(asked.type, result.answer, asked.options)}</p>
-                    {(result.workers ?? 1) > 1 && <p className="text-sm text-ink-2">{result.votes} of {result.workers} people agreed</p>}
+                    {(result.workers ?? 1) > 1 && !view?.sure && <p className="text-sm text-ink-2">{result.votes} of {result.workers} people agreed</p>}
                   </div>
                   <div>
                     <p className="text-sm text-ink-2">The AI guessed</p>
@@ -350,6 +368,12 @@ export default function BeTheAiPage() {
                     {asked.guess !== null && !robot && <p className="text-sm text-ink-2">{asked.guess === result.answer ? 'Same as the human.' : 'Different. This is why it asked.'}</p>}
                   </div>
                 </div>
+                {view?.sure && (
+                  <div className="mt-4">
+                    <SureMeter sure={view.sure} />
+                    {robot && <p className="mt-2 text-sm font-semibold text-ink">Our demo robot counts as almost a coin flip ({ROBOT_SKILL}% likely right), so on its own it can never make the AI sure. Real people with a record can.</p>}
+                  </div>
+                )}
                 {access && view?.taskId && result.photos && (
                   <ProofPhotos access={access} taskId={view.taskId} receipts={result.receipts} photos={result.photos} />
                 )}
@@ -432,6 +456,8 @@ export default function BeTheAiPage() {
         )}
 
         {from === 'example' && outcome}
+
+        <TrySure />
 
         <h2 id="own" className="text-3xl font-extrabold text-ink">Or ask your own question</h2>
 
@@ -519,11 +545,21 @@ export default function BeTheAiPage() {
               </div>
               <fieldset>
                 <legend className={LABEL}>How many people</legend>
-                <div className="flex gap-2">
-                  <Chip on={workers === 1} onClick={() => setWorkers(1)}>1 person</Chip>
-                  <Chip on={workers === 3} onClick={() => setWorkers(3)}>3 people</Chip>
+                <div className="flex flex-wrap gap-2">
+                  <Chip on={sure === null && workers === 1} onClick={() => { setWorkers(1); setSure(null); }}>1 person</Chip>
+                  <Chip on={sure === null && workers === 3} onClick={() => { setWorkers(3); setSure(null); }}>3 people</Chip>
+                  <Chip on={sure !== null} onClick={() => setSure(sure ?? 0.9)}>Until sure</Chip>
                 </div>
-                <p className="mt-1 text-sm text-ink-3">{workers === 3 ? `Most common answer wins. Up to ${money(price * 3)} in total.` : 'Paid right after the check.'}</p>
+                {sure !== null && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="How sure">
+                    {SURE_TARGETS.map((t) => <Chip key={t} on={sure === t} onClick={() => setSure(t)}>{Math.round(t * 100)}% sure</Chip>)}
+                  </div>
+                )}
+                <p className="mt-1 text-sm text-ink-3">
+                  {sure !== null
+                    ? `One person at a time, each weighed by their record on this kind of question. Stops as soon as the answer is ${Math.round(sure * 100)}% sure: up to ${SURE_PEOPLE} people and ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * SURE_PEOPLE)}, for at most ${SURE_SECONDS / 60} minutes.`
+                    : workers === 3 ? `Most common answer wins. Up to ${money(price * 3)} in total.` : 'Paid right after the check.'}
+                </p>
               </fieldset>
             </div>
 
@@ -619,7 +655,9 @@ export default function BeTheAiPage() {
 
             <div className="flex flex-col gap-2">
               <button type="submit" className={BTN_PRIMARY} disabled={busy || formProblem !== null}>
-                {busy ? 'Asking…' : `Ask a person, up to ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * workers)}`}
+                {busy ? 'Asking…' : sure !== null
+                  ? `Ask until ${Math.round(sure * 100)}% sure, up to ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * SURE_PEOPLE)}`
+                  : `Ask a person, up to ${money((Number.isFinite(maxShannons) && maxShannons > 0 ? maxShannons : price) * workers)}`}
               </button>
               {formProblem && question !== '' && <p className="text-sm text-ink-3">{formProblem}</p>}
               {from === 'form' && problem && <p role="alert" className="text-sm text-bad">{problem}</p>}

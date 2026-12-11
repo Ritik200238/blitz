@@ -50,13 +50,24 @@ export interface Line { title: string; detail: string | null; tone: Tone }
 
 /** One timeline step as a sentence. Returns null for steps the page does not show on their own.
  *  `robot`: our demo robot gave the answer, so no sentence may call it a person. */
-export function stepLine(s: Step, robot = false): Line | null {
+/** `sure`: a "buy until sure" question (how sure it must be, and the most people), so the story says so. */
+export function stepLine(s: Step, robot = false, sure: { need: number; maxPeople: number } | null = null): Line | null {
   const nth = s.index !== undefined && s.index > 0 ? ` (person ${s.index + 1})` : '';
   switch (s.step) {
     case 'asked':
-      return { title: 'Question sent to our server', detail: `Price: ${money(s.price)} per person. ${s.workers === 3 ? '3 people will answer.' : 'One person will answer.'}`, tone: 'plain' };
+      return {
+        title: 'Question sent to our server',
+        detail: `Price: ${money(s.price)} per person. ${sure ? `People are asked one at a time until the answer is ${Math.round(sure.need * 100)}% sure, ${sure.maxPeople} at most.` : s.workers === 3 ? '3 people will answer.' : 'One person will answer.'}`,
+        tone: 'plain',
+      };
     case 'waiting':
-      return { title: robot ? 'Waited for a person' : 'Waiting for a person to answer', detail: `${s.answers ?? 0} of ${s.needed ?? 1} answered so far. The AI has paid nothing yet.`, tone: 'wait' };
+      return {
+        title: robot ? 'Waited for a person' : 'Waiting for a person to answer',
+        detail: sure
+          ? `${s.answers ?? 0} answered so far. More people are asked only while it is less than ${Math.round(sure.need * 100)}% sure. The AI has paid nothing yet.`
+          : `${s.answers ?? 0} of ${s.needed ?? 1} answered so far. The AI has paid nothing yet.`,
+        tone: 'wait',
+      };
     case 'offer':
       return { title: 'Answer is in and it passed the check', detail: `It is locked. Our server asks ${money(s.total)} to unlock it.`, tone: 'plain' };
     case 'checked':

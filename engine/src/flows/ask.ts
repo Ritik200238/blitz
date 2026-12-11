@@ -33,7 +33,7 @@ import { logEvent } from '../events.ts';
 import { proofMatches } from '../fiber/swap.ts';
 import { findJudgeCode } from '../judge/access.ts';
 import { fail } from '../session.ts';
-import { newId, newToken, normHash, sha256Hex } from '../util.ts';
+import { forwardFee, newId, newToken, normHash, sha256Hex } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
 import { screenOutWaitingAnswers, settleConfidenceAtDeadline } from '../accounts/tasks.ts';
 import { kindOfTask, usualSkill } from '../accounts/skills.ts';
@@ -44,7 +44,7 @@ import { workersForHandles } from '../accounts/people.ts';
 import { finishIfDone, requireTextTasks } from './work.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
-import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
+import { feesPaid, grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Limits (our choice). Small on purpose: a task is one short question a person answers in seconds.
@@ -567,14 +567,7 @@ function paymentsOf(taskId: string): AskPaymentRow[] {
  */
 function hubFeeOf(amount: number, lastHopJson: string | null): number | null {
   const hop = parseLastHop(lastHopJson);
-  if (!hop) return null;
-  try {
-    const rate = BigInt(hop.fee_rate);
-    const fee = (BigInt(amount) * rate + 999_999n) / 1_000_000n;
-    return Number(fee);
-  } catch {
-    return null;
-  }
+  return hop ? forwardFee(amount, hop.fee_rate) : null;
 }
 
 function parseLastHop(json: string | null): LastHop | null {
@@ -757,15 +750,11 @@ export interface AskStatus {
 /** For a "buy until sure" question that has been decided: how sure, from how many people. And our fee on the paid answers, when there is one. */
 function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number } {
   const t = getDb()
-    .prepare(
-      `SELECT need_confidence, confidence, confidence_reached, asked,
-              CASE WHEN prepaid = 1 THEN fee * (SELECT COUNT(*) FROM payments p WHERE p.task_id = tasks.id AND p.state = 'paid')
-                   ELSE (SELECT COALESCE(SUM(p.fee), 0) FROM payments p WHERE p.task_id = tasks.id AND p.state = 'paid') END AS fees
-       FROM tasks WHERE id = ?`,
-    )
-    .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null; fees: number } | undefined;
+    .prepare('SELECT need_confidence, confidence, confidence_reached, asked FROM tasks WHERE id = ?')
+    .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null } | undefined;
   if (!t) return {};
-  const fee = t.fees > 0 ? { fee: t.fees } : {};
+  const fees = feesPaid(taskId);
+  const fee = fees > 0 ? { fee: fees } : {};
   if (t.need_confidence === null || t.confidence === null || t.confidence_reached === null) return fee;
   return {
     ...fee, confidence: Math.round(t.confidence * 10_000) / 10_000, confidenceReached: t.confidence_reached === 1, asked: t.asked ?? 0 };
@@ -777,8 +766,9 @@ function settledStatus(taskId: string): AskStatus {
     const done = prepaidAnswers(taskId);
     return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(taskId) } };
   }
+  // What it paid in all, as on a prepaid question: the prices and the fee our hub took to forward them.
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
-  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id), ...confidenceOf(taskId) } };
+  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0) + feesPaid(taskId), receipts: paid.map((p) => p.id), ...confidenceOf(taskId) } };
 }
 
 /**

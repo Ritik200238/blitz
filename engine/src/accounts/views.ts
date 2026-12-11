@@ -193,9 +193,11 @@ interface PaymentJoinRow {
 
 const PAYMENT_JOIN = `
   SELECT p.id, p.coin, p.task_id, p.answer_id, p.amount,
-         -- what the AI paid on top: our fee, taken from a prepaid balance with the price (it is not on the Fiber
-         -- payment, which our hub makes); else what the payment itself carried (an AI's own node: the hub's fee)
-         CASE WHEN t.prepaid = 1 THEN NULLIF(t.fee, 0) ELSE p.fee END AS fee,
+         -- what the AI paid on top: on a prepaid question, what its balance was charged for THIS answer beyond the
+         -- price (our fee; none when nothing was charged, e.g. a screen-out our server pays); else what the AI's own
+         -- payment carried (the fee our hub took to forward it)
+         CASE WHEN t.prepaid = 1 THEN (SELECT NULLIF(m.amount - p.amount, 0) FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend')
+              ELSE p.fee END AS fee,
          p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
          t.need_confidence, t.max_workers, t.confidence, t.confidence_reached, t.confidence_steps, a.skill_used,

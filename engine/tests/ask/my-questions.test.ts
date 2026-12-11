@@ -1,6 +1,6 @@
 // GET /api/ask (a key's own questions) and the balance history in GET /api/prepaid.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetDbForTests } from '../../src/db.ts';
+import { fillMissingFees, getDb, resetDbForTests } from '../../src/db.ts';
 import { grantBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { answer, readyWorker } from '../accounts/helpers.ts';
 import { answerWithOffer, app, ask, call, newClient, paid, status, YES } from './helpers.ts';
@@ -54,9 +54,17 @@ describe('an AI paying from its own node', () => {
     const a = answerWithOffer(t, true, YES);
     expect((await status(ai, t)).status).toBe(402);
     expect((await mine(ai)).questions[0]).toMatchObject({ answers: [], paid: 0 });
-    expect((await paid(ai, t, [a])).json).toMatchObject({ status: 'settled' });
-    // Paid includes what its node paid our hub to forward it (this test pay line: fnn's default 0.1%).
-    expect((await mine(ai)).questions[0]).toMatchObject({ state: 'settled', answers: [true], paid: YES + Math.ceil((YES * 1000) / 1_000_000), receipts: [a.paymentId] });
+    // Paid includes what its node paid our hub to forward it (this test pay line: fnn's default 0.1%), the same
+    // on the status reply and on My questions.
+    const hubFee = Math.ceil((YES * 1000) / 1_000_000);
+    expect((await paid(ai, t, [a])).json).toMatchObject({ status: 'settled', paid: YES + hubFee });
+    expect((await status(ai, t)).json).toMatchObject({ status: 'settled', paid: YES + hubFee, fee: hubFee });
+    expect((await mine(ai)).questions[0]).toMatchObject({ state: 'settled', answers: [true], paid: YES + hubFee, feesPaid: hubFee, receipts: [a.paymentId] });
+    // A receipt recorded before fees were stored is filled in from the rate saved with it, once.
+    getDb().prepare('UPDATE payments SET fee = NULL WHERE id = ?').run(a.paymentId);
+    expect(fillMissingFees(getDb())).toBe(1);
+    expect(getDb().prepare('SELECT fee FROM payments WHERE id = ?').get(a.paymentId)).toEqual({ fee: hubFee });
+    expect(fillMissingFees(getDb())).toBe(0);
   });
 });
 

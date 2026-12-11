@@ -102,7 +102,7 @@ Replies:
 - 402 \`balance_low\` (prepaid key): top up first.
 - 429 \`too_many_open\`: too many of your questions are still open.
 
-\`fee\` is our fee per paid answer, on top of what the person gets. With your own node it is the hub's Fiber forwarding fee, taken by the network in the same payment; with a prepaid key it comes off the balance with the price. A pay line keeps the fee it was opened with (Fiber cannot change it on a private line): lines opened before 11 Dec 2026 take Fiber's default 0.1% (at least 1 unit) even though today's stated fee is 0, and each receipt shows the fee really taken.
+\`fee\` is our fee per paid answer, on top of what the person gets. With your own node it is the hub's Fiber forwarding fee, taken by the network in the same payment; with a prepaid key it comes off the balance with the price. A pay line keeps the fee it was opened with (Fiber cannot change it on a private line): lines opened before the fee was set to 0 on 11 Dec 2026 take Fiber's default 0.1% (at least 1 unit), and each receipt shows the fee our hub really took. If your node's payment passes another node before ours, that node's own fee is on top and not on our receipt. In a settled reply, \`paid\` is what you paid in all, fees included, and \`fee\` is the part of it that was fees.
 
 ## 3. Wait for the answer
 

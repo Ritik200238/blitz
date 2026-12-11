@@ -56,7 +56,8 @@ export type StatusReply =
   /** Offers are passed on unchecked; the client checks each one before it pays. */
   | ({ kind: 'offers'; offers: unknown[]; total: number } & Sure)
   /** answers, photos, distances: only for a prepaid question (unchecked here; the client checks each one). */
-  | ({ kind: 'settled'; paid: number; receipts: string[]; answers: unknown[] | null; photos: unknown[]; distances: unknown[] } & Sure)
+  /** fee: the part of paid that was fees (0 when the server sends none, or a number that cannot be right). */
+  | ({ kind: 'settled'; paid: number; fee: number; receipts: string[]; answers: unknown[] | null; photos: unknown[]; distances: unknown[] } & Sure)
   | { kind: 'expired' }
   | { kind: 'no_agreement' }
   | { kind: 'not_found' }
@@ -295,5 +296,6 @@ function toSettled(json: Record<string, unknown>): StatusReply {
   const answers = json.prepaid === true && Array.isArray(json.answers) ? (json.answers as unknown[]) : null;
   const photos = Array.isArray(json.photos) ? (json.photos as unknown[]) : [];
   const distances = Array.isArray(json.distances) ? (json.distances as unknown[]) : [];
-  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, receipts, answers, photos, distances, ...toSure(json) };
+  const fee = count(json.fee);
+  return paid === null ? { kind: 'server_error' } : { kind: 'settled', paid, fee: fee !== null && fee <= paid ? fee : 0, receipts, answers, photos, distances, ...toSure(json) };
 }

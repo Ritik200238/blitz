@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { config } from '../../src/config.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { feeFor, feeStep } from '../../src/flows/fee.ts';
-import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
+import { feesPaid, grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
+import { createPayment } from '../../src/accounts/pay.ts';
+import { paymentView } from '../../src/accounts/views.ts';
 import { answer, readyWorker } from '../accounts/helpers.ts';
-import { app, ask, newClient, status, taskRow, YES } from '../ask/helpers.ts';
+import { addAnswer, app, ask, call, newClient, status, taskRow, YES } from '../ask/helpers.ts';
 import { FakeFiber, addReadyWorker } from './helpers.ts';
 
 const FIVE_PERCENT = 50_000;
@@ -98,7 +100,25 @@ describe('what the AI is told and charged', () => {
     await answer(app, w, t, true);
     expect(getDb().prepare('SELECT amount FROM payments WHERE task_id = ?').get(t)).toEqual({ amount: YES });
     const s = await status(ai, t);
-    expect(s.json).toMatchObject({ status: 'settled', answers: [true], paid: YES + fee });
+    expect(s.json).toMatchObject({ status: 'settled', answers: [true], paid: YES + fee, fee });
     expect(prepaidBalance(ai.id).balance).toBe(before - YES - fee);
+  });
+  it('a receipt shows the fee only when it was charged: a screen-out our server pays carries none', async () => {
+    const ai = newClient();
+    setPrepaid(ai.id, true);
+    grantBalance(ai.id, 10, 'test');
+    const t = (await ask(ai, q)).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await answer(app, w, t, true);
+    const charged = (getDb().prepare('SELECT id FROM payments WHERE task_id = ?').get(t) as { id: string }).id;
+    // A second person was still on it when it closed: our server pays them the small screen-out fee.
+    const late = addAnswer(t, true, 'failed');
+    const screened = createPayment({ answerId: late.answerId, workerId: late.workerId, taskId: t, taskKind: 'ai', price: 100, payer: 'server' }).paymentId;
+    expect(paymentView(charged)?.fee).toBe(fee);
+    expect(paymentView(screened)?.fee).toBeNull();
+    expect(feesPaid(t)).toBe(fee);
+    expect((await status(ai, t)).json).toMatchObject({ status: 'settled', paid: YES + fee, fee });
+    const mine = (await (await call('GET', '/ask', ai.headers)).json()) as { questions: { taskId: string; paid: number; feesPaid: number }[] };
+    expect(mine.questions.find((x) => x.taskId === t)).toMatchObject({ paid: YES + fee, feesPaid: fee });
   });
 });

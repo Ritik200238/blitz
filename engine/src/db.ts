@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
 import { SCHEMA } from './schema.ts';
+import { forwardFee } from './util.ts';
 
 let db: Database.Database | undefined;
 
@@ -130,6 +131,31 @@ function upgrade(d: Database.Database): void {
   d.exec(`CREATE TABLE IF NOT EXISTS work_disputes (
     answer_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, why TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'open', decided_note TEXT, at INTEGER NOT NULL, decided_at INTEGER)`);
+  fillMissingFees(d);
+}
+
+/**
+ * Payments an AI made from its own node before 11 Dec 2026 were stored with no fee, though our hub took its pay
+ * line's forwarding fee: fill it in from the rate stored with each payment (util.ts forwardFee), so every
+ * receipt shows what was really paid. Only rows still empty; a fee of 0 stays empty. Returns how many it filled.
+ */
+export function fillMissingFees(d: Database.Database): number {
+  let filled = 0;
+  const unfilled = d
+    .prepare("SELECT id, amount, last_hop FROM payments WHERE payer = 'ai' AND state = 'paid' AND fee IS NULL AND last_hop IS NOT NULL")
+    .all() as { id: string; amount: number; last_hop: string }[];
+  const setFee = d.prepare('UPDATE payments SET fee = ? WHERE id = ? AND fee IS NULL');
+  for (const r of unfilled) {
+    let rate: unknown;
+    try {
+      rate = (JSON.parse(r.last_hop) as { fee_rate?: unknown } | null)?.fee_rate;
+    } catch {
+      continue;
+    }
+    const fee = typeof rate === 'string' ? forwardFee(r.amount, rate) : null;
+    if (fee !== null && fee > 0) filled += setFee.run(fee, r.id).changes;
+  }
+  return filled;
 }
 
 /** Tests only: start from an empty in-memory database. */

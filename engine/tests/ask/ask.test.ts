@@ -15,6 +15,8 @@ beforeEach(() => {
   resetDbForTests();
   ai = newClient();
 });
+/** What our hub takes to forward one YES payment over a test pay line (fnn's default 0.1%, rounded up). In `paid`. */
+const HUB = Math.ceil((YES * 1000) / 1_000_000);
 const yesNo = { question: 'Is this sentence natural Hindi?', answerType: 'yes_no', maxPrice: YES };
 const asked = async (body: object = yesNo) => (await ask(ai, body)).json.taskId as string;
 
@@ -119,8 +121,8 @@ describe('status', () => {
     await status(ai, id);
     expect(events('ask.offered')).toHaveLength(1); // asking again is not a new offer
 
-    expect(await paid(ai, id, [secret])).toMatchObject({ status: 200, json: { status: 'settled', paid: YES, receipts: [paymentId] } });
-    expect(await status(ai, id)).toMatchObject({ status: 200, json: { status: 'settled', paid: YES, receipts: [paymentId] } });
+    expect(await paid(ai, id, [secret])).toMatchObject({ status: 200, json: { status: 'settled', paid: YES + HUB, receipts: [paymentId] } });
+    expect(await status(ai, id)).toMatchObject({ status: 200, json: { status: 'settled', paid: YES + HUB, receipts: [paymentId] } });
   });
 
   it('an offer is not handed to the AI while the page of the person is off screen, and is once it is back', async () => {
@@ -166,7 +168,7 @@ describe('status', () => {
     expect(partial.status).toBe(402); // one worker still unpaid
     expect(partial.json.offers).toHaveLength(1);
     expect(taskRow(id).state).toBe('open');
-    expect((await paid(ai, id, [b])).json).toMatchObject({ status: 'settled', paid: 2 * YES });
+    expect((await paid(ai, id, [b])).json).toMatchObject({ status: 'settled', paid: 2 * (YES + HUB) });
     expect(taskRow(id).state).toBe('settled');
   });
 
@@ -180,7 +182,7 @@ describe('status', () => {
     const offered = await status(ai, id);
     expect(offered.status).toBe(402);
     expect(offered.json.offers.map((o: { paymentId: string }) => o.paymentId).sort()).toEqual([a.paymentId, b.paymentId].sort());
-    expect((await paid(ai, id, [a, b])).json).toMatchObject({ status: 'settled', paid: 2 * YES });
+    expect((await paid(ai, id, [a, b])).json).toMatchObject({ status: 'settled', paid: 2 * (YES + HUB) });
     expect(paymentRow(late)).toMatchObject({ payer: 'server', state: 'awaiting_invoice' });
     expect(events('payment.covered').map((e) => e.payment_id)).toEqual([late]);
   });
@@ -306,7 +308,7 @@ describe('proof of payment', () => {
     const paymentId = addPayment(id, answer, YES);
     const wrong = lockAnswer({ taskId: id, answerId: answer.answerId, type: 'yes_no', value: false });
     addOffer(paymentId, { paymentHash: wrong.paymentHash, ciphertext: wrong.ciphertext, iv: wrong.iv });
-    expect((await paid(ai, id, [wrong])).json).toMatchObject({ status: 'settled', paid: YES });
+    expect((await paid(ai, id, [wrong])).json).toMatchObject({ status: 'settled', paid: YES + HUB });
     expect(JSON.parse(events('payment.flag')[0]!.data)).toMatchObject({ problem: 'wrong_answer', payer: 'ai' });
     expect(getDb().prepare('SELECT blocked, blocked_reason FROM workers WHERE id = ?').get(answer.workerId)).toEqual({ blocked: 1, blocked_reason: SWAP_BLOCK_REASON });
   });
@@ -393,7 +395,7 @@ describe('expiry', () => {
     expect((await status(ai, id)).status).toBe(402); // the AI was shown the offer
     later(60 * 60_000);
     expect((await status(ai, id)).status).toBe(410);
-    expect((await paid(ai, id, [secret])).json).toMatchObject({ status: 'settled', paid: YES });
+    expect((await paid(ai, id, [secret])).json).toMatchObject({ status: 'settled', paid: YES + HUB });
     expect(paymentRow(secret.paymentId).state).toBe('paid');
   });
   it('when time runs out, passed answers the AI was never shown are paid by our server; one it was shown is left for now', async () => {
@@ -422,7 +424,7 @@ describe('expiry', () => {
     const after = await paid(ai, id, [a, b]);
     expect(after.status).toBe(402);
     expect(after.json.offers.map((o: { paymentId: string }) => o.paymentId)).toEqual([third]);
-    expect((await paid(ai, id, [c])).json).toMatchObject({ status: 'settled', paid: 3 * YES });
+    expect((await paid(ai, id, [c])).json).toMatchObject({ status: 'settled', paid: 3 * (YES + HUB) });
   });
   it("an invoice the worker's wallet says was paid, with no proof by the end, is flagged for our team", async () => {
     const id = await asked();

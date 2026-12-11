@@ -3,7 +3,7 @@
 import type { AnswerType, AnswerValue, AskPurpose, LanguageCode, MyQuestionView, PrepaidMoveView } from '../contract.ts';
 import { getDb } from '../db.ts';
 import { parseJson } from '../util.ts';
-import { prepaidAnswers } from './prepaid.ts';
+import { feesPaid, prepaidAnswers } from './prepaid.ts';
 
 const LIMIT = 50;
 
@@ -55,6 +55,7 @@ export function myQuestions(aiClientId: string): MyQuestionView[] {
       answers: t.answer_type === 'text' ? [] : pre ? pre.values : paid.filter((p) => p.value !== null).map((p) => parseJson<AnswerValue>(p.value!) as AnswerValue),
       // A prepaid key: what came off its balance. Its own node: the price plus the fee Fiber recorded.
       paid: pre ? pre.charged : paid.reduce((sum, p) => sum + p.amount + (p.fee ?? 0), 0),
+      feesPaid: feesPaid(t.id),
       receipts: pre ? pre.receipts : paid.map((p) => p.id),
       guess: t.ai_guess === null ? null : (parseJson<AnswerValue>(t.ai_guess) as AnswerValue),
       texts: t.answer_type === 'text' && pre ? (pre.values as unknown as string[]) : null,

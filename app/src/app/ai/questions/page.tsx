@@ -214,7 +214,14 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
 
       <p className="mt-2 flex flex-wrap gap-x-4 text-sm text-ink-2">
         {q.paid > 0 ? (
-          <span>Paid <Money units={q.paid} rate={null} coin={coin} unit="short" />{q.fee > 0 && ' (our fee included)'}</span>
+          <span>
+            Paid <Money units={q.paid} rate={null} coin={coin} unit="short" />
+            {q.feesPaid > 0 && (
+              <>
+                {' '}(fee <Money units={q.feesPaid} rate={null} coin={coin} unit="short" /> included)
+              </>
+            )}
+          </span>
         ) : q.needConfidence !== null && q.state === 'open' ? (
           <span>Asking until {Math.round(q.needConfidence * 100)}% sure</span>
         ) : null}

@@ -4,6 +4,7 @@ import { createPayment } from '../../src/accounts/pay.ts';
 import { expireOverdueAsks } from '../../src/flows/ask.ts';
 import { paymentView } from '../../src/accounts/views.ts';
 import { UNITS_PER_COIN } from '../../src/contract.ts';
+import { config } from '../../src/config.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { setHubForTests, type Hub, type InvoiceStatus } from '../../src/fiber/hub.ts';
 import { grantBalance, prepaidBalance, setPrepaid, topupStep } from '../../src/flows/prepaid.ts';
@@ -235,6 +236,31 @@ describe('prepaid keys', () => {
     expect(prepaidBalance(c.id).balance).toBe(UNITS_PER_COIN - YES);
     const st = await blitz.status();
     expect(st).toMatchObject({ payWith: 'prepaid', payLine: null, prepaid: { prepaid: true, available: UNITS_PER_COIN - YES } });
+  });
+
+  it('with a fee set, the kit reports the price and the fee apart, as the server charged them', async () => {
+    config.feeMillionths = 50_000;
+    try {
+      const fee = Math.ceil((YES * 50_000) / 1_000_000);
+      const c = prepaidClient(1);
+      const blitz = createAskHuman({
+        engineUrl: 'http://blitz.test',
+        apiKey: c.apiKey,
+        limit: { maxPerPayment: UNITS_PER_COIN, maxPerWindow: UNITS_PER_COIN, windowSeconds: 3600 },
+        fetch: ((url: string, init?: RequestInit) => app.request(url, init)) as typeof fetch,
+      });
+      const asking = blitz.askHuman({ question: 'Is the sky blue?', answerType: 'yes_no', maxPrice: YES }, { pollMs: 5 });
+      let taskId: string | undefined;
+      for (let i = 0; i < 200 && !taskId; i += 1) {
+        await new Promise((r) => setTimeout(r, 5));
+        taskId = (getDb().prepare("SELECT id FROM tasks WHERE kind = 'ai'").get() as { id: string } | undefined)?.id;
+      }
+      pass(taskId!, true);
+      expect(await asking).toMatchObject({ ok: true, answer: true, paid: YES, fee });
+      expect(prepaidBalance(c.id).balance).toBe(UNITS_PER_COIN - YES - fee);
+    } finally {
+      config.feeMillionths = 0;
+    }
   });
 
   it('the AI kit with no node and a key that needs one: refuses before anyone works', async () => {

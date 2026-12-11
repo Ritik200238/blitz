@@ -283,6 +283,23 @@ export interface PrepaidAnswers {
   charged: number;
 }
 
+/**
+ * The fees an AI really paid on one question: on a prepaid question what its balance was charged beyond each
+ * price (our fee); with its own node, what our hub took to forward each payment. Part of what it paid in all.
+ */
+export function feesPaid(taskId: string): number {
+  const r = getDb()
+    .prepare(
+      `SELECT CASE WHEN t.prepaid = 1
+                THEN (SELECT COALESCE(SUM(m.amount - p.amount), 0) FROM prepaid_moves m JOIN payments p ON p.id = m.payment_id
+                      WHERE m.task_id = t.id AND m.kind = 'spend')
+                ELSE (SELECT COALESCE(SUM(p.fee), 0) FROM payments p WHERE p.task_id = t.id AND p.state = 'paid' AND p.payer = 'ai') END AS fees
+       FROM tasks t WHERE t.id = ?`,
+    )
+    .get(taskId) as { fees: number } | undefined;
+  return r?.fees ?? 0;
+}
+
 /** The passed answers of a prepaid question and what they cost. Its answers go straight back to the AI. */
 export function prepaidAnswers(taskId: string): PrepaidAnswers {
   const db = getDb();

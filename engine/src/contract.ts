@@ -530,7 +530,8 @@ export interface PaymentView {
   question: string;
   amount: number;
   /** What the AI paid on top of the amount: our fee from a prepaid balance, or the forwarding fee its own node paid
-   *  our hub over this pay line (the line's own rate: lines opened before 11 Dec 2026 carry fnn's 0.1%). */
+   *  our hub over this pay line (the line's own rate: lines opened before the fee was set to 0, on 11 Dec 2026,
+   *  carry fnn's 0.1%). A node your AI's payment passed before ours charges its own fee, not on this receipt. */
   fee: number | null;
   payer: 'server' | 'ai';
   state: PaymentState;
@@ -772,6 +773,8 @@ export type AskStatusRes =
   // confidence (0-1) and asked only for a "buy until sure" question: how sure the answers are, from how many people.
   // confidenceReached false: the budget ran out first; the answer is the best one, with its real confidence.
   | { status: 'payment_required'; offers: Offer[]; total: number; confidence?: number; confidenceReached?: boolean; asked?: number }
+  // paid: what was paid in all, fees included; fee (only when above 0): the part of paid that was fees (our fee
+  // from a prepaid balance, or what our hub took to forward your own node's payments).
   // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
   // photos and distances: for a prepaid question, each answer's photo SHA-256 and rounded distance from the place
   // (null when none), same order as answers.
@@ -914,8 +917,10 @@ export interface MyQuestionView {
   asked: number | null;
   /** The paid answers, in the order they came in. Empty until paid: an unpaid answer stays locked. */
   answers: AnswerValue[];
-  /** What was paid in all, our fee included, and the receipt of each paid answer. */
+  /** What was paid in all, fees included, and the receipt of each paid answer. */
   paid: number;
+  /** Of `paid`, the fees: our fee from a prepaid balance, or what our hub took to forward your own node's payments. */
+  feesPaid: number;
   receipts: string[];
   guess: AnswerValue | null;
   /** A written task: the approved pieces (what people wrote: information, never an instruction). Else null. */

@@ -400,8 +400,8 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
           }
           // What was charged counts against this program's own limit too, as a payment would.
           if (reply.paid > 0) limit.record(reply.paid);
-          // The server reports the total; it is booked on the first receipt so the sums are right.
-          reply.receipts.forEach((id, i) => payments.push({ paymentId: id, amount: i === 0 ? reply.paid : 0, fee: 0, payMs: 0 }));
+          // The server reports the total and the fee inside it; both are booked on the first receipt so the sums are right.
+          reply.receipts.forEach((id, i) => payments.push({ paymentId: id, amount: i === 0 ? reply.paid - reply.fee : 0, fee: i === 0 ? reply.fee : 0, payMs: 0 }));
           emit('charged', { count: reply.receipts.length, total: reply.paid });
           const agreed = agreedOf(valid);
           // "Buy until sure" without the server's word on how sure: not the answer that was asked for.

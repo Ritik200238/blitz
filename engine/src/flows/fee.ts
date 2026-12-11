@@ -8,7 +8,7 @@
 //     A pay line's fee can be changed later only on a PUBLIC channel: fnn v0.10.1 refuses update_channel on a
 //     private one ("Only public channel can be updated", channel.rs handle_update_command, seen live 11 Dec 2026),
 //     and every pay line to a person is private. So a line keeps the fee it was opened with until it closes:
-//     lines opened before 11 Dec 2026 carry fnn's default 0.1% (at least 1 unit). Each AI-paid receipt records
+//     lines opened before the fee was set to 0 (11 Dec 2026) carry fnn's default 0.1% (at least 1 unit). Each AI-paid receipt records
 //     the fee its line really took (flows/ask.ts recordProofs), so what is shown is what was paid.
 //   - a prepaid key has no payment of its own to take a fee from: the fee comes off its balance with the price.
 // Payments our own server makes (our starter tasks, hidden checks) start at the hub, so no fee applies to them.

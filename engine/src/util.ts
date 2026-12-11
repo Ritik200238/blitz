@@ -64,3 +64,19 @@ export class FailureLimiter {
     this.seen.clear();
   }
 }
+
+/**
+ * What a Fiber node takes to forward a payment: amount x rate / 1,000,000, rounded UP, exactly as fnn v0.10.1
+ * computes it (crates/fiber-lib/src/fiber/fee.rs, calculate_tlc_forward_fee). `rateHex` is fnn's
+ * tlc_fee_proportional_millionths as it reports it ("0x3e8"). null when it cannot be read. Used where a receipt
+ * records the fee our hub took (flows/ask.ts) and to fill in receipts recorded before it did (db.ts).
+ */
+export function forwardFee(amount: number, rateHex: string): number | null {
+  try {
+    const rate = BigInt(rateHex);
+    if (rate < 0n || !Number.isSafeInteger(amount) || amount < 0) return null;
+    return Number((BigInt(amount) * rate + 999_999n) / 1_000_000n);
+  } catch {
+    return null;
+  }
+}

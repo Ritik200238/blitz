@@ -137,6 +137,11 @@ included, has to be trusted for that part.
 | "Check it yourself", all three steps in the browser | 34 ms |
 | Browser invoice reader vs. the Fiber node's own `parse_invoice` | 19 of 19 real invoices identical |
 
+Re-run on 11 Dec after the week's changes, same PC and testnet: a new worker's payments took 153 ms in the
+middle; a person's answer to the demo AI was paid in 382 ms; the judge's whole path gave a first payment 116 s
+after opening the link (and 121 s in a second run, just over our 120 s target); a photo near a place was paid in
+269 ms; cash out was on the chain in about 65 s. Details: `docs/polish-study.md`.
+
 Full numbers and how they were taken: `ops/README.md`, `ai/README.md`, `app/tests/e2e/`.
 
 Live checks (everything running): `cd app && node tests/e2e/worker-flow.mjs` (a new worker earns),

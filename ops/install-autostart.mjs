@@ -33,8 +33,9 @@ if (process.argv.includes('--remove')) {
   console.log(r.status === 0 || k?.status === 0 ? 'Removed.' : `Nothing to remove (${(r.stderr || r.stdout).trim()})`);
   process.exit(0);
 }
-// The task runs a small command that moves to ops/ first (the scripts find their files from there).
-const run = `cmd /c cd /d "${opsDir}" && "${process.execPath}" run-all.mjs >> "${path.join(opsDir, 'nodes', 'autostart.log')}" 2>&1`;
+// The entry starts autostart.mjs with no window: a visible window that someone closes takes the half-done start
+// down with it (seen 11 Dec 2026: the log stopped at "1. Start nodes" with no error and nothing was running).
+const run = `powershell.exe -NoProfile -WindowStyle Hidden -Command "Start-Process -WindowStyle Hidden -WorkingDirectory '${opsDir}' -FilePath '${process.execPath}' -ArgumentList 'autostart.mjs'"`;
 const r = schtasks('/Create', '/TN', TASK, '/TR', run, '/SC', 'ONLOGON', '/RL', 'LIMITED', '/F');
 if (r.status !== 0) {
   console.log(`Could not add a scheduled task (${(r.stderr || r.stdout).trim()}). Using the per-user startup list instead.`);

@@ -12,6 +12,8 @@
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
 import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
+import { tipAnswer } from '../flows/tips.ts';
+import type { TipRes } from '../contract.ts';
 import type { MyQuestionsRes } from '../contract.ts';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -89,6 +91,19 @@ askRoutes.post('/:id/paid', async (c) => {
   if (status.body.status === 'settled') return c.json<AskPaidRes>(status.body, 200);
   // Some offers are still unpaid (or the task ended another way): say exactly where it stands.
   return sendStatus(c, status);
+});
+
+// Tip the person behind one paid answer of this question (prepaid keys).
+askRoutes.post('/:id/tip', async (c) => {
+  const client = requireAiClient(c);
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return fail(400, 'bad_json', 'The request body must be JSON.');
+  }
+  if (typeof body !== 'object' || body === null) return fail(400, 'bad_json', 'The request body must be a JSON object.');
+  return c.json<TipRes>(tipAnswer(client.id, c.req.param('id'), body as Record<string, unknown>), 201);
 });
 
 // Rate one paid answer of this question, 1-5 stars, once.

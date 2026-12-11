@@ -213,7 +213,9 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
     options: answerType === 'choice' ? parseJson<string[]>(r.options) : null,
     isDemoWorker: r.is_demo === 1,
     basis:
-      r.check_reason === SCREENED_OUT
+      r.task_kind === 'tip'
+        ? 'tip'
+        : r.check_reason === SCREENED_OUT
         ? 'screened_out'
         : r.payer !== 'ai' && r.task_kind === 'ai'
           ? r.task_prepaid === 1 && r.charged === 1

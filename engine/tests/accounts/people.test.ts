@@ -63,7 +63,7 @@ describe('ratings', () => {
     const workerId = (getDb().prepare('SELECT worker_id FROM payments WHERE id = ?').get(a.paymentId) as { worker_id: string }).worker_id;
     // The stand-in worker of the ask helpers is a bare row; make it a listable person.
     getDb().prepare("UPDATE workers SET test_state = 'passed', blocked = 0 WHERE id = ?").run(workerId);
-    const profile = await call("GET", `/people/${handleOf(workerId)}`, ai.headers).then((r) => r.json());
+    const profile = (await (await call("GET", `/people/${handleOf(workerId)}`, ai.headers)).json()) as { rating: unknown };
     expect(profile.rating, JSON.stringify(profile)).toEqual({ stars: 4, count: 1 });
   });
 });

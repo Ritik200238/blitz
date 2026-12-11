@@ -459,7 +459,7 @@ export interface PaymentView {
   /** What the pay is for: the answer itself; a fee for time when the task closed mid-way (screened_out);
    *  an AI's question our server paid because the AI did not pay in time (ai_went_quiet, PRD feature 15);
    *  or an AI's question paid by our hub from that AI's prepaid balance (prepaid). */
-  basis: 'answer' | 'screened_out' | 'ai_went_quiet' | 'prepaid';
+  basis: 'answer' | 'screened_out' | 'ai_went_quiet' | 'prepaid' | 'tip';
   /** How long the person spent on this task (opening it to sending the answer), ms. null if not recorded. */
   workMs: number | null;
   /** This task's pay per hour of that time, in US dollars. null when the coin has no dollar value, no time was
@@ -727,6 +727,9 @@ export interface PersonView {
   since: number;
 }
 export interface PeopleRes { people: PersonView[] }
+/** POST /api/ask/:id/tip { receiptId, amount }: an extra payment to the person behind one paid answer.
+ *  tipId is the tip's own receipt. Prepaid keys only for now. */
+export interface TipRes { tipId: string; amount: number; fee: number }
 /** POST /api/ask/:id/rate { receiptId, stars }: once per paid answer. */
 export interface RateReq { receiptId: string; stars: number }
 /** GET /api/ask: this key's questions, newest first (the last 50). */

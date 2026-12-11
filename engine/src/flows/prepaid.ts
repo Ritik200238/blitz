@@ -50,7 +50,8 @@ export function isPrepaid(aiClientId: string): boolean {
  * question pays one person (it closes when an answer passes). A majority question may ask more people when
  * they disagree, up to the cap (checks/agreement.ts).
  */
-export const questionHold = (price: number, workersNeeded: number): number => price * (workersNeeded === 1 ? 1 : maxWorkersFor(workersNeeded));
+export const questionHold = (price: number, workersNeeded: number, maxWorkers: number | null = null): number =>
+  price * (maxWorkers ?? (workersNeeded === 1 ? 1 : maxWorkersFor(workersNeeded)));
 
 export function prepaidBalance(aiClientId: string): PrepaidBalance {
   const db = getDb();
@@ -59,18 +60,18 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
     .get(aiClientId, PAY.id) as { balance: number };
   const running = db
     .prepare(
-      `SELECT t.price, t.workers_needed,
+      `SELECT t.price + t.fee AS price, t.workers_needed, t.max_workers,
               COALESCE((SELECT SUM(m.amount) FROM prepaid_moves m WHERE m.task_id = t.id AND m.kind = 'spend'), 0) AS spent
        FROM tasks t WHERE t.ai_client_id = ? AND t.kind = 'ai' AND t.prepaid = 1 AND t.coin = ? AND t.state IN ('open', 'answered')`,
     )
-    .all(aiClientId, PAY.id) as { price: number; workers_needed: number; spent: number }[];
-  const held = running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed) - t.spent), 0);
+    .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; spent: number }[];
+  const held = running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers) - t.spent), 0);
   return { coin: PAY.id, balance, held, available: Math.max(0, balance - held) };
 }
 
 /** Refuses a question the balance cannot cover. Called inside the ask transaction. */
-export function requireBalanceFor(aiClientId: string, price: number, workersNeeded: number): void {
-  const need = questionHold(price, workersNeeded);
+export function requireBalanceFor(aiClientId: string, price: number, workersNeeded: number, maxWorkers: number | null = null): void {
+  const need = questionHold(price, workersNeeded, maxWorkers);
   const { available } = prepaidBalance(aiClientId);
   if (available < need) {
     fail(

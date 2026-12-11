@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
+  CONFIDENCE_RULES,
   LANGUAGE_CODES,
   NEAR_RULES,
   SIGNOFF_DEADLINE,
@@ -18,6 +19,7 @@ import {
   type AskPurpose,
   type LanguageCode,
   type AnswerValue,
+  type AskPreviewRes,
   type AskRes,
   type AskStatusRes,
   type LastHop,
@@ -31,7 +33,11 @@ import { findJudgeCode } from '../judge/access.ts';
 import { fail } from '../session.ts';
 import { newId, newToken, normHash, sha256Hex } from '../util.ts';
 import { afterPaid } from './after-paid.ts';
-import { screenOutWaitingAnswers } from '../accounts/tasks.ts';
+import { screenOutWaitingAnswers, settleConfidenceAtDeadline } from '../accounts/tasks.ts';
+import { kindOfTask, usualSkill } from '../accounts/skills.ts';
+import { bestCaseMore, classCount } from '../checks/confidence.ts';
+import { feeFor } from './fee.ts';
+import { maxWorkersFor } from '../checks/agreement.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
 import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
@@ -59,7 +65,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -80,6 +86,14 @@ export interface AskTaskRow {
   language: string | null;
   purpose: string;
   photo: number;
+  /** "Buy until sure" (checks/confidence.ts): null on every other question. */
+  need_confidence: number | null;
+  max_workers: number | null;
+  confidence: number | null;
+  confidence_reached: number | null;
+  asked: number | null;
+  /** Our fee per paid answer, in units. */
+  fee: number;
   state: string;
   result: string | null;
   created_at: number;
@@ -140,6 +154,12 @@ export interface AskInput {
   ttlMs: number;
   photo: boolean;
   near: NearPlace | null;
+  /** "Buy until sure": how sure the answer must be; null for a plain 1- or 3-person question. */
+  needConfidence: number | null;
+  /** With needConfidence: the most the whole question may cost, fee included. null: maxPrice for the most people we ask. */
+  maxBudget: number | null;
+  idempotencyKey: string | null;
+  dryRun: boolean;
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -255,7 +275,32 @@ export function parseAskReq(body: unknown): AskInput {
     near = { lat: lat as number, lng: lng as number, radiusM: radiusM as number };
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near };
+  let needConfidence: number | null = null;
+  if (b.needConfidence !== undefined) {
+    const n = b.needConfidence;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < CONFIDENCE_RULES.min || n > CONFIDENCE_RULES.max) {
+      fail(400, 'bad_confidence', `needConfidence must be a number from ${CONFIDENCE_RULES.min} to ${CONFIDENCE_RULES.max} (0.9 means 90% sure).`);
+    }
+    if (b.workers !== undefined) fail(400, 'bad_confidence', 'Send needConfidence or workers, not both: with needConfidence we ask as many people as it takes.');
+    if (purpose === 'signoff') fail(400, 'bad_confidence', 'A sign-off is one person approving: it takes no needConfidence. Use workers: 3 for three people.');
+    needConfidence = n as number;
+  }
+  let maxBudget: number | null = null;
+  if (b.maxBudget !== undefined) {
+    if (needConfidence === null) fail(400, 'bad_budget', 'maxBudget goes with needConfidence. A plain question costs maxPrice per person at most.');
+    if (typeof b.maxBudget !== 'number' || !Number.isSafeInteger(b.maxBudget) || b.maxBudget <= 0) fail(400, 'bad_budget', 'maxBudget must be a whole number of units above 0.');
+    maxBudget = b.maxBudget as number;
+  }
+  let idempotencyKey: string | null = null;
+  if (b.idempotencyKey !== undefined) {
+    if (typeof b.idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(b.idempotencyKey)) {
+      fail(400, 'bad_idempotency_key', 'idempotencyKey must be 8 to 80 letters, digits, - or _.');
+    }
+    idempotencyKey = b.idempotencyKey as string;
+  }
+  if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') fail(400, 'bad_dry_run', 'dryRun must be true or false.');
+
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near, needConfidence, maxBudget, idempotencyKey, dryRun: b.dryRun === true };
 }
 
 /** Our price per person for this kind of answer: a photo costs more, as the person may have to go somewhere. */
@@ -289,9 +334,74 @@ export function openAskCount(aiClientId: string): number {
 }
 
 /** Stores the question as an open task. The accounts part shows it to people and checks their answers. */
-export function createAsk(aiClientId: string, input: AskInput): AskRes {
+/**
+ * How many people a question takes, and what that costs. A "buy until sure" question starts with the fewest
+ * people that could be enough (`workers`) and may go up to `maxWorkers`, which its budget sets.
+ */
+export function planAsk(input: AskInput): { price: number; fee: number; workers: number; maxWorkers: number; confidence: boolean } {
   const price = priceFor(input.answerType, input.photo);
   if (input.maxPrice < price) refusePrice(input);
+  const fee = feeFor(price);
+  if (input.needConfidence === null) {
+    return { price, fee, workers: input.workers, maxWorkers: input.workers === 1 ? 1 : maxWorkersFor(input.workers), confidence: false };
+  }
+  const budget = input.maxBudget ?? input.maxPrice * CONFIDENCE_RULES.maxWorkers + fee * CONFIDENCE_RULES.maxWorkers;
+  const maxWorkers = Math.min(CONFIDENCE_RULES.maxWorkers, Math.floor(budget / (price + fee)));
+  if (maxWorkers < 1) {
+    throw new HTTPException(422, {
+      res: Response.json(
+        { error: 'budget_too_low', message: `One person costs ${price + fee} units of ${PAY.symbol} (our fee included). Your maxBudget is ${budget}.`, price, fee },
+        { status: 422 },
+      ),
+    });
+  }
+  const kind = kindOfTask({ answer_type: input.answerType, photo: input.photo ? 1 : 0, language: input.language });
+  const workers = bestCaseMore([], classCount(input.answerType, input.options?.length ?? 0), input.needConfidence, usualSkill(kind), maxWorkers);
+  return { price, fee, workers, maxWorkers, confidence: true };
+}
+
+/** dryRun: what the question would cost and how long it usually takes. Nothing is stored. */
+export function previewAsk(input: AskInput): AskPreviewRes {
+  const plan = planAsk(input);
+  const each = plan.price + plan.fee;
+  return {
+    dryRun: true,
+    coin: PAY.id,
+    price: plan.price,
+    fee: plan.fee,
+    minWorkers: plan.workers,
+    maxWorkers: plan.maxWorkers,
+    minCost: each * plan.workers,
+    maxCost: each * plan.maxWorkers,
+    estimate: askEstimate(input.answerType, now()),
+  };
+}
+
+/** The reply of the call that first asked with this key, marked as a repeat. */
+function repeatOf(aiClientId: string, key: string): AskRes | null {
+  const t = getDb()
+    .prepare("SELECT * FROM tasks WHERE ai_client_id = ? AND idempotency_key = ? AND kind = 'ai'")
+    .get(aiClientId, key) as (AskTaskRow & { answers_wanted: number | null; coin: string }) | undefined;
+  if (!t) return null;
+  return {
+    taskId: t.id,
+    price: t.price,
+    workers: t.need_confidence === null ? t.workers_needed : (t.answers_wanted ?? 1),
+    coin: t.coin as AskRes['coin'],
+    ...(t.prepaid === 1 ? { prepaid: true as const } : {}),
+    ...(t.need_confidence === null ? {} : { needConfidence: t.need_confidence, maxWorkers: t.max_workers ?? 1 }),
+    fee: t.fee,
+    repeat: true,
+  };
+}
+
+export function createAsk(aiClientId: string, input: AskInput): AskRes {
+  if (input.idempotencyKey !== null) {
+    const again = repeatOf(aiClientId, input.idempotencyKey);
+    if (again) return again;
+  }
+  const plan = planAsk(input);
+  const { price, fee } = plan;
   if (openAskCount(aiClientId) >= ASK_LIMITS.maxOpenPerClient) {
     fail(429, 'too_many_open', `You already have ${ASK_LIMITS.maxOpenPerClient} questions waiting. Let some finish first.`);
   }
@@ -301,11 +411,11 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const prepaid = isPrepaid(aiClientId);
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
-  if (prepaid) requireBalanceFor(aiClientId, price, input.workers);
+  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence ? plan.maxWorkers : null);
   db
     .prepare(
-      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m)
-       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0}, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m, need_confidence, max_workers, answers_wanted, idempotency_key, fee)
+       VALUES (?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, '${PAY.id}', ${prepaid ? 1 : 0}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -314,7 +424,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.answerType,
       input.options ? JSON.stringify(input.options) : null,
       price,
-      input.workers,
+      plan.confidence ? 1 : input.workers,
       aiClientId,
       input.guess === null ? null : JSON.stringify(input.guess),
       input.maxPrice,
@@ -326,10 +436,24 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.near?.lat ?? null,
       input.near?.lng ?? null,
       input.near?.radiusM ?? null,
+      input.needConfidence,
+      plan.confidence ? plan.maxWorkers : null,
+      plan.confidence ? plan.workers : null,
+      input.idempotencyKey,
+      fee,
     );
   })();
   logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid, language: input.language, purpose: input.purpose, photo: input.photo, near: input.near !== null });
-  return { taskId: id, price, workers: input.workers, coin: PAY.id, ...(prepaid ? { prepaid: true } : {}), estimate: askEstimate(input.answerType, at) };
+  return {
+    taskId: id,
+    price,
+    workers: plan.workers,
+    coin: PAY.id,
+    ...(prepaid ? { prepaid: true as const } : {}),
+    estimate: askEstimate(input.answerType, at),
+    ...(plan.confidence ? { needConfidence: input.needConfidence!, maxWorkers: plan.maxWorkers } : {}),
+    fee,
+  };
 }
 
 /** The task, only if it is an AI question that belongs to this client. Anything else looks like "no such task". */
@@ -431,7 +555,9 @@ function progressOf(task: AskTaskRow): Progress {
     counts.pending === 0 && counts.passed > 0 && counts.passed + counts.failed >= task.workers_needed && live.length >= counts.passed;
   const decidedByCount = paid.length + offers.length >= task.workers_needed;
   const decided = task.state === 'answered' || decidedByAnswers || decidedByCount;
-  const majority = Math.max(1, Math.min(counts.passed, Math.floor(task.workers_needed / 2) + 1));
+  // A "buy until sure" question has no fixed number of people: most of the people who gave the agreed answer.
+  const outOf = task.need_confidence === null ? task.workers_needed : counts.passed;
+  const majority = Math.max(1, Math.min(counts.passed, Math.floor(outOf / 2) + 1));
   const ready = live.length > 0 && decided && (pending === 0 || paid.length + offers.length >= majority);
   return { answersIn: counts.passed + counts.pending, paid, offers, pending, ready };
 }
@@ -461,6 +587,8 @@ function settleChargedPrepaid(task: AskTaskRow): boolean {
 }
 
 function markExpired(task: AskTaskRow): void {
+  // "Buy until sure" with answers waiting: the best of them is the answer, with its real confidence.
+  if (settleConfidenceAtDeadline(task.id)) return;
   if (settleChargedPrepaid(task)) return;
   const done = getDb().prepare("UPDATE tasks SET state = 'expired' WHERE id = ? AND state IN ('open', 'answered')").run(task.id);
   if (done.changes === 0) return;
@@ -506,6 +634,13 @@ export function expireOverdueAsks(at: number = now()): number {
   return closed;
 }
 
+/** How many answers the question is collecting right now (it grows for a "buy until sure" question). */
+function neededNow(task: AskTaskRow): number {
+  if (task.need_confidence === null) return task.workers_needed;
+  const r = getDb().prepare('SELECT answers_wanted FROM tasks WHERE id = ?').get(task.id) as { answers_wanted: number | null };
+  return r.answers_wanted ?? 1;
+}
+
 export interface AskStatus {
   http: 200 | 202 | 402 | 410 | 422;
   body: AskStatusRes;
@@ -513,14 +648,23 @@ export interface AskStatus {
   invoice?: string;
 }
 
+/** For a "buy until sure" question that has been decided: how sure, from how many people. Empty otherwise. */
+function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number } {
+  const t = getDb()
+    .prepare('SELECT need_confidence, confidence, confidence_reached, asked FROM tasks WHERE id = ?')
+    .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null } | undefined;
+  if (!t || t.need_confidence === null || t.confidence === null || t.confidence_reached === null) return {};
+  return { confidence: Math.round(t.confidence * 10_000) / 10_000, confidenceReached: t.confidence_reached === 1, asked: t.asked ?? 0 };
+}
+
 function settledStatus(taskId: string): AskStatus {
   const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
   if (task?.prepaid === 1) {
     const done = prepaidAnswers(taskId);
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(taskId) } };
   }
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
-  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id) } };
+  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0), receipts: paid.map((p) => p.id), ...confidenceOf(taskId) } };
 }
 
 /**
@@ -575,7 +719,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
         .run(now(), task.id);
       if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
     }
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(task.id) } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
     if (settleChargedPrepaid(task)) return settledStatus(task.id);
@@ -583,7 +727,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
     if (moved.changes > 0) logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true });
     return { http: 410, body: { status: 'expired' } };
   }
-  return { http: 202, body: { status: 'waiting', answers: counts.passed + counts.pending, needed: task.workers_needed } };
+  return { http: 202, body: { status: 'waiting', answers: counts.passed + counts.pending, needed: neededNow(task) } };
 }
 
 /** What GET /api/ask/:id answers. Also moves the task forward when there is nothing left to wait for. */
@@ -596,6 +740,11 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
   if (task.state === 'expired' && settleChargedPrepaid(task)) return settledStatus(task.id);
   if (task.state === 'expired' || task.state === 'cancelled') return { http: 410, body: { status: 'expired' } };
 
+  // "Buy until sure" and the time is up with answers waiting: they are the answer now (see markExpired).
+  if (task.state === 'open' && task.need_confidence !== null && now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
+    if (settleConfidenceAtDeadline(task.id)) return askStatus(taskId, aiClientId);
+  }
+
   if (task.prepaid === 1) return prepaidStatus(task);
 
   if (now() >= payDeadline(task)) {
@@ -605,7 +754,7 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
 
   const progress = progressOf(task);
   if (!progress.ready) {
-    return { http: 202, body: { status: 'waiting', answers: progress.answersIn, needed: task.workers_needed } };
+    return { http: 202, body: { status: 'waiting', answers: progress.answersIn, needed: neededNow(task) } };
   }
   if (progress.offers.length === 0) {
     // Enough passed answers are paid (an earlier proof call did not settle the task, for example after a restart).
@@ -626,7 +775,7 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
   const offers = progress.offers.map((o) => o.offer);
   return {
     http: 402,
-    body: { status: 'payment_required', offers, total: offers.reduce((sum, o) => sum + o.amount, 0) },
+    body: { status: 'payment_required', offers, total: offers.reduce((sum, o) => sum + o.amount, 0), ...confidenceOf(task.id) },
     invoice: offers[0].invoice,
   };
 }

@@ -1,6 +1,7 @@
 // "Ask a human" in one call, L402 style (HTTP 402 = "here is the price, pay to get it").
 //
 //   POST   /api/ask            ask a question                      -> 202 { taskId, price, workers }
+//                              with dryRun: true                   -> 200 what it would cost; nothing is asked
 //   GET    /api/ask/:id        where it stands                     -> 202 waiting | 402 offers | 200 settled | 410 expired | 422 no_agreement
 //   POST   /api/ask/:id/paid   proof of payment for the offers     -> 200 settled (or the same answer GET would give)
 //   DELETE /api/ask/:id        take back a question nobody started -> 200 { status: 'cancelled' }
@@ -11,8 +12,8 @@
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import type { AskEstimate, AskPaidRes, AskRes, AskStatusRes } from '../contract.ts';
-import { askPhoto, askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
+import type { AskEstimate, AskPaidRes, AskPreviewRes, AskRes, AskStatusRes } from '../contract.ts';
+import { askPhoto, askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, previewAsk, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
 import { fail, isPaused, requireAiClient } from '../session.ts';
 import { cachedAskEstimate, isAnswerTypeParam } from '../flows/estimate.ts';
 
@@ -37,6 +38,8 @@ askRoutes.post('/', async (c) => {
   const client = requireAiClient(c);
   if (isPaused()) fail(503, 'paused', 'New questions are paused for a moment. Try again soon.');
   const input = parseAskReq(await jsonBody(c));
+  // A preview asks nobody and costs nothing.
+  if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input), 200);
   expireOverdueAsks();
   return c.json<AskRes>(createAsk(client.id, input), 202);
 });

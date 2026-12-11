@@ -21,7 +21,7 @@ import type { Context } from 'hono';
 import { PAY } from '../coin.ts';
 import { config } from '../config.ts';
 import type { AnswerType, AnswerValue } from '../contract.ts';
-import { askPhoto, expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
+import { askPhoto, expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, planAsk, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
 import { findJudgeCode } from '../judge/access.ts';
 import { ASK_EXAMPLES, findExample, robotAnswers, type AskExample } from '../judge/examples.ts';
 import { clientIp, fail, isPaused, requireAdmin } from '../session.ts';
@@ -225,12 +225,14 @@ beTheAiRoutes.post('/ask', async (c) => {
   // its coin; without this line every question from this page was refused whenever we pay in a token.)
   const input = parseAskReq(body !== null && typeof body === 'object' && !Array.isArray(body) ? { ...body, coin: PAY.id } : body);
   if (input.maxPrice < priceFor(input.answerType, input.photo)) refusePrice(input);
-  const cost = priceFor(input.answerType, input.photo) * input.workers;
+  // A "buy until sure" question can take up to its budget's worth of people: that is what it may cost.
+  const plan = planAsk(input);
+  const cost = (plan.price + plan.fee) * (plan.confidence ? plan.maxWorkers : input.workers);
   const forward = {
     question: input.question,
     answerType: input.answerType,
     maxPrice: input.maxPrice,
-    workers: input.workers,
+    ...(input.needConfidence === null ? { workers: input.workers } : { needConfidence: input.needConfidence, ...(input.maxBudget === null ? {} : { maxBudget: input.maxBudget }) }),
     ...(input.context === null ? {} : { context: input.context }),
     ...(input.options === null ? {} : { options: input.options }),
     ...(input.guess === null ? {} : { guess: input.guess }),

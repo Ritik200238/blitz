@@ -53,6 +53,8 @@ const schema = z.object({
   // about $0.0009 (Bitget, Crypto.com, The Block; mid-2026 snapshots, checked 8 Dec 2026). Update it.
   USD_PER_CKB: z.coerce.number().default(0.0009),
   MINIMUM_HOURLY_USD: z.coerce.number().default(8), // Prolific's minimum
+  // Our fee on top of what a person is paid, in percent (flows/fee.ts). 0: no fee.
+  FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
   // '0' turns the background ticker off (tests set this).
   TICKER: z.string().default('1'),
 });
@@ -65,6 +67,8 @@ const parsed = schema.parse(process.env);
 export const config = {
   ...parsed,
   START_COINS_CKB: parsed.START_COINS_CKB ?? (parsed.PAY_COIN === 'ckb' ? 163 : 250),
+  /** FEE_PERCENT in Fiber's unit for a forwarding fee: millionths of the amount. */
+  feeMillionths: Math.round(parsed.FEE_PERCENT * 10_000),
 };
 // A worker's wallet with too little CKB cannot join a token pay line, and nothing on screen would say why.
 if (config.PAY_COIN !== 'ckb' && config.START_COINS_CKB < TOKEN_START_MIN_CKB) {

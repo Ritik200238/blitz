@@ -1,5 +1,9 @@
+import type { Metadata } from 'next';
 import { ButtonLink } from '@/components/ui/button';
 import { Wordmark } from '@/components/ui/icons';
+
+// Its own tab title, so a wrong link does not look like the home page (Next adds noindex by itself).
+export const metadata: Metadata = { title: 'Page not found' };
 
 export default function NotFound() {
   return (

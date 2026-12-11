@@ -190,6 +190,21 @@ describe('review before pay', () => {
     expect(prepaidBalance(ai.id).held).toBe(0);
     const st = await (await call('GET', `/ask/${t}`, ai.headers)).json();
     expect(st).toMatchObject({ status: 'settled', paid: LEAST, prepaid: true });
+    expect(st).not.toHaveProperty('fee'); // no fee set: none paid
+  });
+  it('with a fee set, a settled written task says which part of what was paid was the fee', async () => {
+    config.feeMillionths = 50_000;
+    try {
+      const t = (await ask(ai, task())).json.taskId as string;
+      const fee = Math.ceil((LEAST * 50_000) / 1_000_000);
+      const w = await readyWorker(app, { payLine: 'ready' });
+      await write(w, t);
+      at(WORK_RULES.autoApproveMs + 120_000);
+      workStep();
+      expect(await (await call('GET', `/ask/${t}`, ai.headers)).json()).toMatchObject({ status: 'settled', paid: LEAST + fee, fee });
+    } finally {
+      config.feeMillionths = 0;
+    }
   });
   it('a task nobody wrote for ends at its deadline and lets the hold go; an answered event is never sent for it', async () => {
     const t = (await ask(ai, task({ deadlineSeconds: 600, workers: 3 }))).json.taskId as string;
@@ -517,6 +532,19 @@ describe('a paid dispute, the dispute window and late rewrites', () => {
     const late = await workerPost(w, `/tasks/${t}/answer`, { value: 'Suya at 500 naira a stick, plates at 1500.' });
     expect(late.status).toBe(409);
     expect((await work(ai, t)).submissions[0]).not.toMatchObject({ state: 'review' });
+  });
+  it('a rewrite first opened after its day cannot be opened, so no new held time starts', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t, 'Food.');
+    const id = (await work(ai, t)).submissions[0].submissionId as string;
+    at(2 * 60_000);
+    await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'Add the prices.' });
+    at(2 * 60_000 + WORK_RULES.autoApproveMs + 10_000); // no workStep has run yet
+    goOnline(w);
+    const opened = await start(app, w, t);
+    expect(opened.status).toBe(409);
+    expect(((await opened.json()) as { error: string }).error).toBe('redo_closed');
   });
   it('a rewrite opened and never sent is closed after its day, and the task ends', async () => {
     const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;

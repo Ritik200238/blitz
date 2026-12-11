@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { COINS, CONFIDENCE_RULES, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, CONFIDENCE_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
@@ -278,12 +278,17 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   const db = getDb();
   // The AI asked for a rewrite: the place is still this person's (even after the deadline), and their clock starts again now.
   // Opened again during the rewrite (a reload): same place, and the clock keeps running from the first opening.
-  const redo = db.prepare("SELECT a.id, a.check_state, a.started_at, a.review_note, a.value FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.worker_id = ? AND t.answer_type = 'text' AND t.state IN ('open', 'answered') AND a.check_state IN ('pending', 'started') AND a.check_reason = ?").get(taskId, w.id, REDO_REASON) as { id: string; check_state: string; started_at: number; review_note: string | null; value: string | null } | undefined;
+  const redo = db.prepare("SELECT a.id, a.check_state, a.started_at, a.reviewed_at, a.review_note, a.value FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.worker_id = ? AND t.answer_type = 'text' AND t.state IN ('open', 'answered') AND a.check_state IN ('pending', 'started') AND a.check_reason = ?").get(taskId, w.id, REDO_REASON) as { id: string; check_state: string; started_at: number; reviewed_at: number | null; review_note: string | null; value: string | null } | undefined;
   if (redo) {
     requireTextTasks();
     // Opened for the first time, or opened again after its held time ran out (the place is theirs either way; the
     // rewrite's real limit is its day, flows/work.ts workStep): the clock starts now, so it can still be sent.
     const restart = redo.check_state === 'pending' || now() - redo.started_at >= PHOTO_CLAIM_MS;
+    // ...but only within its day: past it, opening must not start a new held time (that would let it be sent
+    // in the minute before workStep closes it). Being written already, it keeps its own clock (rewriteStillOpen).
+    if (restart && redo.reviewed_at !== null && now() - redo.reviewed_at >= WORK_RULES.autoApproveMs) {
+      return fail(409, 'redo_closed', 'No new version came within a day of the request, so this rewrite is closed.');
+    }
     if (restart) startRedo(redo.id);
     // What the AI asked for, and what they sent, so they change it instead of starting again from memory.
     return { startedAt: restart ? now() : redo.started_at, redo: { note: redo.review_note ?? '', text: parseJson<string>(redo.value) ?? '' } };

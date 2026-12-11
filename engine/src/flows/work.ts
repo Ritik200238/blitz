@@ -266,7 +266,6 @@ export function finishIfDone(taskId: string): void {
   }
 }
 
-/** The ticker: approves work nobody reviewed in time, closes rewrites nobody sent, and ends finished tasks. */
 /**
  * May a rewrite asked for at `reviewedAt` and opened at `startedAt` still be sent at `at`? Within its day; or, past
  * it, while it is being written (opened within the held time), never later than one held time past the day. The
@@ -277,6 +276,7 @@ export function rewriteStillOpen(reviewedAt: number, startedAt: number, at: numb
   return at - startedAt < PHOTO_CLAIM_MS && at - reviewedAt < WORK_RULES.autoApproveMs + PHOTO_CLAIM_MS;
 }
 
+/** The ticker: approves work nobody reviewed in time, closes rewrites nobody sent, and ends finished tasks. */
 export function workStep(at: number = now()): number {
   const db = getDb();
   const late = db

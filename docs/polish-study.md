@@ -78,6 +78,12 @@ How measured: a script run in the page (tap sizes, input sizes, sideways scroll,
 | 6, 7 | Press answers at once; busy keeps its label | Pass: 100 ms press, spinner beside the label, `aria-busy` | — |
 | 1, 3 | Amount, fee, time at payment; pay and time before starting | Pass (seen live: "Paid 300 points, 1 point fee, 266 ms"; tasks show pay, time, hourly) | — |
 | — | Chart labels readable on a phone | Receipt chart labels about 8 px (a fixed drawing scaled down) | Drawn at its real width: 12 px |
+| — | Line length on desktop (1280 px) | /inside notes 145–169 characters a line; one /ai note 107 | 91, like the rest of the site's text (the main column reads at about 86–98) |
+| — | Questions in right-to-left languages | Only the text under a question took its own direction | Every place a question is shown does (`dir="auto"`) |
+| — | Warnings at the right moment | "This browser may clear your wallet" covered a new person's first screen and "You passed", before any money | Shows once there is money (checked live both ways) |
+| — | Dates in the reader's time | Pass: all dates go through one component (UTC, labelled, until the page loads) | — |
+| — | Long words and links | Pass: every user-written text wraps (`break-words`), addresses break anywhere | — |
+| — | Empty and error states | Pass: tasks, earnings, receipts, my questions each say what to do next | — |
 
 Found on the way, in QA as a real user (also fixed, see the commits of 11 Dec):
 - A person's written work was readable by anyone on the public receipt (and the proof would unlock it).
@@ -90,6 +96,12 @@ Found on the way, in QA as a real user (also fixed, see the commits of 11 Dec):
 Deliberate choices (the owner can change them):
 - Numbers are written one way for everyone (11,600 and 0.3 s), not in each reader's local style: amounts on a
   receipt must read the same to everyone who checks them. Dates and times are shown in the reader's own time.
+
+Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet):
+- New person, start to paid (`worker-flow.mjs`): passed. 25 answers at a person's pace, 13 paid on screen,
+  pay line ready in about 2 minutes, middle pay time 153 ms, no console errors.
+- One-press examples (`examples.mjs`): passed, 14 of 14 checks. Robot answers are labelled as the robot; a
+  real person's answer paid in 382 ms; no console errors.
 
 Not checked yet (NOT VERIFIED): a real iPhone and a real Android phone; Safari on a Mac; dark mode (the site has
 no dark theme: it is light only, on purpose).

@@ -61,6 +61,8 @@ type PayOutcome = { kind: 'paid'; preimage: string; fee: number; payMs: number }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const MAX_SERVER_FAILURES_IN_A_ROW = 20;
+/** A stated hub fee above this share of the price is not a fee, it is a second price: refused. The server's own top is 30%. */
+const MAX_FEE_SHARE = 0.3;
 /** After a failed payment on a several-worker question: how many more rounds of paying, and how long to wait for each offer list. */
 const MAX_RETRY_ROUNDS = 2;
 const RETRY_WAIT_MS = 30_000;
@@ -167,6 +169,8 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   /** The most people that may be paid: `workers` for a plain question. */
   let payCap = workers;
   /** How sure the server says the answer is; filled in from its replies. */
+  /** Our hub's fee on one paid answer, as the server stated it when it took the question. Checked below; 0 when none. */
+  let hubFee = 0;
   let surety: { confidence: number; confidenceReached: boolean; asked: number } | null = null;
   const noteSure = (r: { confidence: number | null; confidenceReached: boolean | null; asked: number | null }) => {
     if (sure && r.confidence !== null && r.confidenceReached !== null) surety = { confidence: r.confidence, confidenceReached: r.confidenceReached, asked: r.asked ?? 0 };
@@ -239,10 +243,13 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       ...(est ? { online: est.online, demoOnline: est.demoOnline, ...(est.usualMs === null ? {} : { usualMs: est.usualMs }) } : {}),
     });
     // The price is a number of units: in another coin it would be a different amount of money.
-    if (reply.coin !== coin) {
+    // The fee the server states is added to what one payment may cost in fees, so it is checked first: it is a
+    // share of the price (never above MAX_FEE_SHARE of it), or this program does not pay.
+    if (reply.coin !== coin || reply.fee > Math.ceil(reply.price * MAX_FEE_SHARE)) {
       await takeBack();
       return no('server_error');
     }
+    hubFee = reply.fee;
     if (sure) {
       // The server says how many people it starts with and the most it may ask; neither may be above our budget.
       const most = Math.min(CONFIDENCE.maxWorkers, Math.floor(budget / (reply.price + reply.fee)));
@@ -269,7 +276,9 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   // A prepaid majority question can pay up to 5 people if they disagree (the server holds that much), so the
   // limit is checked for that many; with its own node the AI sees and checks each invoice before paying it.
   const mostPaid = sure ? payCap : prepaid && workers > 1 ? Math.max(workers, MAJORITY_MAX_WORKERS) : workers;
-  const quoteRefusal = limit.check(Array<number>(mostPaid).fill(price), maxFee);
+  /** The most one payment may cost on top of the price: routing, plus the hub's stated fee. */
+  const feeCap = maxFee + hubFee;
+  const quoteRefusal = limit.check(Array<number>(mostPaid).fill(price), prepaid ? hubFee : feeCap);
   if (quoteRefusal) {
     await takeBack();
     return no(quoteRefusal);
@@ -281,7 +290,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   }
   try {
     const line = await node.payLine(coin);
-    if (!line.ready || line.balance < BigInt(workers) * BigInt(price + maxFee)) {
+    if (!line.ready || line.balance < BigInt(workers) * BigInt(price + feeCap)) {
       await takeBack();
       return no('not_enough_money');
     }
@@ -482,14 +491,14 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
         emit('checked', { index, amount: offer.amount });
       }
       const amounts = offers.map((o) => o.amount);
-      const limitRefusal = limit.check(amounts, maxFee);
+      const limitRefusal = limit.check(amounts, feeCap);
       if (limitRefusal) return limitRefusal;
       const total = amounts.reduce((s, a) => s + a, 0);
       emit('limit_ok', { count: offers.length, total, left: Math.max(0, limit.status().left - total) });
 
       for (const [index, offer] of offers.entries()) {
         emit('paying', { index, amount: offer.amount });
-        const outcome = await payOne(node, offer, maxFee, payPollMs, payTimeoutMs, debug);
+        const outcome = await payOne(node, offer, feeCap, payPollMs, payTimeoutMs, debug);
         if (outcome.kind === 'failed') {
           tally.failed += 1;
           tally.payProblem ??= 'payment_failed';
@@ -498,7 +507,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
         }
         if (outcome.kind === 'unknown') {
           // It may still land. Count the worst case against the limit, so the limit can never be beaten by a slow payment.
-          limit.record(offer.amount + maxFee);
+          limit.record(offer.amount + feeCap);
           tally.failed += 1;
           tally.payProblem ??= 'payment_timeout';
           emit('failed', { index, reason: 'payment_timeout' });

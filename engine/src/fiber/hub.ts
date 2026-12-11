@@ -100,6 +100,8 @@ export interface OpenChannelParams {
   fundingUdt?: ScriptJson | null;
   /** Worker pay lines are private: they are not announced to the network. */
   isPublic: boolean;
+  /** Our fee for forwarding a payment over this pay line, in millionths of the amount (flows/fee.ts). Absent: the node's own default. */
+  feeMillionths?: number;
 }
 
 export interface NewInvoiceParams {
@@ -130,6 +132,8 @@ export interface Hub {
    * at stake (our funding signature sent, or the funding on-chain), so calling it can never lose money.
    */
   abandonChannel(channelId: string): Promise<void>;
+  /** Sets what we take for forwarding a payment over this pay line (fnn update_channel), in millionths of the amount. */
+  setChannelFee(channelId: string, feeMillionths: number): Promise<void>;
   /** Open channels, optionally only those with one peer. `includeClosed` adds the closed ones. */
   listChannels(filter?: { pubkey?: string; includeClosed?: boolean }): Promise<FiberChannel[]>;
   /** Channels still being opened, plus those whose opening failed (they carry failure_detail). */
@@ -168,11 +172,16 @@ export function makeHub(call: RpcCall): Hub {
           funding_amount: toHex(p.fundingAmount),
           public: p.isPublic,
           ...(p.fundingUdt ? { funding_udt_type_script: p.fundingUdt } : {}),
+          ...(p.feeMillionths === undefined ? {} : { tlc_fee_proportional_millionths: toHex(p.feeMillionths) }),
         },
       ]),
 
     forceCloseChannel: async (channelId) => {
       await call('shutdown_channel', [{ channel_id: channelId, force: true }]);
+    },
+
+    setChannelFee: async (channelId, feeMillionths) => {
+      await call('update_channel', [{ channel_id: channelId, tlc_fee_proportional_millionths: toHex(feeMillionths) }]);
     },
 
     abandonChannel: async (channelId) => {

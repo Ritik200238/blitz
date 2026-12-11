@@ -648,13 +648,16 @@ export interface AskStatus {
   invoice?: string;
 }
 
-/** For a "buy until sure" question that has been decided: how sure, from how many people. Empty otherwise. */
-function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number } {
+/** For a "buy until sure" question that has been decided: how sure, from how many people. And our fee on the paid answers, when there is one. */
+function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number } {
   const t = getDb()
-    .prepare('SELECT need_confidence, confidence, confidence_reached, asked FROM tasks WHERE id = ?')
-    .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null } | undefined;
-  if (!t || t.need_confidence === null || t.confidence === null || t.confidence_reached === null) return {};
-  return { confidence: Math.round(t.confidence * 10_000) / 10_000, confidenceReached: t.confidence_reached === 1, asked: t.asked ?? 0 };
+    .prepare("SELECT need_confidence, confidence, confidence_reached, asked, fee * (SELECT COUNT(*) FROM payments p WHERE p.task_id = tasks.id AND p.state = 'paid') AS fees FROM tasks WHERE id = ?")
+    .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null; fees: number } | undefined;
+  if (!t) return {};
+  const fee = t.fees > 0 ? { fee: t.fees } : {};
+  if (t.need_confidence === null || t.confidence === null || t.confidence_reached === null) return fee;
+  return {
+    ...fee, confidence: Math.round(t.confidence * 10_000) / 10_000, confidenceReached: t.confidence_reached === 1, asked: t.asked ?? 0 };
 }
 
 function settledStatus(taskId: string): AskStatus {
@@ -832,8 +835,8 @@ export function recordProofs(taskId: string, aiClientId: string, proofs: Proof[]
       // pay_ms is our own measurement: from handing the AI the offer to getting this proof.
       const payMs = payment.pay_started_at === null ? null : Math.max(0, at - payment.pay_started_at);
       const done = db
-        .prepare("UPDATE payments SET state = 'paid', preimage = ?, paid_at = ?, pay_ms = ?, error = NULL WHERE id = ? AND payer = 'ai' AND state != 'paid'")
-        .run(proof.preimage, at, payMs, payment.id);
+        .prepare("UPDATE payments SET state = 'paid', preimage = ?, paid_at = ?, pay_ms = ?, fee = ?, error = NULL WHERE id = ? AND payer = 'ai' AND state != 'paid'")
+        .run(proof.preimage, at, payMs, task.fee > 0 ? task.fee : null, payment.id);
       if (done.changes !== 1) continue;
       payment.state = 'paid';
       payment.preimage = proof.preimage;

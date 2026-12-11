@@ -12,6 +12,7 @@ import { FORCED_CLOSE_MESSAGE, FORCED_CLOSE_STUCK_MESSAGE, UNITS_PER_COIN } from
 import { config, TOKEN_START_MIN_CKB } from '../config.ts';
 import { onChainBalance, plainCkbShannons, txCommitted } from '../fiber/chain-balance.ts';
 import { fundingTxOf } from '../judge/explorer.ts';
+import { feeMillionths } from './fee.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getFunder, FundingError, lockScriptProblem, type CoinOutput, type TxStatus } from '../fiber/funding.ts';
@@ -786,7 +787,9 @@ async function openNext(): Promise<void> {
   }
 
   try {
-    const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: payLineFunding(), fundingUdt: PAY.udt, isPublic: false });
+    // Our fee rides on the pay line itself: Fiber takes it from every payment an AI sends through us (flows/fee.ts).
+    const fee = feeMillionths();
+    const res = await hub.openChannel({ pubkey: w.pubkey, fundingAmount: payLineFunding(), fundingUdt: PAY.udt, isPublic: false, ...(fee > 0 ? { feeMillionths: fee } : {}) });
     db.prepare("UPDATE workers SET channel_state = 'opening', channel_attempts = ?, channel_error = NULL, channel_opened_at = ? WHERE id = ?").run(attempt, now(), w.id);
     logEvent('payline.opening', { workerId: w.id }, {
       attempt,

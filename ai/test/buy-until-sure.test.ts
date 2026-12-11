@@ -85,6 +85,20 @@ describe('needConfidence', () => {
   });
 });
 
+describe('the hub fee the server states', () => {
+  it('is refused when it is more than a share of the price: that would be a second price', async () => {
+    const { blitz, cancelled } = blitzWith({ ask: { taskId: 't_1', price: PRICE, workers: 1, coin: 'ckb', prepaid: true, fee: PRICE } });
+    expect(await blitz.askHuman(q, { pollMs: 1 })).toMatchObject({ ok: false, reason: 'server_error' });
+    expect(cancelled()).toBe(1);
+  });
+  it('a 5% fee is fine, and the budget must cover it per person', async () => {
+    const { blitz } = blitzWith({ ask: asked({ fee: 15, maxWorkers: 5 }), settled: settled({ paid: 2 * (PRICE + 15) }) });
+    // 5 people at 315 is 1575: a budget of 1500 pays for 4, so a server that says 5 is refused.
+    expect(await blitz.askHuman({ ...q, needConfidence: 0.9, maxBudget: 1500 }, { pollMs: 1 })).toMatchObject({ ok: false, reason: 'server_error' });
+    expect(await blitz.askHuman({ ...q, needConfidence: 0.9, maxBudget: 1575 }, { pollMs: 1 })).toMatchObject({ ok: true, paid: 2 * (PRICE + 15) });
+  });
+});
+
 describe('quote (dryRun)', () => {
   it('asks the server for the cost and nothing else', async () => {
     const { blitz, sent } = blitzWith({ askStatus: 200, ask: { dryRun: true, coin: 'ckb', price: PRICE, fee: 15, minWorkers: 2, maxWorkers: 5, minCost: 630, maxCost: 1575, estimate: null } });

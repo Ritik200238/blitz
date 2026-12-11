@@ -275,7 +275,7 @@ export function prepaidAnswers(taskId: string): PrepaidAnswers {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT a.value, p.id AS payment_id, p.amount, (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo, a.distance_m FROM answers a
+      `SELECT a.value, p.id AS payment_id, (SELECT m.amount FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS amount, (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo, a.distance_m FROM answers a
        JOIN payments p ON p.answer_id = a.id AND p.task_id = a.task_id AND p.payer = 'server'
        WHERE a.task_id = ? AND a.check_state = 'passed' AND a.value IS NOT NULL
          AND p.id IN (SELECT payment_id FROM prepaid_moves WHERE task_id = ? AND kind = 'spend')

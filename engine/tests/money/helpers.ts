@@ -136,13 +136,23 @@ export class FakeFiber {
       }
       case 'shutdown_channel':
         return null;
+      case 'update_channel': {
+        const u = p as { channel_id: string; tlc_fee_proportional_millionths?: string };
+        for (const list of this.channels.values()) for (const ch of list) {
+          if (ch.channel_id === u.channel_id && u.tlc_fee_proportional_millionths !== undefined) ch.tlc_fee_proportional_millionths = u.tlc_fee_proportional_millionths;
+        }
+        return null;
+      }
       case 'abandon_channel':
         for (const [peer, list] of this.channels) this.channels.set(peer, list.filter((c) => c.channel_id !== p.channel_id));
         return null;
       case 'open_channel': {
         const err = this.openErrors.shift();
         if (err) throw new RpcError('rpc', method, err, -32000);
-        if (this.onOpen === 'negotiating') this.setChannel(String(p.pubkey), 'NegotiatingFunding', { channel_outpoint: null });
+        if (this.onOpen === 'negotiating') this.setChannel(String(p.pubkey), 'NegotiatingFunding', {
+          channel_outpoint: null,
+          ...(typeof p.tlc_fee_proportional_millionths === 'string' ? { tlc_fee_proportional_millionths: p.tlc_fee_proportional_millionths } : {}),
+        });
         return { temporary_channel_id: '0x' + sha256Hex(`tmp:${p.pubkey}:${this.count('open_channel')}`) };
       }
       case 'parse_invoice': {

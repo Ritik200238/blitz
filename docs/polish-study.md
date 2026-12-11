@@ -112,6 +112,12 @@ Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet
   block 23349572) and logged the refusal. Nothing failed; why it re-sent is NOT VERIFIED.
 - Photo proof near a place (`photo-near.mjs`): passed, 7 of 7 checks. Near task hidden until location is
   shared, Send off until a photo, 3,300 points paid in 269 ms, only a rounded distance kept, picture deleted.
+- Levels, screen-out pay, a quiet AI, restore (`prd-rest.mjs`): 9 checks passed, 0 failed, then the run was
+  stopped by Claude Code because the PC ran low on memory (not a test failure). Judge setup started during the
+  test; first payment 121 s after opening the link (target 120 s: 1 s over); locked tasks opened after 10 good
+  answers; a task closing mid-way paid the 100-point fee and said why; a quiet AI's person was paid by our server
+  and the receipt says so; the restored browser is the same account. NOT RUN: the last step (the ways back for
+  the old pay line's money after a restore).
 - Cash out (`cash-out.mjs`): passed. "Cashed out" on screen after 65 s, the transfer committed on the CKB chain,
   and a fresh pay line opened 247 s later.
 

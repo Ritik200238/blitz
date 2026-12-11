@@ -2,6 +2,13 @@
 // answers, using the engine's own code for every decision (checks/confidence.ts, checks/skill.ts, checks/agreement.ts).
 //
 //   npx tsx scripts/simulate-confidence.ts            prints the table in the README
+//   npx tsx scripts/simulate-confidence.ts --sweep    how sure we said vs how often right, for SKILL_RULES.personWeight
+//                                                     5, 10, 16 and 25 (why it is 16: contract.ts SKILL_RULES)
+//
+// Like the engine, it decides after every answer. The engine also lets the next people start while it waits
+// (accounts/tasks.ts slotFree), so at close a person or two may still be working: those are paid our small
+// screened-out fee by our server, never by the AI, and are not in "people paid" here. Skills are learned from
+// CHECKS hidden checks each and stay fixed during a run.
 //
 // What is made up: the people. Each has a true skill (the chance their answer is right) that the engine never sees.
 // What the engine sees is what it sees in real life: how each person did on `CHECKS` hidden checks. From that it
@@ -149,7 +156,31 @@ function table(classes: number, need: number): string {
   return lines.join('\n');
 }
 
-if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/simulate-confidence.ts')) {
+/** How far the confidence we tell runs ahead of how often the answer is really right, per person weight. */
+function sweep(): string {
+  const rules = SKILL_RULES as { personWeight: number };
+  const kept = rules.personWeight;
+  const lines = ['| personWeight | ' + CROWDS.map((c) => c.name).join(' | ') + ' |', '|---|' + CROWDS.map(() => '---').join('|') + '|'];
+  try {
+    for (const w of [5, 10, 16, 25]) {
+      rules.personWeight = w;
+      const cells = CROWDS.map((crowd) => {
+        const o = simulate(crowd, { classes: 2, questions: 20_000, seed: 7, need: 0.9 }).sure!;
+        const realWhenAnswered = o.accuracy / Math.max(1e-9, 1 - o.noAnswer);
+        return `said ${pct(o.toldConfidence!)}, right ${pct(realWhenAnswered)} (${((o.toldConfidence! - realWhenAnswered) * 100).toFixed(1)} pts), paid ${num(o.paid)}`;
+      });
+      lines.push(`| ${w} | ${cells.join(' | ')} |`);
+    }
+  } finally {
+    rules.personWeight = kept;
+  }
+  return lines.join('\n');
+}
+
+if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/simulate-confidence.ts') && process.argv.includes('--sweep')) {
+  console.log('## Yes/no, target 90%: how sure we said vs how often right, by person weight\n');
+  console.log(sweep());
+} else if (process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/simulate-confidence.ts')) {
   console.log('## Yes/no questions, target 90%\n');
   console.log(table(2, 0.9));
   console.log('\n## Yes/no questions, target 95%\n');

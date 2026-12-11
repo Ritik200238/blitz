@@ -238,13 +238,14 @@ export const CONFIDENCE_RULES = {
   /** A number question has no fixed list of answers: wrong answers are treated as spread over this many. */
   numberClasses: 10,
 } as const;
-/** How a person's skill is worked out (checks/skill.ts). All "our choice", tested in engine/tests/checks. */
+/** How a person's skill is worked out (checks/skill.ts). All "our choice", tested in engine/tests/accounts/confidence*.test.ts. */
 export const SKILL_RULES = {
   /** Where everyone starts before there is any evidence at all. */
   startMean: 0.75,
   /** How many answers' worth the starting point weighs: the crowd's, then one person's. 16 for a person: with less,
-   *  a lucky run counts for too much and the confidence we report runs ahead of the truth (measured:
-   *  scripts/simulate-confidence.ts, told against real, at 5, 10, 16 and 25). */
+   *  a lucky run counts for too much and the confidence we report runs ahead of the truth. Measured with
+   *  `scripts/simulate-confidence.ts --sweep` (yes/no, 90% target): at 5 we said up to 6.1 points more than was
+   *  right, at 16 at most 1.3 points (3.4 on a weak crowd), at 25 a little closer again but paying more people. */
   crowdWeight: 10,
   personWeight: 16,
   /** No one person adds more than this many answers' worth to the crowd's number for a kind of task. */

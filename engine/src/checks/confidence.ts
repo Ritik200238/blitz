@@ -8,7 +8,7 @@
 //
 //     P(c) ∝ prior(c) · ∏ over people ( s  if they said c,  (1 - s) / (K - 1)  if they said something else )
 //
-// engine/tests/checks/confidence-crowdkit.test.ts feeds crowd-kit's own fitted skills and priors through this
+// engine/tests/accounts/confidence-crowdkit.test.ts feeds crowd-kit's own fitted skills and priors through this
 // file and checks the numbers against crowd-kit's.
 import { CONFIDENCE_RULES, SKILL_RULES, type AnswerType, type AnswerValue } from '../contract.ts';
 

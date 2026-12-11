@@ -8,7 +8,7 @@ import { PhoneDemo } from '@/components/phone-demo';
 import { SITE_LINKS, SiteHeader } from '@/components/site-header';
 import { SpeedEstimate } from '@/components/speed-estimate';
 import { ButtonLink } from '@/components/ui/button';
-import { TEST_QUESTIONS } from '@/lib/contract';
+import { MINIMUM_HOURLY_USD, TEST_QUESTIONS } from '@/lib/contract';
 
 // The prices are the ones this site really pays, in its test money.
 const PHOTO_PAY = priceWords(SCREEN_COIN.prices.yes_no + SCREEN_COIN.photoFee);
@@ -45,6 +45,10 @@ const STEPS = [
 ];
 
 const GOOD_TO_KNOW = [
+  {
+    title: 'The pay before the work',
+    text: `Every task shows what it pays and about how long it takes, before you open it. We aim for at least $${MINIMUM_HOURLY_USD} an hour at our dollar prices.`,
+  },
   {
     title: 'Test money for now',
     text: 'The coins you earn here have no real value yet. Everything else is real: the tasks, the checks and the payments.',

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MINIMUM_HOURLY_USD } from './contract.ts';
 
 // Tiny .env loader (no dependency): KEY=VALUE lines, # comments. Real env vars win.
 function loadDotEnv(file: string) {
@@ -52,7 +53,7 @@ const schema = z.object({
   // Dollars per CKB, only to show CKB amounts in dollars. A real market price, not a made-up rate:
   // about $0.0009 (Bitget, Crypto.com, The Block; mid-2026 snapshots, checked 8 Dec 2026). Update it.
   USD_PER_CKB: z.coerce.number().default(0.0009),
-  MINIMUM_HOURLY_USD: z.coerce.number().default(8), // Prolific's minimum
+  MINIMUM_HOURLY_USD: z.coerce.number().default(MINIMUM_HOURLY_USD), // Prolific's minimum; the home page states the contract's number
   // Our fee on top of what a person is paid, in percent (flows/fee.ts). 0: no fee.
   FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
   // '0' turns the background ticker off (tests set this).

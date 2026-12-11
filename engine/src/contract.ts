@@ -236,6 +236,9 @@ export const TOO_FAST = {
   blockAfter: 3,
   window: 10,
 } as const;
+/** The hourly pay we aim for, in US dollars (Prolific's minimum). The engine's MINIMUM_HOURLY_USD defaults to it;
+ *  the home page states it before anyone signs up. (our choice) */
+export const MINIMUM_HOURLY_USD = 8;
 /** One line of "your skills" on the earnings page. */
 export interface SkillView {
   /** yes_no | choice | number | photo */

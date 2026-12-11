@@ -76,7 +76,7 @@ How measured: a script run in the page (tap sizes, input sizes, sideways scroll,
 | 19 | "…" not "..." | Pass in the site; the AI kit's terminal text keeps plain dots on purpose | — |
 | 4 | Even-width digits | Pass: every amount goes through `Money` (`tabular-nums`) | — |
 | 6, 7 | Press answers at once; busy keeps its label | Pass: 100 ms press, spinner beside the label, `aria-busy` | — |
-| 1, 3 | Amount, fee, time at payment; pay and time before starting | Pass (seen live: "Paid 300 points, 1 point fee, 266 ms"; tasks show pay, time, hourly) | — |
+| 1, 3 | Amount, fee, time at payment; pay and time before starting | Pass (seen live: "Paid 300 points, 1 point fee, 266 ms"; tasks show pay, time, hourly). The 1 point was Fiber's default forwarding fee (0.1%) on pay lines opened before 11 Dec, which Fiber cannot change on a private line; new lines open at our stated fee, 0, and every receipt now shows the fee really taken | — |
 | — | Chart labels readable on a phone | Receipt chart labels about 8 px (a fixed drawing scaled down) | Drawn at its real width: 12 px |
 | — | Line length on desktop (1280 px) | /inside notes 145–169 characters a line; one /ai note 107 | 91, like the rest of the site's text (the main column reads at about 86–98) |
 | — | Questions in right-to-left languages | Only the text under a question took its own direction | Every place a question is shown does (`dir="auto"`) |
@@ -85,7 +85,7 @@ How measured: a script run in the page (tap sizes, input sizes, sideways scroll,
 | — | Long words and links | Pass: every user-written text wraps (`break-words`), addresses break anywhere | — |
 | — | Empty and error states | Pass: tasks, earnings, receipts, my questions each say what to do next | — |
 | 2 | Success short and calm | Pass: bar plus check mark under 0.7 s, no confetti, drawn complete with motion off. But the bar's length had no top: a payment picked up again after a restart (227 s in the records) would make the check mark wait minutes | Bar capped at 1.5 s; the words keep the real time, and read "3 min 47 s", not "227 s" |
-| 5 | One unit per view | Pass: one formatter for every amount; a receipt reads "300 points, fee 1 point" | — |
+| 5 | One unit per view | Pass: one formatter for every amount; a receipt reads "300 points, fee 1 point" (that fee: see rows 1, 3) | — |
 | 10 | No dead ends | Pass: paid, failed check, out of test tries, crash and not-found screens each offer a next step. The not-found tab was titled like the home page | Own title: "Page not found" |
 | 13 | Focus ring; Escape | Pass: Tab through home, /ai, /receipts, /guide, /tasks, /earnings (25–30 stops each), every stop has a visible outline. No pop-ups exist, so nothing for Escape to close | — |
 

@@ -86,7 +86,11 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
   pay line that reserve is the capacity of the person's own token cell, so their wallet still needs CKB first.
   One-way only stops payments flowing back, which never happens on our pay lines anyway. Kept today's way.
 - **D2. One payment through the public network.** An outside node pays a worker through a public Nervos node,
-  with the hashes in the README.
+  with the hashes in the README. **Status 11 Dec: not done yet.** Found so far: the public testnet graph our hub
+  sees has 104 nodes and 500 public channels, 8 of them in cWBTC, so a route exists in principle. The open
+  problem is the last public hop: a channel our hub opens is funded only on our side, so it cannot carry a
+  payment TO our hub until a payment has first moved some balance to the other side. Every pay line to a person
+  stays private either way.
 
 ## Part E. Everything RentAHuman offers (owner's call, 11 Dec: "everything RentAHuman offers should be in us")
 
@@ -133,9 +137,9 @@ Then TEST live in the pay coin, then a separate reviewer.
 
 ## Not in this plan, on purpose
 
-Identity checks, reviews and disputes, free-text answers, checking real professional skills, webhooks, a hosted
-MCP with login. Reasons are in the discussion of 11 Dec: they fit long gigs, not answers that cost cents, or
-they are roadmap.
+Identity checks and checking real professional skills: they fit long gigs, not answers that cost cents, and stay
+roadmap. (This list first also named reviews and disputes, free-text answers, webhooks and a hosted MCP with
+login; the owner then asked for everything RentAHuman offers, so those were built in Part E.)
 
 ## Risks, said plainly
 

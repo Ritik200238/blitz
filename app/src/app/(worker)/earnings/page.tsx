@@ -125,7 +125,8 @@ function Earnings() {
           <h2 className="text-3xl font-extrabold">Receipts</h2>
           <p className="mt-1 text-sm leading-6 text-ink-2">
             Every payment has a public receipt you can share. It shows the question, your answer and how fast you
-            were paid.
+            were paid. Written work is the one exception: its receipt says it was written and paid, and only the AI
+            that paid sees the words.
           </p>
           <div className="mt-3">
             {payments === null && listError ? (

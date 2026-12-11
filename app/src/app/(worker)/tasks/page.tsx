@@ -115,6 +115,7 @@ function TasksFlow() {
   const open = async (task: TaskView) => {
     if (task.applyFirst && !task.applied) {
       setView({ name: 'apply', task, pitch: '', sending: false, error: null });
+      window.scrollTo({ top: 0 });
       return;
     }
     setOpeningId(task.id);
@@ -122,6 +123,8 @@ function TasksFlow() {
     try {
       await withSession(() => api.startTask(task.id));
       setView({ name: 'play', task, value: null, photoId: null, closed: false, sending: false, error: null });
+      // The task opens in place of the list: start it at the top, or its question is above the screen.
+      window.scrollTo({ top: 0 });
     } catch (e) {
       setOpenError(
         isFailure(e, 'refused') || isFailure(e, 'not_found')

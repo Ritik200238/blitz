@@ -167,8 +167,10 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (questionProblem(q)) return no('bad_request');
   const sure = q.needConfidence !== undefined;
   // "Buy until sure": the most people this program will ever pay for the question, worked out here from its own
-  // budget. The server's number is only accepted when it is not above this one.
-  const budget = q.maxBudget ?? q.maxPrice * CONFIDENCE.maxWorkers;
+  // budget. The server's number is only accepted when it is not above this one. Without maxBudget the budget is
+  // maxPrice for the most people ever asked, plus our fee on each (the same rule as the server's planAsk): the fee
+  // is known only from the server's reply, and is checked against MAX_FEE_SHARE before it is used.
+  const budgetWith = (fee: number) => q.maxBudget ?? (q.maxPrice + fee) * CONFIDENCE.maxWorkers;
   let workers: number = q.workers ?? 1;
   /** The most people that may be paid: `workers` for a plain question. */
   let payCap = workers;
@@ -255,7 +257,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     hubFee = reply.fee;
     if (sure) {
       // The server says how many people it starts with and the most it may ask; neither may be above our budget.
-      const most = Math.min(CONFIDENCE.maxWorkers, Math.floor(budget / (reply.price + reply.fee)));
+      const most = Math.min(CONFIDENCE.maxWorkers, Math.floor(budgetWith(reply.fee) / (reply.price + reply.fee)));
       if (reply.maxWorkers === null || reply.maxWorkers < 1 || reply.maxWorkers > most || reply.workers < 1 || reply.workers > reply.maxWorkers) {
         await takeBack();
         return no('server_error');

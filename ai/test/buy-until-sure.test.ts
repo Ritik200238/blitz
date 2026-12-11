@@ -117,6 +117,12 @@ describe('the hub fee the server states', () => {
     expect(await blitz.askHuman({ ...q, needConfidence: 0.9, maxBudget: 1500 }, { pollMs: 1 })).toMatchObject({ ok: false, reason: 'server_error' });
     expect(await blitz.askHuman({ ...q, needConfidence: 0.9, maxBudget: 1575 }, { pollMs: 1 })).toMatchObject({ ok: true, paid: 2 * (PRICE + 15) });
   });
+  it('with no maxBudget, the budget is maxPrice per person plus the fee, as the server counts it', async () => {
+    // The server plans 7 people: (300 + 15) x 7 / 315. A budget without the fee would allow 6 and refuse it.
+    const { blitz, cancelled } = blitzWith({ ask: asked({ fee: 15, maxWorkers: 7 }), settled: settled({ paid: 2 * (PRICE + 15) }) });
+    expect(await blitz.askHuman({ ...q, needConfidence: 0.9 }, { pollMs: 1 })).toMatchObject({ ok: true, paid: 2 * (PRICE + 15) });
+    expect(cancelled()).toBe(0);
+  });
 });
 
 describe('quote (dryRun)', () => {

@@ -43,7 +43,7 @@ const evidenceSql = (who: string, perPerson = false) => `
       OR (t.answer_type = 'text' AND (a.check_state = 'passed' OR a.check_reason = 'rejected'))
     )) AS checked
   FROM answers a JOIN tasks t ON t.id = a.task_id JOIN workers w ON w.id = a.worker_id
-  WHERE t.kind != 'test' AND ${who}
+  WHERE t.kind NOT IN ('test', 'tip') AND ${who}
   GROUP BY ${perPerson ? '1, 2, 3' : '1, 2'}`;
 
 export interface Row { kind: string; language: string; right: number; wrong: number; checked: number }

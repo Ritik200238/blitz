@@ -4,6 +4,7 @@ import { getDb, resetDbForTests } from '../../src/db.ts';
 import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { answer, readyWorker } from '../accounts/helpers.ts';
 import { app, ask, call, newClient, YES } from '../ask/helpers.ts';
+import { levelOfWorker, recordOf } from '../../src/accounts/levels.ts';
 
 const q = { question: 'Is this menu written in natural Japanese?', answerType: 'yes_no', maxPrice: YES, coin: 'ckb' };
 
@@ -44,6 +45,22 @@ describe('tips', () => {
     expect((await tip(ai, t, { receiptId: receipt, amount: 0 })).status).toBe(400);
     getDb().prepare("DELETE FROM prepaid_moves WHERE kind = 'grant'").run();
     expect((await tip(ai, t, { receiptId: receipt, amount: YES })).status).toBe(402);
+  });
+  it('a tip is a gift, not an answer: 30 tips raise no trust level, no answer count and cannot be rated', async () => {
+    const { ai, t, w, receipt } = await answered();
+    const before = recordOf(w.id);
+    const tipIds: string[] = [];
+    for (let i = 0; i < 30; i += 1) tipIds.push(((await (await tip(ai, t, { receiptId: receipt, amount: 1 })).json()) as { tipId: string }).tipId);
+    expect(recordOf(w.id)).toEqual(before);
+    expect(levelOfWorker(w.id)).toBe(1);
+    // The people list counts the one paid answer, not the tips (marked paid here: no real pay line in tests).
+    getDb().prepare("UPDATE payments SET state = 'paid' WHERE worker_id = ?").run(w.id);
+    const people = (await (await call('GET', '/people', ai.headers)).json()) as { people: { answers: number }[] };
+    expect(people.people.map((x) => x.answers)).toContain(1);
+    expect(people.people.some((x) => x.answers > 1)).toBe(false);
+    // A tip's receipt cannot be rated as if it were an answer.
+    const tipTask = (getDb().prepare('SELECT task_id FROM payments WHERE id = ?').get(tipIds[0]) as { task_id: string }).task_id;
+    expect((await call('POST', `/ask/${tipTask}/rate`, ai.headers, { receiptId: tipIds[0], stars: 5 })).status).toBe(404);
   });
   it('an AI paying from its own node is told tips are not there yet', async () => {
     const { ai, t, receipt } = await answered();

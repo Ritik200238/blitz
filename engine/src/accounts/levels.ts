@@ -11,13 +11,17 @@ export interface WorkRecord {
   failed: number;
 }
 
-/** Judged answers to real work. The test does not count; waiting answers and screen-outs say nothing about quality. */
+/**
+ * Judged answers to real work. The test does not count; waiting answers and screen-outs say nothing about quality;
+ * a tip is a gift, not an answer (flows/tips.ts stores it as one so it is paid the same way), so it never counts:
+ * otherwise a key could tip someone up the levels one unit at a time.
+ */
 export function recordOf(workerId: string): WorkRecord {
   return getDb()
     .prepare(
       `SELECT COALESCE(SUM(a.check_state = 'passed'), 0) AS passed,
               COALESCE(SUM(a.check_state = 'failed' AND COALESCE(a.check_reason, '') != ?), 0) AS failed
-       FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.worker_id = ? AND t.kind != 'test'`,
+       FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.worker_id = ? AND t.kind NOT IN ('test', 'tip')`,
     )
     .get(SCREENED_OUT, workerId) as WorkRecord;
 }

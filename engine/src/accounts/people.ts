@@ -59,7 +59,7 @@ function viewOf(w: Base, crowd: Row[]): PersonView {
 }
 
 const BASE_SQL = `SELECT w.id, w.languages, w.created_at,
-    (SELECT COUNT(*) FROM payments p WHERE p.worker_id = w.id AND p.state = 'paid') AS paid,
+    (SELECT COUNT(*) FROM payments p JOIN tasks t ON t.id = p.task_id WHERE p.worker_id = w.id AND p.state = 'paid' AND t.kind != 'tip') AS paid,
     (SELECT AVG(r.stars) FROM ratings r WHERE r.worker_id = w.id) AS stars,
     (SELECT COUNT(*) FROM ratings r WHERE r.worker_id = w.id) AS rated
   FROM workers w`;
@@ -109,7 +109,7 @@ export function rateAnswer(aiClientId: string, taskId: string, body: Record<stri
   if (typeof stars !== 'number' || !Number.isInteger(stars) || stars < 1 || stars > 5) return fail(400, 'bad_stars', 'stars must be a whole number from 1 to 5.');
   const db = getDb();
   const p = db
-    .prepare("SELECT p.worker_id FROM payments p JOIN tasks t ON t.id = p.task_id WHERE p.id = ? AND p.task_id = ? AND t.ai_client_id = ? AND p.state = 'paid'")
+    .prepare("SELECT p.worker_id FROM payments p JOIN tasks t ON t.id = p.task_id WHERE p.id = ? AND p.task_id = ? AND t.ai_client_id = ? AND t.kind = 'ai' AND p.state = 'paid'")
     .get(receiptId, taskId, aiClientId) as { worker_id: string } | undefined;
   if (!p) return fail(404, 'not_found', 'No paid answer with that receipt on this question.');
   const done = db.prepare('INSERT OR IGNORE INTO ratings (payment_id, worker_id, ai_client_id, task_id, stars, at) VALUES (?, ?, ?, ?, ?, ?)').run(receiptId, p.worker_id, aiClientId, taskId, stars, now());

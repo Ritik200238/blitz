@@ -25,7 +25,7 @@ function windowSince(since: number): SummaryWindow {
   // Test questions are practice, not work: they are not counted as answered tasks.
   const answered = roGet<{ n: number }>(
     `SELECT COUNT(*) AS n FROM answers a JOIN tasks t ON t.id = a.task_id
-     WHERE a.value IS NOT NULL AND a.submitted_at >= ? AND t.kind != 'test'`,
+     WHERE a.value IS NOT NULL AND a.submitted_at >= ? AND t.kind NOT IN ('test', 'tip')`,
     since,
   )!;
   const paid = roGet<{ n: number; total: number; fees: number; by_server: number; by_ai: number }>(

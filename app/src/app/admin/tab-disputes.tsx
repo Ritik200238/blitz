@@ -2,7 +2,8 @@
 // Admin: disputed rejections of written work (engine/src/flows/work.ts). Both sides are shown: what the person
 // wrote, the AI's reason, and the person's reason for disputing; before that, any one change the AI asked for (and
 // the version it asked it of), and their chat on the task. Pay charges the AI's prepaid balance as if it
-// had approved; Keep leaves the rejection. The pay stays held on the AI's balance until one is chosen.
+// had approved; Keep leaves the rejection. The pay stays held on the AI's balance until one is chosen (and for the
+// whole dispute window before anyone disputes: flows/prepaid.ts). A paid dispute takes no place on the task.
 import { useCallback, useEffect, useState } from 'react';
 import { BTN_PRIMARY, BTN_SECOND, CARD, PILL, api, dayAndClock } from '../inside/client';
 

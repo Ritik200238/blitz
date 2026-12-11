@@ -53,7 +53,7 @@ export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: T
                   <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-3">
                     <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
                     <span>{task.photo ? 'needs a photo' : task.estSeconds >= 120 ? `about ${Math.round(task.estSeconds / 60)} min` : `about ${task.estSeconds} s`}</span>
-                    {task.applyFirst && <span className="font-semibold text-ink-2">{task.applied ? 'applied: waiting for the AI' : 'apply first'}</span>}
+                    {task.applyFirst && <span className="font-semibold text-ink-2">{task.picked ? 'picked: you can write it' : task.applied ? 'applied: waiting for the AI' : 'apply first'}</span>}
                     {/* The pay per hour, before anyone starts: nobody should find out afterwards. */}
                     {task.hourlyUsd !== null && <span>about {usd(task.hourlyUsd)} an hour</span>}
                     {task.workersNeeded > 1 && task.answerType !== 'text' && (

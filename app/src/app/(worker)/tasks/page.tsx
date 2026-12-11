@@ -119,6 +119,11 @@ function TasksFlow() {
       window.scrollTo({ top: 0 });
       return;
     }
+    // Applied and not picked yet: nothing to open. Say so instead of asking the server and showing its refusal.
+    if (task.applyFirst && !task.picked) {
+      setOpenError('You applied. The AI has not picked yet: if it picks you, this task opens for you here.');
+      return;
+    }
     setOpeningId(task.id);
     setOpenError(null);
     try {

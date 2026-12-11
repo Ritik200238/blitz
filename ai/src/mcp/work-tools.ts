@@ -19,7 +19,7 @@ const WHY: Record<string, string> = {
   not_prepaid: 'Written tasks are paid from a prepaid balance; this key pays from its own node.',
   balance_low: 'The prepaid balance cannot hold the pay for every place. Top up, or ask fewer people.',
   price_too_low: 'The pay is below the least for a written task.',
-  bad_max_price: 'The pay is above the most for a written task (ten times the least).',
+  bad_max_price: 'The pay is above the most for a written task (ten times the least, and never more than one pay line holds).',
   not_in_review: 'That piece is not waiting for your review.',
   redo_used: 'You already asked for one redo of this piece: approve or reject it.',
   bad_note: 'A redo or a reject needs a short note (up to 500 characters) saying why.',

@@ -5,7 +5,7 @@
 // `answers` and `payments` rows the accounts and money parts write for them (docs/ARCHITECTURE.md,
 // "The database is the meeting point"). The only payments it changes are payer = 'ai' rows: to record a
 // proof the AI sent, and to hand our server the pay of an answer the AI no longer waits for.
-import { PAY } from '../coin.ts';
+import { PAY, payLineMost } from '../coin.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
@@ -391,7 +391,8 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
     // Written work: the AI sets the pay, from our least up to WORK_RULES.maxTimesMinimum times it.
     const least = priceFor('text', input.photo);
     if (input.maxPrice < least) refusePrice(input);
-    const most = least * WORK_RULES.maxTimesMinimum;
+    // Never more than one pay line can carry: such a task could never be offered to anyone.
+    const most = Math.min(least * WORK_RULES.maxTimesMinimum, payLineMost());
     if (input.maxPrice > most) fail(400, 'bad_max_price', `A written task pays at most ${most} units of ${PAY.symbol} per person.`);
     return { price: input.maxPrice, fee: feeFor(input.maxPrice), workers: input.workers, maxWorkers: input.workers, confidence: false };
   }

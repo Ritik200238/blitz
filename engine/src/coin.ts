@@ -1,10 +1,20 @@
 // The one coin this Blitz pays in (PAY_COIN), and how to tell a pay line or an amount in it apart from others.
 // Every amount we store is in that coin's smallest unit (8 decimals for every coin we support, contract.ts).
 // A pay line in another coin (left from before PAY_COIN changed) is never used to pay.
-import { COINS, type CoinId, type CoinInfo, type ScriptJson } from './contract.ts';
+import { COINS, UNITS_PER_COIN, type CoinId, type CoinInfo, type ScriptJson } from './contract.ts';
 import { config } from './config.ts';
 
 export const PAY: CoinInfo = COINS[config.PAY_COIN];
+
+/** CKB a pay line keeps back on our side that can never be paid out (measured 7 Dec 2026, contract.ts COINS.ckb). */
+const CKB_LINE_RESERVE = 100;
+
+/**
+ * The most one worker's pay line can ever carry, in pay-coin units: no single payment can be bigger, so no price or
+ * tip may be either (Fiber v0.10.1 cannot add money to an open channel).
+ */
+export const payLineMost = (): number =>
+  Math.round((PAY.udt ? config.WORKER_CHANNEL_COINS : Math.max(0, config.WORKER_CHANNEL_CKB - CKB_LINE_RESERVE)) * UNITS_PER_COIN);
 
 /** Dollars per whole pay coin: fixed for a dollar coin, the market figure in the settings for CKB, else null. */
 export const PAY_USD: number | null = PAY.usdPerCoin ?? (PAY.id === 'ckb' ? config.USD_PER_CKB : null);

@@ -5,7 +5,7 @@
 // special case. Prepaid keys only for now: the tip comes off the balance and our hub pays the person. An AI that
 // pays from its own node gets a clear 409 (NOT built yet: it would need a second invoice round for one answer).
 import type { TipRes } from '../contract.ts';
-import { PAY } from '../coin.ts';
+import { PAY, payLineMost } from '../coin.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail } from '../session.ts';
@@ -29,9 +29,12 @@ export function tipAnswer(aiClientId: string, taskId: string, body: Record<strin
     .get(receiptId, taskId, aiClientId) as { worker_id: string; amount: number; coin: string } | undefined;
   if (!paid) return fail(404, 'not_found', 'No paid answer with that receipt on this question.');
   if (!isPrepaid(aiClientId)) return fail(409, 'not_prepaid', 'Tips come from a prepaid balance for now. A key that pays from its own node cannot tip yet.');
-  const most = paid.amount * TIP_MAX_TIMES_PRICE;
+  // Never more than one pay line can carry either: a bigger tip could never reach the person.
+  const line = payLineMost();
+  const most = Math.min(paid.amount * TIP_MAX_TIMES_PRICE, line);
   if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 1 || amount > most) {
-    return fail(400, 'bad_amount', `amount must be a whole number of units from 1 to ${most} (${TIP_MAX_TIMES_PRICE} times what the answer paid).`);
+    const why = most === line ? 'the most one pay line can carry' : `${TIP_MAX_TIMES_PRICE} times what the answer paid`;
+    return fail(400, 'bad_amount', `amount must be a whole number of units from 1 to ${most} (${why}).`);
   }
   if (paid.coin !== PAY.id) return fail(409, 'wrong_coin', 'That answer was paid in a coin we no longer pay in.');
   const fee = feeFor(amount);

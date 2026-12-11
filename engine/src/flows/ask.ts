@@ -322,6 +322,7 @@ export function parseAskReq(body: unknown): AskInput {
     }
     if (b.workers !== undefined) fail(400, 'bad_confidence', 'Send needConfidence or workers, not both: with needConfidence we ask as many people as it takes.');
     if (purpose === 'signoff') fail(400, 'bad_confidence', 'A sign-off is one person approving: it takes no needConfidence. Use workers: 3 for three people.');
+    if (isText) fail(400, 'bad_confidence', 'Written work is reviewed by you, piece by piece: it takes no needConfidence. Use workers for the number of people.');
     needConfidence = n as number;
   }
   let maxBudget: number | null = null;
@@ -786,7 +787,8 @@ function workStatus(task: AskTaskRow): AskStatus {
   if (t.state !== 'open' && t.state !== 'answered') return { http: 410, body: { status: 'expired' } };
   const c = getDb()
     .prepare(
-      `SELECT COALESCE(SUM(check_state = 'passed' OR check_state = 'pending'), 0) AS answers,
+      `SELECT COALESCE(SUM((check_state = 'passed' AND COALESCE(check_reason, '') != 'dispute_paid') OR check_state = 'pending'
+                           OR (check_state = 'started' AND check_reason = 'redo')), 0) AS answers,
               COALESCE(SUM(check_state = 'pending' AND check_reason = 'review'), 0) AS review
        FROM answers WHERE task_id = ?`,
     )

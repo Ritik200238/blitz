@@ -12,7 +12,7 @@
 // Only moves in the pay coin (PAY_COIN) count. "Held" is what running questions may still spend, so two
 // questions can never spend the same balance.
 import { randomBytes } from 'node:crypto';
-import { UNITS_PER_COIN, type AnswerValue, type TopupView } from '../contract.ts';
+import { UNITS_PER_COIN, WORK_RULES, type AnswerValue, type TopupView } from '../contract.ts';
 import { PAY } from '../coin.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -61,18 +61,24 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
   const running = db
     .prepare(
       `SELECT t.price + t.fee AS price, t.workers_needed, t.max_workers,
-              COALESCE((SELECT SUM(m.amount) FROM prepaid_moves m WHERE m.task_id = t.id AND m.kind = 'spend'), 0) AS spent
+              COALESCE((SELECT SUM(m.amount) FROM prepaid_moves m LEFT JOIN payments p ON p.id = m.payment_id LEFT JOIN answers a ON a.id = p.answer_id
+                        WHERE m.task_id = t.id AND m.kind = 'spend' AND COALESCE(a.check_reason, '') != 'dispute_paid'), 0) AS spent
        FROM tasks t WHERE t.ai_client_id = ? AND t.kind = 'ai' AND t.prepaid = 1 AND t.coin = ? AND t.state IN ('open', 'answered')`,
     )
     .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; spent: number }[];
-  // A disputed rejection keeps its pay held until our team decides (flows/work.ts). While the task still runs this
-  // can hold one price more than needed (when nobody took the freed place): too much held is safe, too little is not.
+  // A rejected piece of written work keeps its pay held while it can still be disputed (WORK_RULES.disputeWindowMs)
+  // and, once disputed, until our team decides (flows/work.ts): a paid dispute is then always covered. While the
+  // task still runs this can hold one price more than needed (when someone took the freed place): too much held is
+  // safe, too little is not. A paid dispute's spend is left out of the task's own spending above for the same reason.
   const { disputed } = db
     .prepare(
-      `SELECT COALESCE(SUM(t.price + t.fee), 0) AS disputed FROM work_disputes d JOIN tasks t ON t.id = d.task_id
-       WHERE d.state = 'open' AND t.ai_client_id = ? AND t.coin = ?`,
+      `SELECT COALESCE(SUM(t.price + t.fee), 0) AS disputed FROM answers a JOIN tasks t ON t.id = a.task_id
+       LEFT JOIN work_disputes d ON d.answer_id = a.id
+       WHERE t.ai_client_id = ? AND t.coin = ? AND t.prepaid = 1 AND t.answer_type = 'text'
+         AND a.check_state = 'failed' AND a.check_reason = 'rejected'
+         AND (d.state = 'open' OR (d.answer_id IS NULL AND a.reviewed_at > ?))`,
     )
-    .get(aiClientId, PAY.id) as { disputed: number };
+    .get(aiClientId, PAY.id, now() - WORK_RULES.disputeWindowMs) as { disputed: number };
   const held = disputed + running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers) - t.spent), 0);
   return { coin: PAY.id, balance, held, available: Math.max(0, balance - held) };
 }

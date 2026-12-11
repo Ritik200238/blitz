@@ -19,6 +19,7 @@ const STATE: Record<MyWorkView['state'], { words: string; tone: string }> = {
   applied: { words: 'Applied: waiting for the AI', tone: 'bg-wait-soft text-ink' },
   accepted: { words: 'Accepted: you can start', tone: 'bg-money-soft text-ink' },
   declined: { words: 'Not picked this time', tone: 'bg-sunk text-ink-2' },
+  ended: { words: 'The task ended before you wrote', tone: 'bg-sunk text-ink-2' },
   review: { words: 'Sent: the AI is reading it', tone: 'bg-wait-soft text-ink' },
   redo: { words: 'The AI asks for one change', tone: 'bg-wait-soft text-ink' },
   approved: { words: 'Approved and paid', tone: 'bg-money-soft text-ink' },

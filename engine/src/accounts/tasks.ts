@@ -8,7 +8,7 @@ import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
 import { validateAnswer } from '../checks/validate.ts';
 import { config } from '../config.ts';
-import { REDO_REASON, REJECTED_REASON, requireTextTasks, startRedo, submitWork, textTasksOn } from '../flows/work.ts';
+import { DISPUTE_PAID_REASON, REDO_REASON, REJECTED_REASON, requireTextTasks, startRedo, submitWork, textTasksOn } from '../flows/work.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
@@ -61,9 +61,10 @@ let tooFastOn = process.env.BLITZ_TOO_FAST !== 'off' && !process.env.VITEST;
 export const setTooFastForTests = (on: boolean): void => { tooFastOn = on; };
 
 /** Answers that take a place on a task: handed in, and not thrown out for being too fast. */
-// A rejected piece of written work frees its seat for someone else (flows/work.ts).
+// A rejected piece of written work frees its seat for someone else, and stays freed if our team later pays the
+// dispute (that pay is held on its own). A rewrite the AI asked for keeps its seat while the person writes it.
 const counts = (a = ''): string =>
-  `${a}check_state != 'started' AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired')`;
+  `(${a}check_state != 'started' OR ${a}check_reason = '${REDO_REASON}') AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired', '${DISPUTE_PAID_REASON}')`;
 
 /** May one more person take this task? A "buy until sure" question collects answers_wanted answers at a time. */
 function slotFree(task: TaskRow, submitted: number, othersWorkingNow: number): boolean {
@@ -144,6 +145,7 @@ interface ListedTask extends TaskRow {
   mine_working: number;
   mine_redo: number;
   mine_applied: number;
+  mine_picked: number;
 }
 
 export function listTasks(w: WorkerRow): TasksRes {
@@ -158,16 +160,23 @@ export function listTasks(w: WorkerRow): TasksRes {
       .prepare(
         `SELECT t.*,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND ${counts('a.')}) AS submitted,
-           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS others_working,
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}
+              AND COALESCE(a.check_reason, '') != '${REDO_REASON}') AS others_working,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS mine_working,
-           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'pending' AND a.check_reason = '${REDO_REASON}') AS mine_redo,
-           (SELECT COUNT(*) FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w) AS mine_applied
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state IN ('pending', 'started') AND a.check_reason = '${REDO_REASON}') AS mine_redo,
+           (SELECT COUNT(*) FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w) AS mine_applied,
+           (SELECT COUNT(*) FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w AND ap.state = 'accepted') AS mine_picked
          FROM tasks t
-         WHERE t.state = 'open' AND t.coin = @coin AND (${scopeFor(w)})
-           AND (t.expires_at IS NULL OR t.expires_at > @now)
+         WHERE t.coin = @coin AND (${scopeFor(w)})
+           AND ((t.state = 'open' AND (t.expires_at IS NULL OR t.expires_at > @now))
+             -- a rewrite the AI asked of me stays mine to send after the task's deadline (it ends once that is decided)
+             OR (t.state IN ('open', 'answered') AND EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w
+                   AND a.check_state IN ('pending', 'started') AND a.check_reason = '${REDO_REASON}')))
            AND ${speaks(w)}
            AND ${INVITED}
            AND (t.answer_type != 'text' OR @text = 1)
+           -- the AI declined my application: the task is not for me
+           AND NOT EXISTS (SELECT 1 FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w AND ap.state = 'declined')
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started'
                              AND NOT (a.check_state = 'pending' AND COALESCE(a.check_reason, '') = '${REDO_REASON}'))`,
       )
@@ -219,6 +228,7 @@ export function listTasks(w: WorkerRow): TasksRes {
     tasks: mixTaskList(mixSeed(w.id), reachable.filter(payable), hidden.filter(payable), normalAnswersSinceLastHiddenCheck(w.id)).map((t) => ({
       ...taskView(t, distance.get(t.id) ?? null),
       applied: ((t as Partial<ListedTask>).mine_applied ?? 0) > 0,
+      picked: ((t as Partial<ListedTask>).mine_picked ?? 0) > 0,
     })),
     nearHidden,
     photoHidden,
@@ -274,10 +284,12 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   const redo = db.prepare("SELECT a.id, a.check_state, a.started_at, a.review_note, a.value FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.task_id = ? AND a.worker_id = ? AND t.answer_type = 'text' AND t.state IN ('open', 'answered') AND a.check_state IN ('pending', 'started') AND a.check_reason = ?").get(taskId, w.id, REDO_REASON) as { id: string; check_state: string; started_at: number; review_note: string | null; value: string | null } | undefined;
   if (redo) {
     requireTextTasks();
-    const fresh = redo.check_state === 'pending';
-    if (fresh) startRedo(redo.id);
+    // Opened for the first time, or opened again after its held time ran out (the place is theirs either way; the
+    // rewrite's real limit is its day, flows/work.ts workStep): the clock starts now, so it can still be sent.
+    const restart = redo.check_state === 'pending' || now() - redo.started_at >= PHOTO_CLAIM_MS;
+    if (restart) startRedo(redo.id);
     // What the AI asked for, and what they sent, so they change it instead of starting again from memory.
-    return { startedAt: fresh ? now() : redo.started_at, redo: { note: redo.review_note ?? '', text: parseJson<string>(redo.value) ?? '' } };
+    return { startedAt: restart ? now() : redo.started_at, redo: { note: redo.review_note ?? '', text: parseJson<string>(redo.value) ?? '' } };
   }
   const task = loadOpenTask(taskId);
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
@@ -326,7 +338,8 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
         .prepare(
           `SELECT
              (SELECT COUNT(*) FROM answers WHERE task_id = @t AND ${counts()}) AS submitted,
-             (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND started_at > @cutoff) AS others_working`,
+             (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND started_at > @cutoff
+                AND COALESCE(check_reason, '') != '${REDO_REASON}') AS others_working`,
         )
         .get({ t: task.id, w: w.id, cutoff: at - claimMs(task) }) as { submitted: number; others_working: number };
       if (!slotFree(task, c.submitted, c.others_working)) return fail(409, 'task_taken', 'Someone else is on this task. Please pick another one.');

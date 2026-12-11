@@ -3,7 +3,7 @@
 // dispute, and around it: applications and a chat. Off unless the server switches it on.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { COINS, WORK_RULES } from '../../src/contract.ts';
+import { COINS, UNITS_PER_COIN, WORK_RULES } from '../../src/contract.ts';
 import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { setTextTasksForTests, workStep } from '../../src/flows/work.ts';
 import { noticeChanges } from '../../src/flows/events-feed.ts';
@@ -12,6 +12,7 @@ import { ADMIN_PASSWORD, adminHeaders } from '../judge/helpers.ts';
 import { config } from '../../src/config.ts';
 import { adminFailures } from '../../src/session.ts';
 import { app, ask, call, newClient, type Client } from './helpers.ts';
+import { PHOTO_CLAIM_MS } from '../../src/accounts/tasks.ts';
 
 const LEAST = COINS.ckb.prices.text;
 const T0 = Date.UTC(2026, 11, 11, 12, 0, 0);
@@ -364,5 +365,176 @@ describe('chat', () => {
     // Another AI cannot read it.
     const other = newClient('Other');
     expect((await call('GET', `/ask/${t}/messages?person=${person}`, other.headers)).status).toBe(404);
+  });
+});
+
+const taskState = (t: string) => (getDb().prepare('SELECT state FROM tasks WHERE id = ?').get(t) as { state: string }).state;
+
+describe('a paid dispute, the dispute window and late rewrites', () => {
+  const payDispute = (id: string) => {
+    config.ADMIN_PASSWORD = ADMIN_PASSWORD;
+    adminFailures.clear();
+    return app.request(`/api/admin/disputes/${id}`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ decision: 'pay' }) });
+  };
+
+  it('a dispute our team pays takes nobody’s place: the person now in it is still approved and paid', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 7 * 24 * 3600 }))).json.taskId as string;
+    const a = await readyWorker(app, { payLine: 'ready' });
+    await write(a, t);
+    const first = (await work(ai, t)).submissions[0].submissionId as string;
+    await reviewIt(ai, t, { submissionId: first, decision: 'reject', note: 'Not what I asked.' });
+    // The freed place goes to someone else, who writes.
+    const b = await readyWorker(app, { payLine: 'ready' });
+    expect((await write(b, t, 'Suya skewers at 500 naira each; a plate with onions is 1500.')).status).toBe(200);
+    expect((await workerPost(a, `/tasks/${t}/dispute`, { why: 'I described the stall and its prices.' })).status).toBe(201);
+    const before = prepaidBalance(ai.id).balance;
+    expect((await payDispute(first)).status).toBe(200);
+    expect(['open', 'answered']).toContain(taskState(t)); // the place is still the second person's
+    const second = ((await work(ai, t)).submissions as { submissionId: string; state: string }[]).find((x) => x.state === 'review')!.submissionId;
+    expect((await reviewIt(ai, t, { submissionId: second, decision: 'approve' })).status).toBe(200);
+    expect(taskState(t)).toBe('settled');
+    expect(prepaidBalance(ai.id)).toMatchObject({ balance: before - 2 * LEAST, held: 0 });
+    // Neither shows as anything but paid.
+    expect((await workerGet(a, '/work')).work[0]).toMatchObject({ state: 'approved', dispute: { state: 'paid' } });
+    expect((await workerGet(b, '/work')).work[0]).toMatchObject({ state: 'approved' });
+  });
+  it('the same holds when nobody reviews the second piece: it is approved after a day', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 7 * 24 * 3600 }))).json.taskId as string;
+    const a = await readyWorker(app, { payLine: 'ready' });
+    await write(a, t);
+    const first = (await work(ai, t)).submissions[0].submissionId as string;
+    await reviewIt(ai, t, { submissionId: first, decision: 'reject', note: 'No.' });
+    const b = await readyWorker(app, { payLine: 'ready' });
+    await write(b, t, 'Suya skewers at 500 naira each; a plate with onions is 1500.');
+    await workerPost(a, `/tasks/${t}/dispute`, { why: 'It was right.' });
+    await payDispute(first);
+    at(WORK_RULES.autoApproveMs + 3600_000);
+    workStep();
+    expect((await workerGet(b, '/work')).work[0]).toMatchObject({ state: 'approved' });
+    expect(taskState(t)).toBe('settled');
+  });
+  it('a rejected piece stays held while it can be disputed, so paying a dispute never takes the balance below zero', async () => {
+    const lean = newClient();
+    setPrepaid(lean.id, true);
+    grantBalance(lean.id, LEAST / UNITS_PER_COIN, 'test');
+    const t = (await ask(lean, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t);
+    const id = (await work(lean, t)).submissions[0].submissionId as string;
+    await reviewIt(lean, t, { submissionId: id, decision: 'reject', note: 'Not what I asked.' });
+    at(20 * 60_000);
+    workStep();
+    expect(taskState(t)).toBe('expired');
+    // Nobody has disputed yet, but they still may: the pay stays held, so it cannot go to a new task.
+    expect(prepaidBalance(lean.id)).toMatchObject({ balance: LEAST, held: LEAST, available: 0 });
+    expect((await ask(lean, task())).status).toBe(402);
+    expect((await workerPost(w, `/tasks/${t}/dispute`, { why: 'I described the stall as asked.' })).status).toBe(201);
+    expect((await payDispute(id)).status).toBe(200);
+    expect(prepaidBalance(lean.id)).toMatchObject({ balance: 0, held: 0 });
+  });
+  it('once the dispute window closes with no dispute, the hold lets go', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t);
+    const id = (await work(ai, t)).submissions[0].submissionId as string;
+    await reviewIt(ai, t, { submissionId: id, decision: 'reject', note: 'No.' });
+    at(20 * 60_000);
+    workStep();
+    expect(prepaidBalance(ai.id).held).toBe(LEAST);
+    at(WORK_RULES.disputeWindowMs + 3600_000);
+    expect(prepaidBalance(ai.id).held).toBe(0);
+  });
+  it('a rewrite asked for near the deadline stays theirs to send after it, and the AI sees it while they write', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t, 'Food.');
+    const id = (await work(ai, t)).submissions[0].submissionId as string;
+    at(9 * 60_000);
+    await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'Please name the dishes and the prices.' });
+    at(15 * 60_000);
+    workStep();
+    expect(['open', 'answered']).toContain(taskState(t)); // the rewrite is still owed
+    goOnline(w);
+    expect(await listTaskIds(app, w)).toContain(t);
+    const opened = (await (await start(app, w, t)).json()) as { redo?: { note: string } };
+    expect(opened.redo?.note).toBe('Please name the dishes and the prices.');
+    expect((await work(ai, t)).submissions[0]).toMatchObject({ submissionId: id, state: 'redo' });
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'redo', note: 'Please name the dishes and the prices.' });
+    // A workStep while they write does not end the task under them.
+    workStep();
+    expect(['open', 'answered']).toContain(taskState(t));
+    vi.setSystemTime(Date.now() + 60_000);
+    goOnline(w);
+    expect((await workerPost(w, `/tasks/${t}/answer`, { value: 'Suya skewers at 500 naira each, a plate with onions at 1500.' })).status).toBe(200);
+    expect((await work(ai, t)).submissions[0]).toMatchObject({ submissionId: id, state: 'review' });
+    expect((await reviewIt(ai, t, { submissionId: id, decision: 'approve' })).status).toBe(200);
+    expect(taskState(t)).toBe('settled');
+  });
+  it('a rewrite opened and left after its held time can be opened again and still sent', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 7 * 24 * 3600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t, 'Food.');
+    const id = (await work(ai, t)).submissions[0].submissionId as string;
+    await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'Add the prices.' });
+    const first = (await (await start(app, w, t)).json()) as { startedAt: number };
+    vi.setSystemTime(Date.now() + PHOTO_CLAIM_MS + 60_000);
+    goOnline(w);
+    const again = (await (await start(app, w, t)).json()) as { startedAt: number; redo?: unknown };
+    expect(again.startedAt).toBeGreaterThan(first.startedAt);
+    expect(again.redo).toBeDefined();
+    vi.setSystemTime(Date.now() + 60_000);
+    goOnline(w);
+    expect((await workerPost(w, `/tasks/${t}/answer`, { value: 'Suya at 500 naira a stick, plates at 1500.' })).status).toBe(200);
+  });
+  it('a rewrite opened and never sent is closed after its day, and the task ends', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t, 'Food.');
+    const id = (await work(ai, t)).submissions[0].submissionId as string;
+    await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'Add the prices.' });
+    goOnline(w);
+    await start(app, w, t);
+    at(WORK_RULES.autoApproveMs + PHOTO_CLAIM_MS + 10 * 60_000);
+    workStep();
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ state: 'rejected', note: 'No new version came within a day of the request.', disputeUntil: null });
+    expect((await work(ai, t)).submissions[0]).toMatchObject({ submissionId: id, state: 'rejected' });
+    expect(taskState(t)).toBe('expired');
+    expect(prepaidBalance(ai.id).held).toBe(0);
+  });
+});
+
+describe('what a person sees about their applications', () => {
+  it('picked shows on the list; a declined person no longer sees the task; picked but never written reads as ended', async () => {
+    const t = (await ask(ai, task({ applyFirst: true, workers: 2, deadlineSeconds: 600 }))).json.taskId as string;
+    const yes = await readyWorker(app, { payLine: 'ready' });
+    const no = await readyWorker(app, { payLine: 'ready' });
+    await workerPost(yes, `/tasks/${t}/apply`, { pitch: 'I eat at stalls like this every week.' });
+    await workerPost(no, `/tasks/${t}/apply`, { pitch: 'Me please.' });
+    for (const ap of (await work(ai, t)).applications as { applicationId: string; pitch: string }[]) {
+      await call('POST', `/ask/${t}/applications/${ap.applicationId}`, ai.headers, { decision: ap.pitch.startsWith('Me') ? 'decline' : 'accept' });
+    }
+    goOnline(yes);
+    goOnline(no);
+    expect((await workerGet(yes, '/tasks')).tasks.find((x: { id: string }) => x.id === t)).toMatchObject({ applied: true, picked: true });
+    expect(await listTaskIds(app, no)).not.toContain(t);
+    expect((await workerGet(no, '/work')).work[0]).toMatchObject({ taskId: t, state: 'declined' });
+    at(20 * 60_000);
+    workStep();
+    expect((await workerGet(yes, '/work')).work[0]).toMatchObject({ taskId: t, state: 'ended' });
+  });
+  it('a first draft never sent on a task that has ended is not shown as “writing”', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await start(app, w, t);
+    expect((await workerGet(w, '/work')).work[0]).toMatchObject({ taskId: t, state: 'writing' });
+    at(PHOTO_CLAIM_MS + 20 * 60_000);
+    workStep();
+    expect(taskState(t)).toBe('expired');
+    expect((await workerGet(w, '/work')).work.find((x: { taskId: string }) => x.taskId === t)).toBeUndefined();
+  });
+  it('a written task takes no needConfidence', async () => {
+    const r = await ask(ai, task({ needConfidence: 0.9 }));
+    expect(r.status).toBe(400);
+    expect(r.json.error).toBe('bad_confidence');
   });
 });

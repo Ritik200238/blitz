@@ -155,6 +155,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     level: (t.min_level ?? 1) as TrustLevel,
     applyFirst: t.apply_first === 1,
     applied: false,
+    picked: false,
   };
 }
 

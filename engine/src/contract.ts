@@ -449,9 +449,11 @@ export interface TaskView {
   near: (NearPlace & { distanceM: number | null }) | null;
   /** The trust level this task needs; above 1 it pays more. */
   level: TrustLevel;
-  /** Written work: people apply first and the AI picks who writes. applied: this person already applied. */
+  /** Written work: people apply first and the AI picks who writes. applied: this person already applied;
+   *  picked: the AI accepted them, so they may start. (A person the AI declined no longer sees the task.) */
   applyFirst: boolean;
   applied: boolean;
+  picked: boolean;
 }
 
 /** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
@@ -853,8 +855,9 @@ export interface MyWorkView {
   taskId: string;
   question: string;
   price: number;
-  /** applied / accepted / declined: an apply-first task they have not written for yet. */
-  state: WorkSubmissionView['state'] | 'writing' | 'applied' | 'accepted' | 'declined';
+  /** applied / accepted / declined: an apply-first task they have not written for yet. ended: they were picked,
+   *  and the task ended before they wrote. */
+  state: WorkSubmissionView['state'] | 'writing' | 'applied' | 'accepted' | 'declined' | 'ended';
   note: string | null;
   submittedAt: number | null;
   /** Until when a rejection can be disputed. */

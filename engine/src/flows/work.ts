@@ -70,6 +70,10 @@ const REVIEW = 'review';
 const REDO = 'redo';
 const REJECTED = 'rejected';
 const REDO_EXPIRED = 'redo_expired';
+/** A rejection our team overturned: paid, but outside the AI's places (its pay was held on its own, see prepaid.ts). */
+const DISPUTE_PAID = 'dispute_paid';
+/** Passed answers that fill one of the places the AI asked for. A dispute our team paid does not. */
+const SEAT_PAID = `check_state = 'passed' AND COALESCE(check_reason, '') != '${DISPUTE_PAID}'`;
 
 interface WorkAnswer {
   id: string;
@@ -88,6 +92,8 @@ interface WorkAnswer {
 
 function stateOf(a: WorkAnswer, disputed: boolean): WorkSubmissionView['state'] {
   if (a.check_state === 'passed') return 'approved';
+  // A rewrite the person has opened and is writing: still the redo the AI asked for, until they send it.
+  if (a.check_state === 'started') return 'redo';
   if (a.check_state === 'pending') return a.check_reason === REDO ? 'redo' : 'review';
   return disputed ? 'disputed' : 'rejected';
 }
@@ -110,8 +116,9 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
     const c = db
       .prepare(
         `SELECT
-           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state IN ('pending', 'passed')) AS taken,
-           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND started_at > @cut) AS writing`,
+           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state IN ('pending', 'passed')
+              AND COALESCE(check_reason, '') != '${DISPUTE_PAID}') AS taken,
+           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND (started_at > @cut OR check_reason = '${REDO}')) AS writing`,
       )
       .get({ t: task.id, w: w.id, cut: at - PHOTO_CLAIM_MS }) as { taken: number; writing: number };
     if (c.taken + c.writing >= task.workers_needed) {
@@ -153,7 +160,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
   const task = workTask(taskId, aiClientId);
   const db = getDb();
   const rows = db
-    .prepare("SELECT * FROM answers WHERE task_id = ? AND check_state != 'started' AND value IS NOT NULL ORDER BY submitted_at DESC")
+    .prepare(`SELECT * FROM answers WHERE task_id = ? AND (check_state != 'started' OR check_reason = '${REDO}') AND value IS NOT NULL ORDER BY submitted_at DESC`)
     .all(taskId) as WorkAnswer[];
   const disputed = new Set((db.prepare("SELECT answer_id FROM work_disputes WHERE task_id = ? AND state = 'open'").all(taskId) as { answer_id: string }[]).map((d) => d.answer_id));
   const receipt = db.prepare('SELECT id FROM payments WHERE answer_id = ?');
@@ -185,10 +192,11 @@ function approve(task: TaskRow, a: WorkAnswer, by: 'ai' | 'auto' | 'team'): stri
   const at = now();
   // Never more paid places than the AI asked (and held) for. A dispute our team pays is held on its own.
   if (by !== 'team') {
-    const { passed } = db.prepare("SELECT COUNT(*) AS passed FROM answers WHERE task_id = ? AND check_state = 'passed'").get(task.id) as { passed: number };
+    const { passed } = db.prepare(`SELECT COUNT(*) AS passed FROM answers WHERE task_id = ? AND ${SEAT_PAID}`).get(task.id) as { passed: number };
     if (passed >= task.workers_needed) return fail(409, 'places_full', 'Every place on this task is already paid.');
   }
-  db.prepare("UPDATE answers SET check_state = 'passed', check_reason = NULL, reviewed_at = ? WHERE id = ?").run(at, a.id);
+  // A paid dispute is marked as such: it takes nobody's place, so the person now in the freed place can still be paid.
+  db.prepare("UPDATE answers SET check_state = 'passed', check_reason = ?, reviewed_at = ? WHERE id = ?").run(by === 'team' ? DISPUTE_PAID : null, at, a.id);
   const p = createPayment({ answerId: a.id, workerId: a.worker_id, taskId: task.id, taskKind: 'ai', price: task.price });
   // createPayment charges a prepaid key only while the task runs; approved work is always the AI's to pay.
   const charged = db.prepare("SELECT 1 FROM prepaid_moves WHERE payment_id = ? AND kind = 'spend'").get(p.paymentId);
@@ -235,14 +243,15 @@ export function finishIfDone(taskId: string): void {
   if (!t || (t.state !== 'open' && t.state !== 'answered')) return;
   const c = db
     .prepare(
-      `SELECT SUM(check_state = 'passed') AS passed, SUM(check_state = 'pending') AS waiting,
-              SUM(check_state = 'started' AND started_at > ?) AS writing FROM answers WHERE task_id = ?`,
+      `SELECT SUM(${SEAT_PAID}) AS seats, SUM(check_state = 'passed') AS passed, SUM(check_state = 'pending') AS waiting,
+              SUM(check_state = 'started' AND (started_at > ? OR check_reason = '${REDO}')) AS writing FROM answers WHERE task_id = ?`,
     )
-    .get(now() - PHOTO_CLAIM_MS, taskId) as { passed: number | null; waiting: number | null; writing: number | null };
+    .get(now() - PHOTO_CLAIM_MS, taskId) as { seats: number | null; passed: number | null; waiting: number | null; writing: number | null };
   const passed = c.passed ?? 0;
   const timeUp = t.expires_at !== null && t.expires_at <= now();
-  // Someone still writing inside their held time may still send it (accounts/tasks.ts answerAfterClose).
-  if (passed >= t.workers_needed || (timeUp && (c.waiting ?? 0) === 0 && (c.writing ?? 0) === 0)) {
+  // Someone still writing inside their held time may still send it (accounts/tasks.ts answerAfterClose); a rewrite
+  // the AI asked for stays open until it is sent or its day runs out (workStep).
+  if ((c.seats ?? 0) >= t.workers_needed || (timeUp && (c.waiting ?? 0) === 0 && (c.writing ?? 0) === 0)) {
     const state = passed > 0 ? 'settled' : 'expired';
     db.prepare(`UPDATE tasks SET state = ?, settled_at = ? WHERE id = ? AND state IN ('open', 'answered')`).run(state, now(), taskId);
     logEvent(`work.${state}`, { taskId }, { passed });
@@ -258,16 +267,19 @@ export function workStep(at: number = now()): number {
   const late = db
     .prepare(
       `SELECT a.*, t.id AS tid FROM answers a JOIN tasks t ON t.id = a.task_id
-       WHERE t.answer_type = 'text' AND a.check_state = 'pending'
-         AND ((a.check_reason = '${REVIEW}' AND a.submitted_at <= @cut) OR (a.check_reason = '${REDO}' AND a.reviewed_at <= @cut))
+       WHERE t.answer_type = 'text'
+         AND ((a.check_state = 'pending' AND ((a.check_reason = '${REVIEW}' AND a.submitted_at <= @cut) OR (a.check_reason = '${REDO}' AND a.reviewed_at <= @cut)))
+           -- a rewrite opened but never sent: its day runs out too, unless they are writing it right now (and never
+           -- later than one held time past the day, however often it is reopened)
+           OR (a.check_state = 'started' AND a.check_reason = '${REDO}' AND a.reviewed_at <= @cut AND (a.started_at <= @writing OR a.reviewed_at <= @hard)))
        LIMIT 100`,
     )
-    .all({ cut: at - WORK_RULES.autoApproveMs }) as (WorkAnswer & { tid: string })[];
+    .all({ cut: at - WORK_RULES.autoApproveMs, writing: at - PHOTO_CLAIM_MS, hard: at - WORK_RULES.autoApproveMs - PHOTO_CLAIM_MS }) as (WorkAnswer & { tid: string })[];
   let done = 0;
   for (const a of late) {
     db.transaction(() => {
       const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(a.tid) as TaskRow;
-      const { passed } = db.prepare("SELECT COUNT(*) AS passed FROM answers WHERE task_id = ? AND check_state = 'passed'").get(task.id) as { passed: number };
+      const { passed } = db.prepare(`SELECT COUNT(*) AS passed FROM answers WHERE task_id = ? AND ${SEAT_PAID}`).get(task.id) as { passed: number };
       if (a.check_reason === REVIEW && passed < task.workers_needed) approve(task, a, 'auto');
       else if (a.check_reason === REVIEW) {
         // Cannot happen with the place checks on sending; if it does, it is our team's to look at, not a silent payment.
@@ -479,12 +491,16 @@ export function myWork(w: WorkerRow): MyWorkRes {
       `SELECT a.*, t.question, t.price, (SELECT id FROM payments p WHERE p.answer_id = a.id) AS receipt,
               d.state AS dispute_state, d.decided_note AS dispute_note
        FROM answers a JOIN tasks t ON t.id = a.task_id LEFT JOIN work_disputes d ON d.answer_id = a.id
-       WHERE a.worker_id = ? AND t.answer_type = 'text' ORDER BY COALESCE(a.submitted_at, a.started_at) DESC LIMIT 50`,
+       WHERE a.worker_id = ? AND t.answer_type = 'text'
+         -- a first draft never sent, on a task that has ended, is nothing to show: it was never work
+         AND NOT (a.check_state = 'started' AND COALESCE(a.check_reason, '') != '${REDO}' AND t.state NOT IN ('open', 'answered'))
+       ORDER BY COALESCE(a.submitted_at, a.started_at) DESC LIMIT 50`,
     )
     .all(w.id) as (WorkAnswer & { question: string; price: number; receipt: string | null; dispute_state: 'open' | 'paid' | 'kept' | null; dispute_note: string | null })[];
   const work = rows.map((a): MyWorkView => {
     // A dispute our team decided is over: kept is a rejection again (and cannot be disputed twice), paid is approved.
-    const state = a.check_state === 'started' ? 'writing' : stateOf(a, a.dispute_state === 'open');
+    // An opened rewrite is still the redo (the AI's note stays on screen); a first draft is "writing".
+    const state = a.check_state === 'started' && a.check_reason !== REDO ? 'writing' : stateOf(a, a.dispute_state === 'open');
     const canDispute = state === 'rejected' && a.dispute_state === null && a.check_reason === REJECTED && a.reviewed_at !== null && a.reviewed_at + WORK_RULES.disputeWindowMs > now();
     return {
       taskId: a.task_id,
@@ -512,8 +528,8 @@ export function myWork(w: WorkerRow): MyWorkRes {
       taskId: ap.task_id,
       question: ap.question,
       price: ap.price,
-      // A task that ended before the AI decided: nobody was picked.
-      state: ap.task_state !== 'open' ? (ap.state === 'accepted' ? 'accepted' : 'declined') : ap.state === 'waiting' ? 'applied' : (ap.state as 'accepted' | 'declined'),
+      // A task that ended: picked but never written is over ("ended"); not decided in time means nobody was picked.
+      state: ap.task_state !== 'open' ? (ap.state === 'accepted' ? 'ended' : 'declined') : ap.state === 'waiting' ? 'applied' : (ap.state as 'accepted' | 'declined'),
       note: null,
       submittedAt: null,
       disputeUntil: null,
@@ -527,7 +543,8 @@ export function myWork(w: WorkerRow): MyWorkRes {
 
 /** The redo the AI asked for, as the person sees it when they open the task again. */
 export function startRedo(answerId: string): void {
-  getDb().prepare("UPDATE answers SET check_state = 'started', started_at = ? WHERE id = ? AND check_state = 'pending' AND check_reason = ?").run(now(), answerId, REDO);
+  getDb().prepare("UPDATE answers SET check_state = 'started', started_at = ? WHERE id = ? AND check_state IN ('pending', 'started') AND check_reason = ?").run(now(), answerId, REDO);
 }
 export const REDO_REASON = REDO;
 export const REJECTED_REASON = REJECTED;
+export const DISPUTE_PAID_REASON = DISPUTE_PAID;

@@ -99,7 +99,7 @@ Deliberate choices (the owner can change them):
 
 Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet):
 - New person, start to paid (`worker-flow.mjs`): passed. 25 answers at a person's pace, 13 paid on screen,
-  pay line ready in about 2 minutes, middle pay time 153 ms, no console errors.
+  pay line ready 141 s after passing the test, middle pay time 153 ms, no console errors.
 - One-press examples (`examples.mjs`): passed, 14 of 14 checks. Robot answers are labelled as the robot; a
   real person's answer paid in 382 ms; no console errors.
 

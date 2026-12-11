@@ -54,7 +54,7 @@ askRoutes.post('/', async (c) => {
   if (isPaused()) fail(503, 'paused', 'New questions are paused for a moment. Try again soon.');
   const input = parseAskReq(await jsonBody(c));
   // A preview asks nobody and costs nothing.
-  if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input), 200);
+  if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input, client.is_demo === 1), 200);
   expireOverdueAsks();
   return c.json<AskRes>(createAsk(client.id, input), 202);
 });

@@ -427,7 +427,7 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
 }
 
 /** dryRun: what the question would cost and how long it usually takes. Nothing is stored. */
-export function previewAsk(input: AskInput): AskPreviewRes {
+export function previewAsk(input: AskInput, demoAi = false): AskPreviewRes {
   const plan = planAsk(input);
   const each = plan.price + plan.fee;
   return {
@@ -441,7 +441,7 @@ export function previewAsk(input: AskInput): AskPreviewRes {
     // Only answers that agree are paid, and a plain question stops at its first majority: a 3-person question may
     // ask 5 people but never pays more than 3 (contract.ts mostPaidFor). The same number the balance must cover.
     maxCost: each * (plan.confidence || input.answerType === 'text' ? plan.maxWorkers : mostPaidFor(input.workers, input.answerType)),
-    estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null }),
+    estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null, demoAi }),
   };
 }
 
@@ -531,7 +531,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
     workers: plan.workers,
     coin: PAY.id,
     ...(prepaid ? { prepaid: true as const } : {}),
-    estimate: askEstimate(input.answerType, at, { language: input.language, photo: input.photo, near: input.near, only: invited }),
+    estimate: askEstimate(input.answerType, at, { language: input.language, photo: input.photo, near: input.near, only: invited, demoAi: freeKey }),
     ...(plan.confidence ? { needConfidence: input.needConfidence!, maxWorkers: plan.maxWorkers } : {}),
     fee,
   };

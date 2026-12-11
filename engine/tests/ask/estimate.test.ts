@@ -83,7 +83,7 @@ describe('answer-speed estimate', () => {
 });
 
 describe('people online for one exact question', () => {
-  const none = { language: null, photo: false, near: null, only: null };
+  const none = { language: null, photo: false, near: null, only: null, demoAi: true };
   it('counts only those who speak its language, may take photos, are near the place, or were chosen', () => {
     const swahili = readyWorker();
     getDb().prepare(`UPDATE workers SET languages = '["sw"]' WHERE id = ?`).run(swahili);
@@ -103,5 +103,9 @@ describe('people online for one exact question', () => {
     expect(askEstimate('yes_no', AT, { ...none, near: place }).peopleOnline).toBe(1);
     // Chosen people only.
     expect(askEstimate('yes_no', AT, { ...none, only: [other] })).toMatchObject({ peopleOnline: 1, demoOnline: false });
+    // Our robot answers only a free key's questions, and never written work.
+    expect(askEstimate('yes_no', AT, { ...none, demoAi: false })).toMatchObject({ demoOnline: false });
+    expect(askEstimate('text', AT, none)).toMatchObject({ demoOnline: false });
+    expect(askEstimate('text', AT)).toMatchObject({ demoOnline: false });
   });
 });

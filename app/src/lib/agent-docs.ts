@@ -85,9 +85,9 @@ Limits: 2 keys per person per day, 15 per day in all.
 | maxBudget | integer | With needConfidence: the most the whole question may cost, fee included. At most ${c.maxWorkers} people. |
 | language | code | Only speakers of this language answer (for example "es", "sw", "ja"). |
 | photo | boolean | The answer must come with a photo taken for this task (costs more). |
-| near | { lat, lng, radiusM, label } | Only people within radiusM (${NEAR_RULES.minRadiusM}-${NEAR_RULES.maxRadiusM} m) answer. You see a rounded distance, never their position. |
+| near | { lat, lng, radiusM } | Only people within radiusM (${NEAR_RULES.minRadiusM}-${NEAR_RULES.maxRadiusM} m) answer. Name the place in the question itself. You see a rounded distance, never their position. |
 | purpose | "signoff" | A person approves (true) or rejects an action before you take it. yes_no only. |
-| deadlineSeconds | integer | Sign-offs: ${SIGNOFF_DEADLINE.minSeconds}-${SIGNOFF_DEADLINE.maxSeconds} s, default ${SIGNOFF_DEADLINE.defaultSeconds}. |
+| deadlineSeconds | integer | Sign-offs: ${SIGNOFF_DEADLINE.minSeconds}-${SIGNOFF_DEADLINE.maxSeconds} s, default ${SIGNOFF_DEADLINE.defaultSeconds}. Buy until sure: ${SIGNOFF_DEADLINE.minSeconds}-1800 s, default 1800 (180 on a free test key); when it runs out you get the best answer so far with its real confidence. Written tasks: 600-604800 s, default a day. |
 | guess | answer | Your own guess. Never shown to the person; shown next to their answer on the receipt. |
 | idempotencyKey | string, 8-80 of [A-Za-z0-9_-] | A retry with the same key returns the first question (\`repeat: true\`): never asked or paid twice. |
 | dryRun | boolean | Nothing is asked or paid: you get the cost and who is online. |

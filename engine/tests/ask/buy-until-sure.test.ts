@@ -2,7 +2,7 @@
 // worker API, and the question stops as soon as the answers are sure enough (or the budget is used up).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { ASK_LIMITS } from '../../src/flows/ask.ts';
+import { ASK_LIMITS, FREE_KEY_SURE_WAIT_S } from '../../src/flows/ask.ts';
 import { grantBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { setTooFastForTests, TOO_FAST_BLOCK_MESSAGE } from '../../src/accounts/tasks.ts';
 import { skillsFor, skillsView } from '../../src/accounts/skills.ts';
@@ -39,6 +39,21 @@ describe('asking with needConfidence', () => {
     expect(r.status).toBe(202);
     expect(r.json).toMatchObject({ price: YES, workers: 2, needConfidence: 0.85, maxWorkers: 5, fee: 0 });
     expect(taskRow(r.json.taskId as string)).toMatchObject({ workers_needed: 1, need_confidence: 0.85, max_workers: 5, answers_wanted: 2 });
+  });
+  it('a free test key waits 3 minutes by default, not half an hour; its own deadline still wins', async () => {
+    const free = newClient('Free', true);
+    setPrepaid(free.id, true);
+    grantBalance(free.id, 100, 'test');
+    const expiry = (t: string) => (taskRow(t) as { expires_at: number }).expires_at - T0;
+    const a = (await ask(free, { ...q, needConfidence: 0.9 })).json.taskId as string;
+    expect(expiry(a)).toBe(FREE_KEY_SURE_WAIT_S * 1000);
+    const b = (await ask(free, { ...q, needConfidence: 0.9, deadlineSeconds: 600 })).json.taskId as string;
+    expect(expiry(b)).toBe(600_000);
+    const c = (await ask(ai, { ...q, needConfidence: 0.9 })).json.taskId as string;
+    expect(expiry(c)).toBe(ASK_LIMITS.ttlMs);
+    // A plain question from the free key keeps the usual wait.
+    const d = (await ask(free, q)).json.taskId as string;
+    expect(expiry(d)).toBe(ASK_LIMITS.ttlMs);
   });
   it('without maxBudget: up to the most people we ever ask, at maxPrice each', async () => {
     expect((await ask(ai, { ...q, needConfidence: 0.7 })).json).toMatchObject({ workers: 1, maxWorkers: 7 });

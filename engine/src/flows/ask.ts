@@ -156,6 +156,8 @@ export interface AskInput {
   purpose: AskPurpose;
   /** How long people have to answer: the usual 30 minutes, or a sign-off's deadline. */
   ttlMs: number;
+  /** The AI sent deadlineSeconds itself (else a default applies; see createAsk for free test keys). */
+  deadlineSet: boolean;
   photo: boolean;
   near: NearPlace | null;
   /** "Buy until sure": how sure the answer must be; null for a plain 1- or 3-person question. */
@@ -349,8 +351,11 @@ export function parseAskReq(body: unknown): AskInput {
     if (workers > only.length) fail(400, 'bad_only', `workers: ${workers} needs at least ${workers} people in only.`);
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst, dryRun: b.dryRun === true };
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst, dryRun: b.dryRun === true };
 }
+
+/** How long a free test key's "buy until sure" question waits for people by default (createAsk): as on /ai. */
+export const FREE_KEY_SURE_WAIT_S = 180;
 
 /** Our price per person for this kind of answer: a photo costs more, as the person may have to go somewhere. */
 export const priceFor = (answerType: AnswerType, photo = false) => PAY.prices[answerType] + (photo ? PAY.photoFee : 0);
@@ -468,6 +473,11 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const id = newId('t');
   const at = now();
   const db = getDb();
+  // A free test key's "buy until sure" question waits 3 minutes for people unless it says otherwise, as on our
+  // /ai page. Often only our demo robot is there to answer it, and its one low-weight answer can never reach the
+  // target alone: the AI should get the best answer with its real confidence, not wait half an hour for it.
+  const freeKey = (db.prepare('SELECT is_demo FROM ai_clients WHERE id = ?').get(aiClientId) as { is_demo: number } | undefined)?.is_demo === 1;
+  const ttlMs = plan.confidence && !input.deadlineSet && freeKey ? FREE_KEY_SURE_WAIT_S * 1000 : input.ttlMs;
   const prepaid = isPrepaid(aiClientId);
   const invited = input.only ? workersForHandles(input.only) : null;
   // Written work is read before it is paid: only a prepaid balance can hold the pay while the AI reads.
@@ -492,7 +502,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.guess === null ? null : JSON.stringify(input.guess),
       input.maxPrice,
       at,
-      at + input.ttlMs,
+      at + ttlMs,
       input.language,
       input.purpose,
       input.photo ? 1 : 0,

@@ -84,6 +84,10 @@ How measured: a script run in the page (tap sizes, input sizes, sideways scroll,
 | — | Dates in the reader's time | Pass: all dates go through one component (UTC, labelled, until the page loads) | — |
 | — | Long words and links | Pass: every user-written text wraps (`break-words`), addresses break anywhere | — |
 | — | Empty and error states | Pass: tasks, earnings, receipts, my questions each say what to do next | — |
+| 2 | Success short and calm | Pass: bar plus check mark under 0.7 s, no confetti, drawn complete with motion off. But the bar's length had no top: a payment picked up again after a restart (227 s in the records) would make the check mark wait minutes | Bar capped at 1.5 s; the words keep the real time, and read "3 min 47 s", not "227 s" |
+| 5 | One unit per view | Pass: one formatter for every amount; a receipt reads "300 points, fee 1 point" | — |
+| 10 | No dead ends | Pass: paid, failed check, out of test tries, crash and not-found screens each offer a next step. The not-found tab was titled like the home page | Own title: "Page not found" |
+| 13 | Focus ring; Escape | Pass: Tab through home, /ai, /receipts, /guide, /tasks, /earnings (25–30 stops each), every stop has a visible outline. No pop-ups exist, so nothing for Escape to close | — |
 
 Found on the way, in QA as a real user (also fixed, see the commits of 11 Dec):
 - A person's written work was readable by anyone on the public receipt (and the proof would unlock it).
@@ -102,6 +106,12 @@ Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet
   pay line ready 141 s after passing the test, middle pay time 153 ms, no console errors.
 - One-press examples (`examples.mjs`): passed, 14 of 14 checks. Robot answers are labelled as the robot; a
   real person's answer paid in 382 ms; no console errors.
+- The judges' whole path (`judge-runs.mjs 1`): passed. First pay 116 s after opening the judge link, paid in
+  145 ms, their typed question answered 64 s after asking. Two console lines came from Fiber's own browser node:
+  it re-sent its funding transaction after that transaction was already on the chain (checked: committed in
+  block 23349572) and logged the refusal. Nothing failed; why it re-sent is NOT VERIFIED.
+- Cash out (`cash-out.mjs`): passed. "Cashed out" on screen after 65 s, the transfer committed on the CKB chain,
+  and a fresh pay line opened 247 s later.
 
 Not checked yet (NOT VERIFIED): a real iPhone and a real Android phone; Safari on a Mac; dark mode (the site has
 no dark theme: it is light only, on purpose).

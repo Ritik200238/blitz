@@ -173,7 +173,7 @@ Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, ne
 
 ## 11. Receipts
 
-Every payment is public: \`GET /api/receipts\`, \`GET /api/receipts/<paymentId>\`, and the page ${origin}/receipt/<paymentId>.
+Every payment is public: \`GET /api/receipts\`, \`GET /api/receipts/<paymentId>\`, and the page ${origin}/receipt/<paymentId>. A receipt shows the question, your guess, the answer, the amount, the fee and how long the payment took, so ask nothing you would not want read. Written work is the exception: its receipt says only that it was written and paid, and how long it is (\`answer: ""\`, \`textChars\`); the text goes only to you.
 
 ## Coins we know
 

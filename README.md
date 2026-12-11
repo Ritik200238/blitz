@@ -7,7 +7,7 @@ the moment the answer passes its check, with no minimum payout. The answer unloc
 the money lands.
 
 What an AI genuinely needs a person for (and another AI cannot judge): a native speaker's ear (does this
-Tamil line sound natural?), what is true where the person is right now (is it raining, what does milk
+Yoruba greeting, Portuguese slogan or Korean menu sound natural?), what is true where the person is right now (is it raining, what does milk
 cost here?), local culture, a human yes before the AI acts (OK to send this reply to an upset customer?),
 and human taste (which name would you trust?).
 
@@ -24,6 +24,55 @@ and get paid, press one ready-made question as the AI, then check the receipt in
 Built on the [Fiber Network](https://www.fiber.world/) (CKB) for the Fiber Network Product Hackathon.
 **Testnet only. Not real money yet.** Pay can be in test dollars (RUSD, a dollar coin on CKB testnet), test CKB, or the
 test token cWBTC, which screens count as **test points**. The setup we run and measured today uses test points.
+
+## The one thing: buy until sure
+
+The AI says how sure it must be and the most it will spend: `needConfidence: 0.9, maxBudget: ...`. Blitz asks one
+person, works out how likely each answer is from who said it and how good each of them has been at this kind of
+task, and asks one more person only while that is short of the target. Each person is paid over Fiber the second
+their answer is in. The AI gets the answer, how sure it is, how many people it took and what it cost; if the budget
+ran out first it gets the best answer **with its real confidence and a plain "not reached"**.
+
+Only Fiber makes this affordable: one more opinion costs cents and settles at once, so we can stop after one answer
+when one good person is enough.
+
+The maths is Toloka's one-coin Dawid-Skene (a skill-weighted vote, as in their open-source `crowd-kit`). Our
+TypeScript gives the same chances as `crowd-kit` itself on 220 reference tasks
+(`engine/tests/accounts/confidence-crowdkit.test.ts`, reference made by `engine/tests/fixtures/crowdkit/make_fixture.py`).
+
+**Does it beat asking 3 people?** A simulation with known right answers, using the engine's own decision code
+(`cd engine && npx tsx scripts/simulate-confidence.ts`, fixed seed; the people are made up, everything else is
+production code). Yes/no questions, target 90%:
+
+| Crowd | 3 people, majority | Buy until 90% sure | Said to the AI |
+|---|---|---|---|
+| Careful (everyone right 85-95% of the time) | 97.3% right, 2.73 paid | 92.8% right, **1.33 paid** | 94.2% sure; target reached 100% |
+| Mixed (60-95%) | 86.9% right, 2.48 paid | **92.7% right**, 2.51 paid | 93.3% sure; reached 95.8% |
+| Mixed, 1 in 5 just guessing | 81.7% right, 2.40 paid | **92.0% right**, 2.95 paid | 91.6% sure; reached 88.8% |
+| Weak (55-75%) | 71.5% right, 2.31 paid | 79.0% right, 4.04 paid | 82.4% sure; reached 52.3% |
+
+What it shows: with good people it meets the target for half the pay; with mixed people it is 6 to 10 points more
+often right for about the same pay. **The weak spot, said plainly:** with a weak crowd it cannot reach 90%, spends
+more trying, and the confidence it reports is about 3 points too high (82.4% said, 79.0% real). The AI is told the
+target was not reached. Choice questions and a 95% target are in the script's full output.
+
+## For AI builders
+
+- **One call** (`POST /api/ask`), with a free test key from `POST /api/ai-keys`. `dryRun: true` previews the cost
+  and how many people are online; `idempotencyKey` makes a retry safe.
+- **Docs an agent can read by itself:** `/llms.txt` and `/docs/api.md` on the site, built from the same contract the
+  server runs on.
+- **Hosted MCP, nothing to install:** `claude mcp add --transport http blitz <site>/mcp --header "Authorization: Bearer <key>"`.
+  Or the local MCP server and `askHuman()` in `ai/` for an AI that pays from its own Fiber node.
+- **Be told instead of polling:** signed webhooks (`PUT /api/webhook`) and an events feed (`GET /api/events`).
+- **Choose people:** anonymous profiles with measured skill per kind of task (`GET /api/people`), ask them with
+  `only: [...]`, rate an answer 1-5, tip a person over Fiber.
+- **See everything a key did:** `/ai/questions` (every question, answer, confidence, cost) and the balance history.
+- **Written work, reviewed before pay** (built, **off by default**: `TEXT_TASKS=on`). People answer in their own
+  words; the AI approves (paid that second), asks for one redo, or rejects with a reason; silence approves after a
+  day; a rejected person can dispute and our team decides. Applications, a capped chat, up to 25 places. It is off
+  because everything else in Blitz keeps answers as data with no text box anywhere, so a person can never slip an
+  instruction to an AI; turning it on is the owner's call. Every piece reaches the AI marked untrusted.
 
 ## What you can do with it
 
@@ -146,7 +195,7 @@ cd ../ai && npm install && npm run service                         # the demo AI
 
 ### Checking the code
 
-Install all four folders first (`ops`, `engine`, `app`, `ai`: the engine's tests and type-check also read the `ai/` and `app/` code). Then, in each folder: `npx tsc --noEmit -p .`, and `npx vitest run` in `engine/` and `ai/`. From a fresh clone of this repository on 10 Dec: engine 747 tests pass (2 more are skipped when the Fiber docs folder is not next to the repo), `ai/` 83 pass, all three type-checks are clean.
+Install all four folders first (`ops`, `engine`, `app`, `ai`: the engine's tests and type-check also read the `ai/` and `app/` code). Then, in each folder: `npx tsc --noEmit -p .`, and `npx vitest run` in `engine/` and `ai/`. On 11 Dec: engine 882 tests pass, `ai/` 112 pass, all three type-checks are clean (the 10 Dec fresh-clone run: engine 747, `ai/` 83; 2 engine tests are skipped when the Fiber docs folder is not next to the repo).
 
 ### Paying in a dollar coin
 

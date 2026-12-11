@@ -78,6 +78,13 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
 - **D1. One-way pay lines.** Fiber's docs say the receiving side puts in no funds. If that holds for our token
   in the browser wallet, the "starting coins" step goes away: about 20 s less waiting and half the cost per
   person. One day at most; if it does not work we write down why and keep today's way.
+  **Result (11 Dec, from Fiber's source, not a live run): it does not remove the starting coins.** The docs page
+  (fiber-docs `concept/channels/unidirectional-channel.mdx`) says the acceptor "does not contribute any funds",
+  but the code that accepts a channel always makes the acceptor lock its own reserve: `create_inbound_channel`
+  (fiber-lib `fiber/network.rs`) calls `get_funding_and_reserved_amount(funding_amount, shutdown_script, udt)`
+  with no one-way branch, in v0.10.1 (what our nodes and the browser wallet run) and in 0.11.0-rc2. For a token
+  pay line that reserve is the capacity of the person's own token cell, so their wallet still needs CKB first.
+  One-way only stops payments flowing back, which never happens on our pay lines anyway. Kept today's way.
 - **D2. One payment through the public network.** An outside node pays a worker through a public Nervos node,
   with the hashes in the README.
 

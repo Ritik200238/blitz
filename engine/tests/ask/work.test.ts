@@ -486,6 +486,22 @@ describe('a paid dispute, the dispute window and late rewrites', () => {
     goOnline(w);
     expect((await workerPost(w, `/tasks/${t}/answer`, { value: 'Suya at 500 naira a stick, plates at 1500.' })).status).toBe(200);
   });
+  it('a rewrite written for longer than its held time after the deadline is still taken', async () => {
+    const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await write(w, t, 'Food.');
+    const id = (await work(ai, t)).submissions[0].submissionId as string;
+    at(2 * 60_000);
+    await reviewIt(ai, t, { submissionId: id, decision: 'redo', note: 'Add the prices.' });
+    at(8 * 60_000);
+    goOnline(w);
+    await start(app, w, t);
+    at(8 * 60_000 + PHOTO_CLAIM_MS + 60_000); // 16 minutes of writing, well past the deadline
+    workStep();
+    goOnline(w);
+    expect((await workerPost(w, `/tasks/${t}/answer`, { value: 'Suya at 500 naira a stick, plates at 1500.' })).status).toBe(200);
+    expect((await work(ai, t)).submissions[0]).toMatchObject({ submissionId: id, state: 'review' });
+  });
   it('a rewrite opened and never sent is closed after its day, and the task ends', async () => {
     const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
     const w = await readyWorker(app, { payLine: 'ready' });

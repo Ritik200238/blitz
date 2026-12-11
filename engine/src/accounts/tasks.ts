@@ -436,7 +436,10 @@ function answerAfterClose(w: WorkerRow, taskId: string, body: Record<string, unk
   if (!task || task.kind === 'test') return null;
   if (task.state === 'open' && (task.expires_at == null || task.expires_at > at)) return null;
   const mine = myAnswer(task.id, w.id);
-  if (!mine || mine.check_state !== 'started' || at - mine.started_at >= claimMs(task)) return null; // same edge as the claim in startTask
+  // A rewrite the AI asked for keeps its place past the deadline and past its held time (counts() holds it; its
+  // real limit is its day, flows/work.ts workStep), so a long rewrite sent after both is still taken.
+  const rewrite = task.answer_type === 'text' && mine?.check_state === 'started' && mine.check_reason === REDO_REASON;
+  if (!mine || mine.check_state !== 'started' || (!rewrite && at - mine.started_at >= claimMs(task))) return null; // same edge as the claim in startTask
   // Written work: the time ran out while they wrote, inside their held time. It is still read and paid if approved.
   if (task.answer_type === 'text') return task.state === 'open' || task.state === 'answered' ? submitWork(w, task, mine.id, mine.started_at, body) : null;
   const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));

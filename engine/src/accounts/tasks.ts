@@ -1,8 +1,9 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { COINS, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TRUST_LEVELS, type TrustLevel, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type TrustLevel, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
+import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
 import { validateAnswer } from '../checks/validate.ts';
@@ -11,6 +12,7 @@ import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
 import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
 import { levelOfWorker } from './levels.ts';
+import { kindOfTask, skillsFor, TOO_FAST_REASON, usualSkill } from './skills.ts';
 import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
 import { spareRoom } from '../flows/payline-room.ts';
@@ -40,8 +42,30 @@ const REASON_TEXT: Record<string, string> = {
   wrong_known_answer: 'Your answer did not pass our check, so it is not paid.',
   disagreed: 'Most people gave a different answer to this task, so it is not paid.',
   no_agreement: 'People gave too many different answers to this task, so nobody is paid for it.',
+  [TOO_FAST_REASON]: 'That answer came faster than the task can be read, so it does not count and is not paid. Please read each task before you answer.',
   [SCREENED_OUT]: 'This task closed while you were on it, so your answer is not used. You get a small fee for your time.',
 };
+export const TOO_FAST_BLOCK_MESSAGE =
+  'Too many of your answers came faster than the tasks can be read, so your account is paused. Write to us if you think this is wrong.';
+
+/** The shortest time a person can take to read this task and answer it (contract.ts TOO_FAST). */
+export const minAnswerMs = (t: { question: string; context: string | null }): number =>
+  TOO_FAST.baseMs + TOO_FAST.perCharMs * ([...t.question].length + [...(t.context ?? '')].length);
+
+// The rule is off under the unit tests, where answers are given the instant a task is opened; the tests of the
+// rule itself switch it on. BLITZ_TOO_FAST=off switches it off for a run of the real engine (scripted checks).
+let tooFastOn = process.env.BLITZ_TOO_FAST !== 'off' && !process.env.VITEST;
+export const setTooFastForTests = (on: boolean): void => { tooFastOn = on; };
+
+/** Answers that take a place on a task: handed in, and not thrown out for being too fast. */
+const counts = (a = ''): string => `${a}check_state != 'started' AND COALESCE(${a}check_reason, '') != '${TOO_FAST_REASON}'`;
+
+/** May one more person take this task? A "buy until sure" question collects answers_wanted answers at a time. */
+function slotFree(task: TaskRow, submitted: number, othersWorkingNow: number): boolean {
+  if (task.need_confidence != null) return submitted + othersWorkingNow < (task.answers_wanted ?? 1);
+  return hasFreeSlot(submitted, othersWorkingNow, task.workers_needed);
+}
+
 const PENDING_TEXT = 'Waiting for other people to answer the same task. You are paid when most of them agree with you.';
 
 interface AnswerRow {
@@ -118,7 +142,7 @@ export function listTasks(w: WorkerRow): TasksRes {
     db
       .prepare(
         `SELECT t.*,
-           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.check_state != 'started') AS submitted,
+           (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND ${counts('a.')}) AS submitted,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id != @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS others_working,
            (SELECT COUNT(*) FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started' AND a.started_at > ${CUTOFF}) AS mine_working
          FROM tasks t
@@ -128,7 +152,7 @@ export function listTasks(w: WorkerRow): TasksRes {
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
       )
       .all(mine) as ListedTask[]
-  ).filter((t) => t.standing === 1 || t.mine_working > 0 || hasFreeSlot(t.submitted, t.others_working, t.workers_needed));
+  ).filter((t) => t.standing === 1 || t.mine_working > 0 || slotFree(t, t.submitted, t.others_working));
 
   // Hidden checks I have not answered yet. Every worker gets each one once, so no place rule applies.
   // Our demo worker answers at random by design: checking it would only block it.
@@ -261,11 +285,11 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
       const c = db
         .prepare(
           `SELECT
-             (SELECT COUNT(*) FROM answers WHERE task_id = @t AND check_state != 'started') AS submitted,
+             (SELECT COUNT(*) FROM answers WHERE task_id = @t AND ${counts()}) AS submitted,
              (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND started_at > @cutoff) AS others_working`,
         )
         .get({ t: task.id, w: w.id, cutoff: at - claimMs(task) }) as { submitted: number; others_working: number };
-      if (!hasFreeSlot(c.submitted, c.others_working, task.workers_needed)) return fail(409, 'task_taken', 'Someone else is on this task. Please pick another one.');
+      if (!slotFree(task, c.submitted, c.others_working)) return fail(409, 'task_taken', 'Someone else is on this task. Please pick another one.');
     }
     if (mine) {
       // I opened it long ago and came back: the time spent is counted from now, not from the old visit.
@@ -310,8 +334,18 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
         .prepare('UPDATE answers SET value = ?, check_state = ?, check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = ?, distance_m = ? WHERE id = ?')
         .run(JSON.stringify(value), state, reason, at, Math.max(0, at - mine.started_at), photo?.id ?? null, distance, mine.id);
 
-    if (task.kind === 'golden') checkHidden(w, task, mine.id, value, store);
-    else if (task.workers_needed <= 1) {
+    const tookMs = Math.max(0, at - mine.started_at);
+    if (tooFastOn && w.is_demo !== 1 && task.photo !== 1 && tookMs < minAnswerMs(task)) {
+      // Not read, so not an answer: it takes no place on the task, is not paid, and counts against the person.
+      store('failed', TOO_FAST_REASON);
+      logEvent('answer.failed', { workerId: w.id, taskId: task.id }, { reason: TOO_FAST_REASON, tookMs, floorMs: minAnswerMs(task) });
+      blockIfOftenTooFast(w);
+    } else if (task.kind === 'golden') checkHidden(w, task, mine.id, value, store);
+    else if (task.need_confidence != null) {
+      store('pending', null);
+      logEvent('answer.pending', { workerId: w.id, taskId: task.id });
+      settleConfidence(task, false);
+    } else if (task.workers_needed <= 1) {
       // One worker, no known answer: a valid answer is a passed answer.
       store('passed', null);
       pass(task, mine.id, w.id);
@@ -411,6 +445,85 @@ function pass(task: TaskRow, answerId: string, workerId: string): void {
 function closeTask(taskId: string, state: 'answered' | 'no_agreement', result: AnswerValue | null): void {
   getDb().prepare('UPDATE tasks SET state = ?, result = ? WHERE id = ?').run(state, result == null ? null : JSON.stringify(result), taskId);
   logEvent(state === 'answered' ? 'task.answered' : 'task.no_agreement', { taskId });
+}
+
+/** Too fast, again and again: the same end as failing the hidden checks. */
+function blockIfOftenTooFast(w: WorkerRow): void {
+  const db = getDb();
+  const last = db
+    .prepare("SELECT check_reason FROM answers WHERE worker_id = ? AND check_state IN ('passed', 'failed', 'pending') ORDER BY submitted_at DESC, rowid DESC LIMIT ?")
+    .all(w.id, TOO_FAST.window) as { check_reason: string | null }[];
+  const fast = last.filter((a) => a.check_reason === TOO_FAST_REASON).length;
+  if (fast < TOO_FAST.blockAfter) return;
+  const done = db.prepare('UPDATE workers SET blocked = 1, blocked_reason = ? WHERE id = ? AND blocked != 1').run(TOO_FAST_BLOCK_MESSAGE, w.id);
+  if (done.changes === 1) logEvent('worker.blocked', { workerId: w.id }, { reason: TOO_FAST_REASON, tooFast: fast, outOf: last.length });
+}
+
+/**
+ * "Buy until sure": work out how sure the answers so far are (each person's vote weighs their skill for this
+ * kind of task) and either stop, or open the task to the fewest more people that could make it sure enough.
+ * `timeUp`: no more people can be asked; the best answer so far is the answer. Returns true when the task closed.
+ */
+function settleConfidence(task: TaskRow, timeUp: boolean): boolean {
+  const db = getDb();
+  const waiting = db
+    .prepare("SELECT id, worker_id, value FROM answers WHERE task_id = ? AND check_state = 'pending' ORDER BY submitted_at, rowid")
+    .all(task.id) as { id: string; worker_id: string; value: string }[];
+  if (waiting.length === 0) return false;
+  const kind = kindOfTask(task);
+  const skills = skillsFor(waiting.map((a) => a.worker_id), kind);
+  const votes = waiting.map((a) => ({ value: JSON.parse(a.value) as AnswerValue, skill: skills.get(a.worker_id)! }));
+  const rule = {
+    classes: classCount(task.answer_type as never, parseJson<string[]>(task.options)?.length ?? 0),
+    need: task.need_confidence!,
+    maxWorkers: task.max_workers ?? 1,
+    usualSkill: usualSkill(kind),
+  };
+  const decision: ConfidenceDecision = timeUp ? decideConfidenceAtDeadline(votes, rule) : decideConfidence(votes, rule);
+  if (decision.status === 'wait') return false;
+  if (decision.status === 'ask_more') {
+    db.prepare('UPDATE tasks SET answers_wanted = ?, confidence = ? WHERE id = ?').run(waiting.length + decision.more, decision.confidence, task.id);
+    logEvent('task.ask_more', { taskId: task.id }, { answers: waiting.length, confidence: decision.confidence, need: rule.need, more: decision.more });
+    return false;
+  }
+
+  const setCheck = db.prepare('UPDATE answers SET check_state = ?, check_reason = ? WHERE id = ?');
+  const record = db.prepare('UPDATE tasks SET confidence = ?, confidence_reached = ?, asked = ? WHERE id = ?');
+  if (decision.status === 'no_agreement') {
+    for (const a of waiting) {
+      setCheck.run('failed', 'no_agreement', a.id);
+      logEvent('answer.failed', { workerId: a.worker_id, taskId: task.id }, { reason: 'no_agreement' });
+    }
+    record.run(decision.confidence, 0, waiting.length, task.id);
+    closeTask(task.id, 'no_agreement', null);
+    return true;
+  }
+  waiting.forEach((a, i) => {
+    if (sameAnswer(votes[i]!.value, decision.winner)) {
+      setCheck.run('passed', null, a.id);
+      pass(task, a.id, a.worker_id);
+    } else {
+      setCheck.run('failed', 'disagreed', a.id);
+      logEvent('answer.failed', { workerId: a.worker_id, taskId: task.id }, { reason: 'disagreed' });
+    }
+  });
+  record.run(decision.confidence, decision.reached ? 1 : 0, waiting.length, task.id);
+  logEvent('task.confidence', { taskId: task.id }, { confidence: decision.confidence, need: rule.need, reached: decision.reached, asked: waiting.length, timeUp });
+  closeTask(task.id, 'answered', decision.winner);
+  return true;
+}
+
+/**
+ * A "buy until sure" question whose time ran out with answers waiting: those answers are the answer (the best
+ * one, with its real confidence), instead of being thrown away. true when it closed the task that way.
+ * Called by the ask part before it would mark the question expired.
+ */
+export function settleConfidenceAtDeadline(taskId: string): boolean {
+  const db = getDb();
+  return db.transaction((): boolean => {
+    const task = db.prepare("SELECT * FROM tasks WHERE id = ? AND state = 'open' AND need_confidence IS NOT NULL").get(taskId) as TaskRow | undefined;
+    return task ? settleConfidence(task, true) : false;
+  })();
 }
 
 /** Hidden check: compare with the known answer, update the worker's counters, block if the rule says so. A wrong answer is not paid. */

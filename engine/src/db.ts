@@ -70,6 +70,20 @@ function upgrade(d: Database.Database): void {
   add('tasks', 'min_level', 'INTEGER NOT NULL DEFAULT 1');
   // Minutes the worker's clock is ahead of UTC, from their page, so "today" is their day.
   add('workers', 'utc_offset_min', 'INTEGER NOT NULL DEFAULT 0');
+  // "Buy until sure" (checks/confidence.ts). need_confidence: how sure the AI asked to be (null: not such a
+  // question). max_workers: the most people its budget pays for. answers_wanted: how many answers we are
+  // collecting right now. confidence / confidence_reached: how it ended.
+  add('tasks', 'need_confidence', 'REAL');
+  add('tasks', 'max_workers', 'INTEGER');
+  add('tasks', 'answers_wanted', 'INTEGER');
+  add('tasks', 'confidence', 'REAL');
+  add('tasks', 'confidence_reached', 'INTEGER');
+  add('tasks', 'asked', 'INTEGER');
+  // A retried ask call with the same key gets the first question back (flows/ask.ts).
+  add('tasks', 'idempotency_key', 'TEXT');
+  d.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_idempotency ON tasks(ai_client_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
+  // Our fee per paid answer of this question, in units (flows/fee.ts). 0: none.
+  add('tasks', 'fee', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Tests only: start from an empty in-memory database. */

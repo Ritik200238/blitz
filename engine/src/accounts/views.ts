@@ -37,6 +37,7 @@ import { placeOf } from './position.ts';
 /** Dollars per whole coin: fixed for a dollar coin, the market figure in the settings for CKB, else null. */
 const usdPerCoin = (coin: CoinId): number | null => COINS[coin]?.usdPerCoin ?? (coin === 'ckb' ? config.USD_PER_CKB : null);
 import { trustOf } from '../checks/hidden.ts';
+import { skillsView } from './skills.ts';
 import { levelView, SCREENED_OUT } from './levels.ts';
 
 export { SCREENED_OUT };
@@ -70,6 +71,12 @@ export interface TaskRow {
   /** 1: our own question, open for good; each person answers it once. */
   standing: number;
   min_level: number;
+  /** "Buy until sure" (checks/confidence.ts); null on every other task. */
+  need_confidence: number | null;
+  max_workers: number | null;
+  answers_wanted: number | null;
+  confidence: number | null;
+  confidence_reached: number | null;
 }
 
 /** A worker's languages as stored (JSON list); anything unknown is dropped. */
@@ -102,6 +109,7 @@ export function workerView(w: WorkerRow): WorkerView {
     blockedReason: w.blocked_reason,
     trust: trustOf(w.golden_seen, w.golden_correct),
     level: levelView(w.id),
+    skills: skillsView(w.id),
     earnings: earningsFor(w.id),
     queuedPayments: queued.n,
     queuedAmount: queued.amount,

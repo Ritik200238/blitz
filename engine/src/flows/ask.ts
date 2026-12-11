@@ -13,6 +13,7 @@ import {
   CONFIDENCE_RULES,
   LANGUAGE_CODES,
   NEAR_RULES,
+  mostPaidFor,
   SIGNOFF_DEADLINE,
   UNITS_PER_COIN,
   WORK_RULES,
@@ -438,8 +439,8 @@ export function previewAsk(input: AskInput): AskPreviewRes {
     maxWorkers: plan.maxWorkers,
     minCost: each * plan.workers,
     // Only answers that agree are paid, and a plain question stops at its first majority: a 3-person question may
-    // ask 5 people but never pays more than 3. "Buy until sure" may pay everyone it asks, if they all agree.
-    maxCost: each * (plan.confidence ? plan.maxWorkers : input.workers),
+    // ask 5 people but never pays more than 3 (contract.ts mostPaidFor). The same number the balance must cover.
+    maxCost: each * (plan.confidence || input.answerType === 'text' ? plan.maxWorkers : mostPaidFor(input.workers, input.answerType)),
     estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null }),
   };
 }
@@ -486,7 +487,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   if (input.answerType === 'text' && !prepaid) fail(409, 'not_prepaid', 'Written tasks are paid from a prepaid balance (the pay is held while you review). Use a prepaid key.');
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
-  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null);
+  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null, input.answerType);
   db
     .prepare(
       `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m, need_confidence, max_workers, answers_wanted, idempotency_key, fee)

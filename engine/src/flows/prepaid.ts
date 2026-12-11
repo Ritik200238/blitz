@@ -12,13 +12,12 @@
 // Only moves in the pay coin (PAY_COIN) count. "Held" is what running questions may still spend, so two
 // questions can never spend the same balance.
 import { randomBytes } from 'node:crypto';
-import { UNITS_PER_COIN, WORK_RULES, type AnswerValue, type TopupView } from '../contract.ts';
+import { UNITS_PER_COIN, WORK_RULES, mostPaidFor, type AnswerValue, type TopupView } from '../contract.ts';
 import { PAY } from '../coin.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { getHub } from '../fiber/hub.ts';
 import { RpcError } from '../fiber/rpc.ts';
-import { maxWorkersFor } from '../checks/agreement.ts';
 import { fail } from '../session.ts';
 import { newId } from '../util.ts';
 
@@ -46,12 +45,12 @@ export function isPrepaid(aiClientId: string): boolean {
 }
 
 /**
- * What one question may cost at most: the price for every worker it could end up paying. A one-person
- * question pays one person (it closes when an answer passes). A majority question may ask more people when
- * they disagree, up to the cap (checks/agreement.ts).
+ * What one question may cost at most: the price for every answer it could end up paying. "Buy until sure" and
+ * written work store their own most (`maxWorkers`). A plain question pays only the answers that agree and closes
+ * at its first majority, so it may ask up to 5 people but pays at most mostPaidFor (contract.ts).
  */
-export const questionHold = (price: number, workersNeeded: number, maxWorkers: number | null = null): number =>
-  price * (maxWorkers ?? (workersNeeded === 1 ? 1 : maxWorkersFor(workersNeeded)));
+export const questionHold = (price: number, workersNeeded: number, maxWorkers: number | null, answerType: string): number =>
+  price * (maxWorkers ?? mostPaidFor(workersNeeded, answerType));
 
 export function prepaidBalance(aiClientId: string): PrepaidBalance {
   const db = getDb();
@@ -60,12 +59,12 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
     .get(aiClientId, PAY.id) as { balance: number };
   const running = db
     .prepare(
-      `SELECT t.price + t.fee AS price, t.workers_needed, t.max_workers,
+      `SELECT t.price + t.fee AS price, t.workers_needed, t.max_workers, t.answer_type,
               COALESCE((SELECT SUM(m.amount) FROM prepaid_moves m LEFT JOIN payments p ON p.id = m.payment_id LEFT JOIN answers a ON a.id = p.answer_id
                         WHERE m.task_id = t.id AND m.kind = 'spend' AND COALESCE(a.check_reason, '') != 'dispute_paid'), 0) AS spent
        FROM tasks t WHERE t.ai_client_id = ? AND t.kind = 'ai' AND t.prepaid = 1 AND t.coin = ? AND t.state IN ('open', 'answered')`,
     )
-    .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; spent: number }[];
+    .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; answer_type: string; spent: number }[];
   // A rejected piece of written work keeps its pay held while it can still be disputed (WORK_RULES.disputeWindowMs)
   // and, once disputed, until our team decides (flows/work.ts): a paid dispute is then always covered. While the
   // task still runs this can hold one price more than needed (when someone took the freed place): too much held is
@@ -79,13 +78,13 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
          AND (d.state = 'open' OR (d.answer_id IS NULL AND a.reviewed_at > ?))`,
     )
     .get(aiClientId, PAY.id, now() - WORK_RULES.disputeWindowMs) as { disputed: number };
-  const held = disputed + running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers) - t.spent), 0);
+  const held = disputed + running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers, t.answer_type) - t.spent), 0);
   return { coin: PAY.id, balance, held, available: Math.max(0, balance - held) };
 }
 
 /** Refuses a question the balance cannot cover. Called inside the ask transaction. */
-export function requireBalanceFor(aiClientId: string, price: number, workersNeeded: number, maxWorkers: number | null = null): void {
-  const need = questionHold(price, workersNeeded, maxWorkers);
+export function requireBalanceFor(aiClientId: string, price: number, workersNeeded: number, maxWorkers: number | null, answerType: string): void {
+  const need = questionHold(price, workersNeeded, maxWorkers, answerType);
   const { available } = prepaidBalance(aiClientId);
   if (available < need) {
     fail(

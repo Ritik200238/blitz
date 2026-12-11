@@ -225,6 +225,19 @@ export const HIDDEN_CHECK_MIN_PERCENT = 75; // ...and blocks under 75% correct
 export const HIDDEN_CHECK_EVERY = 5; // about 1 task in 5 is a hidden check (our choice)
 export const MAJORITY_WORKERS = 3; // tasks checked by agreement ask 3 workers
 export const MAJORITY_MAX_WORKERS = 5; // no majority after 3 -> ask up to 5, then stop
+/**
+ * The most answers a plain (majority) question can pay: only the winning group is paid, and it closes at its first
+ * majority. A majority found after the first `workers` answers is at most one more than half of those in by then,
+ * so a question for 1 or 3 people (all the API takes) never pays more than it asked for, though a 3-person one may
+ * ask 5. For any other count it is still exact: yes/no never pays more than `workers` (after a tie the next answer
+ * decides); a choice or a number for 2 can pay 3 (1-1, 1-1-1, 2-1-1, 3-1-1). Checked against every answer order in
+ * engine/tests/ask/most-paid.test.ts. What a prepaid balance holds for such a question, and what the preview says.
+ */
+export function mostPaidFor(workers: number, answerType: string): number {
+  if (workers <= 1) return 1;
+  if (answerType === 'yes_no') return workers;
+  return Math.max(workers, Math.floor((Math.max(workers, MAJORITY_MAX_WORKERS) + 1) / 2));
+}
 
 // ---- "Buy until sure" (Toloka's "dynamic overlap"; the maths is the one-coin Dawid-Skene model, as in
 // Toloka's open library crowd-kit). The AI names how sure it must be; we ask one more person only while the

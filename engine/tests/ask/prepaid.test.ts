@@ -8,7 +8,7 @@ import { getDb, resetDbForTests } from '../../src/db.ts';
 import { setHubForTests, type Hub, type InvoiceStatus } from '../../src/fiber/hub.ts';
 import { grantBalance, prepaidBalance, setPrepaid, topupStep } from '../../src/flows/prepaid.ts';
 import { createAskHuman } from '../../../ai/src/index.ts';
-import { addAnswer, app, ask, call, events, newClient, paid, setTaskState, status, taskRow, YES, type Client } from './helpers.ts';
+import { addAnswer, app, ask, call, CHOICE, events, newClient, paid, setTaskState, status, taskRow, YES, type Client } from './helpers.ts';
 
 const Q = { question: 'Is this sentence natural English?', answerType: 'yes_no', maxPrice: YES };
 
@@ -88,7 +88,7 @@ describe('prepaid keys', () => {
   it('three workers: every passed answer is charged once and all come back', async () => {
     const c = prepaidClient(2);
     const taskId = (await ask(c, { ...Q, workers: 3 })).json.taskId as string;
-    expect(prepaidBalance(c.id).held).toBe(YES * 5); // up to 5 people if they disagree
+    expect(prepaidBalance(c.id).held).toBe(YES * 3); // may ask 5 if they disagree, but pays only the 3 that agree at most
     pass(taskId, true);
     pass(taskId, true);
     expect((await status(c, taskId)).status).toBe(202);
@@ -97,6 +97,21 @@ describe('prepaid keys', () => {
     const done = await status(c, taskId);
     expect(done.json).toMatchObject({ status: 'settled', paid: 3 * YES, answers: [true, true, false] });
     expect(prepaidBalance(c.id)).toMatchObject({ balance: 2 * UNITS_PER_COIN - 3 * YES, held: 0 });
+  });
+
+  it('the balance a question needs is the most its preview says it can cost', async () => {
+    // A 3-person question may ask 5 people when they split (1-1-1, 2-1-1), but pays only the 3 that agree at most.
+    const choice = { question: 'Which of these photos shows a ripe mango?', answerType: 'choice', options: ['A', 'B', 'C'], maxPrice: CHOICE };
+    for (const [q, workers] of [[choice, 3], [Q, 3], [Q, 1]] as const) {
+      const look = (await ask(newClient(), { ...q, workers, dryRun: true })).json as { maxCost: number };
+      expect(look).toMatchObject({ maxCost: expect.any(Number) });
+      const c = prepaidClient();
+      grantBalance(c.id, look.maxCost / UNITS_PER_COIN - 1 / UNITS_PER_COIN, 'test');
+      expect((await ask(c, { ...q, workers })).status).toBe(402);
+      grantBalance(c.id, 1 / UNITS_PER_COIN, 'test');
+      expect((await ask(c, { ...q, workers })).status).toBe(202);
+      expect(prepaidBalance(c.id).held).toBe(look.maxCost);
+    }
   });
 
   it('there is no proof step for a prepaid question', async () => {

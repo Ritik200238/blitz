@@ -242,7 +242,8 @@ describe('proof of payment', () => {
     const r = await paid(ai, id, [{ paymentHash: secret.paymentHash.toUpperCase().replace('0X', ''), preimage: secret.preimage }]);
     expect(r.status).toBe(200);
     const p = paymentRow(secret.paymentId);
-    expect(p).toMatchObject({ state: 'paid', preimage: secret.preimage, fee: null });
+    // The fee is what our hub's pay line really took to forward it: this test line has fnn's default 0.1%.
+    expect(p).toMatchObject({ state: 'paid', preimage: secret.preimage, fee: Math.ceil((YES * 1000) / 1_000_000) });
     expect(p.pay_ms).toBeGreaterThanOrEqual(420);
     expect(p.pay_ms).toBeLessThan(2000);
     expect(p.paid_at).toBeGreaterThan(0);

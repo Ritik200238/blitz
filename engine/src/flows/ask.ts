@@ -560,6 +560,22 @@ function paymentsOf(taskId: string): AskPaymentRow[] {
     .all(taskId) as AskPaymentRow[];
 }
 
+/**
+ * What our hub took to forward `amount` over the pay line in this last hop, rounded up as fnn rounds a forwarding
+ * fee (fee.rs calculate_tlc_forward_fee); null when the hop is unknown.
+ */
+function hubFeeOf(amount: number, lastHopJson: string | null): number | null {
+  const hop = parseLastHop(lastHopJson);
+  if (!hop) return null;
+  try {
+    const rate = BigInt(hop.fee_rate);
+    const fee = (BigInt(amount) * rate + 999_999n) / 1_000_000n;
+    return Number(fee);
+  } catch {
+    return null;
+  }
+}
+
 function parseLastHop(json: string | null): LastHop | null {
   if (!json) return null;
   try {
@@ -740,7 +756,12 @@ export interface AskStatus {
 /** For a "buy until sure" question that has been decided: how sure, from how many people. And our fee on the paid answers, when there is one. */
 function confidenceOf(taskId: string): { confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number } {
   const t = getDb()
-    .prepare("SELECT need_confidence, confidence, confidence_reached, asked, fee * (SELECT COUNT(*) FROM payments p WHERE p.task_id = tasks.id AND p.state = 'paid') AS fees FROM tasks WHERE id = ?")
+    .prepare(
+      `SELECT need_confidence, confidence, confidence_reached, asked,
+              CASE WHEN prepaid = 1 THEN fee * (SELECT COUNT(*) FROM payments p WHERE p.task_id = tasks.id AND p.state = 'paid')
+                   ELSE (SELECT COALESCE(SUM(p.fee), 0) FROM payments p WHERE p.task_id = tasks.id AND p.state = 'paid') END AS fees
+       FROM tasks WHERE id = ?`,
+    )
     .get(taskId) as { need_confidence: number | null; confidence: number | null; confidence_reached: number | null; asked: number | null; fees: number } | undefined;
   if (!t) return {};
   const fee = t.fees > 0 ? { fee: t.fees } : {};
@@ -942,9 +963,12 @@ export function recordProofs(taskId: string, aiClientId: string, proofs: Proof[]
       }
       // pay_ms is our own measurement: from handing the AI the offer to getting this proof.
       const payMs = payment.pay_started_at === null ? null : Math.max(0, at - payment.pay_started_at);
+      // The fee is what our hub really took to forward it: this pay line's own rate (flows/fee.ts), which can
+      // differ from today's stated fee on a line opened earlier.
+      const taken = hubFeeOf(payment.amount, payment.last_hop) ?? task.fee;
       const done = db
         .prepare("UPDATE payments SET state = 'paid', preimage = ?, paid_at = ?, pay_ms = ?, fee = ?, error = NULL WHERE id = ? AND payer = 'ai' AND state != 'paid'")
-        .run(proof.preimage, at, payMs, task.fee > 0 ? task.fee : null, payment.id);
+        .run(proof.preimage, at, payMs, taken > 0 ? taken : null, payment.id);
       if (done.changes !== 1) continue;
       payment.state = 'paid';
       payment.preimage = proof.preimage;

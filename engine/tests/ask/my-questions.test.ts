@@ -55,7 +55,8 @@ describe('an AI paying from its own node', () => {
     expect((await status(ai, t)).status).toBe(402);
     expect((await mine(ai)).questions[0]).toMatchObject({ answers: [], paid: 0 });
     expect((await paid(ai, t, [a])).json).toMatchObject({ status: 'settled' });
-    expect((await mine(ai)).questions[0]).toMatchObject({ state: 'settled', answers: [true], paid: YES, receipts: [a.paymentId] });
+    // Paid includes what its node paid our hub to forward it (this test pay line: fnn's default 0.1%).
+    expect((await mine(ai)).questions[0]).toMatchObject({ state: 'settled', answers: [true], paid: YES + Math.ceil((YES * 1000) / 1_000_000), receipts: [a.paymentId] });
   });
 });
 

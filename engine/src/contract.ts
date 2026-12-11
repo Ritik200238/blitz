@@ -516,6 +516,8 @@ export interface PaymentView {
   taskId: string;
   question: string;
   amount: number;
+  /** What the AI paid on top of the amount: our fee from a prepaid balance, or the forwarding fee its own node paid
+   *  our hub over this pay line (the line's own rate: lines opened before 11 Dec 2026 carry fnn's 0.1%). */
   fee: number | null;
   payer: 'server' | 'ai';
   state: PaymentState;

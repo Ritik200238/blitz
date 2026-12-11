@@ -2,6 +2,8 @@
 // The one moment of delight in the product: the money arrives, with the measured time.
 // The bar crosses the panel in exactly the time the payment took (PaymentView.payMs),
 // so "0.4 s" is not just a number, it is something the person just watched happen.
+// Capped at 1.5 s: a payment our server picked up again after a restart can measure minutes, and the
+// check mark must not wait that long. The words below still say the real time.
 
 import Link from 'next/link';
 import { useEffect, type CSSProperties } from 'react';
@@ -12,7 +14,7 @@ import { ReceiptIcon } from './ui/icons';
 export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: number | null }) {
   const big = amountParts(payment.amount, coinInfo(payment.coin), rate);
   const payMs = payment.payMs;
-  const style = { '--pay-ms': `${Math.max(80, payMs ?? 300)}ms` } as CSSProperties;
+  const style = { '--pay-ms': `${Math.min(1500, Math.max(80, payMs ?? 300))}ms` } as CSSProperties;
   // One short buzz as the money lands, where the phone can (Android; iPhones' browsers have no vibration), the way
   // a card payment confirms itself. Not for people who asked their device for less motion.
   useEffect(() => {

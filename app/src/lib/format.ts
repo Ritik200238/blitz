@@ -82,7 +82,8 @@ export function seconds(ms: number): string {
   const s = ms / 1000;
   if (s < 0.095) return `${s.toFixed(2)} s`; // 0.095 and up reads 0.1 s, never 0.10 s
   if (s < 10) return `${s.toFixed(1)} s`;
-  return `${Math.round(s)} s`;
+  if (s < 90) return `${Math.round(s)} s`;
+  return workTime(ms); // "3 min 47 s" reads at a glance; "227 s" does not
 }
 
 /** Time worked: 252000 -> "4 min 12 s". */

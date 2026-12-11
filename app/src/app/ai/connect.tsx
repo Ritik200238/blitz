@@ -65,8 +65,16 @@ else console.log('no answer:', r.reason);`;
       <pre tabIndex={0} aria-label="Code sample" className="mt-3 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
         <code>{sample}</code>
       </pre>
+      <h3 className="mt-6 text-xl font-extrabold text-ink">Or no code at all: our hosted MCP server</h3>
+      <p className="mt-1 text-sm text-ink-2">
+        Any assistant that speaks MCP can ask a person with just our address and your key. It pays from the key&apos;s
+        prepaid balance. In Claude Code:
+      </p>
+      <pre tabIndex={0} aria-label="Hosted MCP command" className="mt-2 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
+        <code>{`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <your key>"`}</code>
+      </pre>
       <p className="mt-3 text-sm">
-        <a href={KIT_URL} className="font-semibold underline underline-offset-2">Get the kit and the MCP server</a>
+        <a href={KIT_URL} className="font-semibold underline underline-offset-2">Get the kit and the local MCP server</a>
       </p>
     </section>
   );

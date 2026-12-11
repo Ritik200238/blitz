@@ -59,8 +59,17 @@ say('3. Website');
 if (!fs.existsSync(path.join(repoRoot, 'app', '.next', 'BUILD_ID'))) throw new Error('the website is not built. Run once: cd app && npm run build');
 await part({ name: 'app', dir: 'app', args: ['node_modules/next/dist/bin/next', 'start', '-p', '3000'], port: 3000, health: 'http://localhost:3000/', wait: 90 });
 
+say('4. Hosted MCP server (any AI client connects with our address and a key)');
+await part({
+  name: 'mcp-http',
+  dir: 'ai',
+  args: ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', 'src/mcp/http.ts'],
+  port: 8451,
+  health: 'http://127.0.0.1:8451/health',
+});
+
 if (withDemo) {
-  say('4. Demo AI and demo worker (labelled robot)');
+  say('5. Demo AI and demo worker (labelled robot)');
   await part({
     name: 'ai',
     dir: 'ai',

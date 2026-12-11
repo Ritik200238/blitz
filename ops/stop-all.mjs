@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { nodesDir, opsDir } from './lib/paths.mjs';
 import { stopOwned } from './lib/proc.mjs';
 
-for (const name of ['demo-worker', 'ai', 'app', 'engine']) {
+for (const name of ['demo-worker', 'ai', 'mcp-http', 'app', 'engine']) {
   const r = await stopOwned(path.join(nodesDir, `run-${name}.pid`), { graceMs: 5_000 });
   console.log(`  ${name}: ${r.stopped ? 'stopped' : r.reason}`);
 }

@@ -26,6 +26,10 @@ const STATE: Record<MyWorkView['state'], { words: string; tone: string }> = {
   disputed: { words: 'Disputed: our team is deciding', tone: 'bg-wait-soft text-ink' },
 };
 
+/** Work that still needs the person, or is still being decided. The rest is history, folded away. */
+const isActive = (w: MyWorkView) =>
+  w.state === 'writing' || w.state === 'applied' || w.state === 'accepted' || w.state === 'review' || w.state === 'redo' || w.state === 'disputed' || w.disputeUntil !== null;
+
 export function MyWork({ rate }: { rate: number | null }) {
   const { withSession } = useSession();
   const [work, setWork] = useState<MyWorkView[] | null>(null);
@@ -45,23 +49,40 @@ export function MyWork({ rate }: { rate: number | null }) {
   }, [load]);
 
   if (!work || work.length === 0) return null;
+  // The tasks page is for finding the next task: finished work is one folded line, so it never pushes the list down.
+  const active = work.filter(isActive);
+  const done = work.filter((w) => !isActive(w));
+  const finished = done.length > 0 && (
+    <details className={active.length > 0 ? 'mt-3 border-t-2 border-line pt-3' : ''}>
+      <summary className="cursor-pointer text-sm font-semibold text-ink-2 hover:text-ink">
+        {active.length > 0 ? 'Finished' : 'Your finished written work'} ({done.length})
+      </summary>
+      <ul className="mt-2 divide-y-2 divide-line">
+        {done.map((w) => (
+          <WorkItem key={w.taskId} item={w} rate={rate} onChanged={load} />
+        ))}
+      </ul>
+    </details>
+  );
+  if (active.length === 0) return <section aria-label="Your finished written work">{finished}</section>;
   return (
     <section aria-labelledby="my-work-title" className="rounded-card border-2 border-ink bg-card p-4 shadow-[5px_5px_0_var(--ink)] sm:p-5">
       <h2 id="my-work-title" className="text-xl font-extrabold">
         Your written work
       </h2>
       <ul className="mt-3 divide-y-2 divide-line">
-        {work.map((w) => (
+        {active.map((w) => (
           <WorkItem key={w.taskId} item={w} rate={rate} onChanged={load} />
         ))}
       </ul>
+      {finished}
     </section>
   );
 }
 
 function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | null; onChanged(): Promise<void> }) {
   const { withSession } = useSession();
-  const [open, setOpen] = useState(item.state === 'redo' || item.messages.some((m) => m.from === 'ai'));
+  const [open, setOpen] = useState(isActive(item) && (item.state === 'redo' || item.messages.some((m) => m.from === 'ai')));
   const [message, setMessage] = useState('');
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState<'message' | 'dispute' | null>(null);

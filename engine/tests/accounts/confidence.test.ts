@@ -103,7 +103,7 @@ describe('skill (checks/skill.ts)', () => {
   it('a long good record gets close to its own share, and a long bad one falls', () => {
     const good = skillOf({ mineKind: { right: 95, wrong: 5 }, mineAll: { right: 95, wrong: 5 }, crowdKind: none, crowdAll: none });
     const bad = skillOf({ mineKind: { right: 12, wrong: 8 }, mineAll: { right: 12, wrong: 8 }, crowdKind: none, crowdAll: none });
-    expect(good).toBeGreaterThan(0.93);
+    expect(good).toBeGreaterThan(0.9);
     expect(bad).toBeLessThan(0.68);
   });
   it('good at one kind of task says little about another, but something', () => {

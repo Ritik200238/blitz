@@ -214,9 +214,11 @@ export const CONFIDENCE_RULES = {
 export const SKILL_RULES = {
   /** Where everyone starts before there is any evidence at all. */
   startMean: 0.75,
-  /** How many answers' worth the starting point weighs: the crowd's, then one person's. */
+  /** How many answers' worth the starting point weighs: the crowd's, then one person's. 16 for a person: with less,
+   *  a lucky run counts for too much and the confidence we report runs ahead of the truth (measured:
+   *  scripts/simulate-confidence.ts, told against real, at 5, 10, 16 and 25). */
   crowdWeight: 10,
-  personWeight: 5,
+  personWeight: 16,
   /** No one person adds more than this many answers' worth to the crowd's number for a kind of task. */
   crowdPerPerson: 5,
   /** An agreed (or outvoted) answer is weaker proof than a hidden check with a known answer. */

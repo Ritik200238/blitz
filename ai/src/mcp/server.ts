@@ -81,7 +81,7 @@ const askInput = {
     .min(SIGNOFF_DEADLINE.minSeconds)
     .max(SIGNOFF_DEADLINE.maxSeconds)
     .optional()
-    .describe(`Only with signoff: seconds people have to decide (default ${SIGNOFF_DEADLINE.defaultSeconds}). If nobody decides in time there is no answer and nothing is paid: treat that as "not approved".`),
+    .describe(`With signoff: seconds people have to decide (default ${SIGNOFF_DEADLINE.defaultSeconds}); if nobody decides in time there is no answer and nothing is paid: treat that as "not approved". With needConfidence: how long people are asked (default 1800); then the best answer so far is the answer, with its real confidence.`),
   photo: z.boolean().optional().describe('true: the person must attach a photo taken for this question, as proof. Costs more per person. Not with signoff.'),
   near: z
     .object({
@@ -206,7 +206,10 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
         if (args.answerType !== 'yes_no') return fail('A sign-off is answered approve or reject: use answerType yes_no.');
         question.purpose = 'signoff';
         if (args.deadlineSeconds !== undefined) question.deadlineSeconds = args.deadlineSeconds;
-      } else if (args.deadlineSeconds !== undefined) return fail('deadlineSeconds only goes with signoff: true.');
+      } else if (args.deadlineSeconds !== undefined) {
+        if (args.needConfidence === undefined) return fail('deadlineSeconds goes with signoff: true or with needConfidence.');
+        question.deadlineSeconds = args.deadlineSeconds;
+      }
       if (args.photo) {
         if (args.signoff) return fail('A sign-off takes no photo.');
         question.photo = true;
@@ -262,7 +265,7 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
             ? ` ${Math.round(result.confidence * 100)}% sure, which is what you asked for.`
             : ` Only ${Math.round(result.confidence * 100)}% sure: the budget or the time ran out before it was as sure as you asked. Treat it as a best guess.`,
         guess === null ? '' : ` Your guess: ${answerText(result.answerType, guess, question.options)} (${guessMatches ? 'same' : 'different'}).`,
-        ` Paid ${ckbText(result.paid)} + ${ckbText(result.fee)} fee; the payment took ${result.payMs} ms. ${moneyNote()}`,
+        ` Paid ${ckbText(result.paid)} + ${ckbText(result.fee)} fee${result.payMs > 0 ? `; the payment took ${result.payMs} ms` : ', by our hub from your prepaid balance (each receipt shows how long it took)'}. ${moneyNote()}`,
       ].join('');
       const structured = {
         summary,

@@ -125,6 +125,8 @@ export interface Step {
   left?: number;
   reason?: Reason;
   ok?: boolean;
+  /** On 'asked' for a "buy until sure" question: how sure it must be, 0-1. */
+  need?: number;
   /** On 'waiting' for a "buy until sure" question: how sure the answers so far are, 0-1. */
   confidence?: number;
   /** On 'asked': people online now, and the usual ms to a passed answer (absent when not known). */
@@ -176,6 +178,7 @@ export interface AskOk extends AskOutcomeBase {
   confidence?: number;
   confidenceReached?: boolean;
   asked?: number;
+  /** How long the payments took, ms. 0 for a prepaid key: our hub paid, and each receipt shows its time. */
   payMs: number;
   /** Photo questions: one per paid answer. */
   photos?: HumanPhoto[];

@@ -50,7 +50,9 @@ export function describeStep(s: Step): string {
   const nth = s.index === undefined ? '' : ` #${s.index + 1}`;
   switch (s.step) {
     case 'asked':
-      return `Asked. Price: ${ckbText(s.price)} per person, ${s.workers ?? 1} ${s.workers === 1 ? 'person' : 'people'} needed.${speedText(s)}`;
+      return s.need === undefined
+        ? `Asked. Price: ${ckbText(s.price)} per person, ${s.workers ?? 1} ${s.workers === 1 ? 'person' : 'people'} needed.${speedText(s)}`
+        : `Asked. Price: ${ckbText(s.price)} per person. People are asked one at a time until it is ${Math.round(s.need * 100)}% sure.${speedText(s)}`;
     case 'waiting':
       return s.confidence === undefined
         ? `Waiting for a person... (${s.answers ?? 0} of ${s.needed ?? 1} answered)`

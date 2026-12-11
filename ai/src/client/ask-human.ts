@@ -242,6 +242,7 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
       taskId,
       price,
       workers: reply.workers,
+      ...(q.needConfidence === undefined ? {} : { need: q.needConfidence }),
       ...(est ? { online: est.online, demoOnline: est.demoOnline, ...(est.usualMs === null ? {} : { usualMs: est.usualMs }) } : {}),
     });
     // The price is a number of units: in another coin it would be a different amount of money.

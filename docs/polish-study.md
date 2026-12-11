@@ -116,8 +116,10 @@ Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet
   stopped by Claude Code because the PC ran low on memory (not a test failure). Judge setup started during the
   test; first payment 121 s after opening the link (target 120 s: 1 s over); locked tasks opened after 10 good
   answers; a task closing mid-way paid the 100-point fee and said why; a quiet AI's person was paid by our server
-  and the receipt says so; the restored browser is the same account. NOT RUN: the last step (the ways back for
-  the old pay line's money after a restore).
+  and the receipt says so; the restored browser is the same account. The last step (the ways back for the old pay
+  line's money after a restore) was then run on its own on the same restored browser: 4 of 4 checks passed
+  (the old-line box shows, the slow way back is offered, cashing out from the old browser is offered first,
+  the old pay line is untouched). It also showed two warnings stacked on that screen; fixed the same day.
 - Cash out (`cash-out.mjs`): passed. "Cashed out" on screen after 65 s, the transfer committed on the CKB chain,
   and a fresh pay line opened 247 s later.
 

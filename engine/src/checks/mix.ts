@@ -20,7 +20,13 @@ export interface Mixable {
   /** Above 1: a better-paid task this worker has earned. */
   min_level?: number;
   created_at: number;
+  /** Human-only work: a photo taken for the task, or someone near a place. Another AI cannot fake these. */
+  photo?: number;
+  near_lat?: number | null;
 }
+
+/** Work only a person can do: it leads the list (plan C4). */
+export const isHumanOnly = (t: Mixable): boolean => t.photo === 1 || (t.near_lat !== undefined && t.near_lat !== null);
 
 /** A fixed pseudo-random place in [0, 1) for one (worker, task, purpose). Stable; secret only if the seed is. */
 export function stablePlace(seed: string, taskId: string, purpose: string): number {
@@ -63,8 +69,11 @@ export function mixTaskList<T extends Mixable>(seed: string, real: readonly T[],
   // Which checks: a fixed per-worker order, so the same ones stay in the list until answered.
   const chosen = byPlace(hidden, 'pick').slice(0, hiddenChecksWanted(real.length, hidden.length));
 
-  // AI tasks first, oldest first: an AI is waiting for those right now.
-  const ai = real.filter((t) => t.kind === 'ai').sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));
+  // AI tasks first, oldest first: an AI is waiting for those right now. Among them, work only a person can do
+  // (a photo, being near a place) leads: it is what the person is uniquely here for.
+  const ai = real
+    .filter((t) => t.kind === 'ai')
+    .sort((a, b) => Number(isHumanOnly(b)) - Number(isHumanOnly(a)) || a.created_at - b.created_at || a.id.localeCompare(b.id));
 
   // Everything else in a fixed per-worker order. Different workers get different orders, which
   // also spreads them over the tasks instead of everyone starting the same one.

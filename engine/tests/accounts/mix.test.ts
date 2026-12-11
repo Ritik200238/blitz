@@ -148,3 +148,15 @@ describe('mixTaskList', () => {
     expect(stablePlace('w_1', 't_1', 'pick')).not.toBe(p);
   });
 });
+
+describe('human-only work first (plan C4)', () => {
+  it('puts AI photo and near-a-place tasks ahead of other AI tasks, oldest first within each', () => {
+    const ai: Mixable[] = [
+      { id: 'text-old', kind: 'ai', created_at: 1 },
+      { id: 'photo', kind: 'ai', created_at: 5, photo: 1 },
+      { id: 'near', kind: 'ai', created_at: 3, photo: 0, near_lat: 6.45 },
+      { id: 'text-new', kind: 'ai', created_at: 9 },
+    ];
+    expect(ids(mixTaskList('seed', [...ai, ...tasks('platform', 3)], [], 0)).slice(0, 4)).toEqual(['near', 'photo', 'text-old', 'text-new']);
+  });
+});

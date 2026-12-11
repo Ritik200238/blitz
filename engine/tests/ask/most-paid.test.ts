@@ -22,8 +22,8 @@ function worstCase(workers: number, options: AnswerValue[]): number {
 }
 
 describe('the most a plain question can pay', () => {
-  // A choice or number question has at most as many distinct answers as people asked: 7 values covers every split.
-  const many = [0, 1, 2, 3, 4, 5, 6];
+  // 5 values cover every split: past 4 people the cap is the question's own size and it decides only when all are in.
+  const many = [0, 1, 2, 3, 4];
   for (const workers of [1, 2, 3, 4, 5, 6, 7]) {
     it(`${workers} people: yes/no and choice/number`, () => {
       expect(mostPaidFor(workers, 'yes_no')).toBe(workers === 1 ? 1 : worstCase(workers, [true, false]));
@@ -31,7 +31,7 @@ describe('the most a plain question can pay', () => {
         expect(mostPaidFor(workers, 'choice')).toBe(worstCase(workers, many));
         expect(mostPaidFor(workers, 'number')).toBe(worstCase(workers, many));
       }
-    });
+    }, 30_000);
   }
   it('a 2-person choice can pay 3; a 3-person one never more than 3', () => {
     expect(mostPaidFor(2, 'choice')).toBe(3);

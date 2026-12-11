@@ -31,12 +31,13 @@ export function earningsFor(workerId: string, atMs: number = now()): EarningsVie
   const offset = (getDb().prepare('SELECT utc_offset_min FROM workers WHERE id = ?').get(workerId) as { utc_offset_min: number } | undefined)?.utc_offset_min ?? 0;
   const r = getDb()
     .prepare(
-      `SELECT COUNT(*) AS n,
+      // A tip is money earned but not a task done: it adds to what was earned, not to the tasks or the time.
+      `SELECT COALESCE(SUM(CASE WHEN t.kind != 'tip' THEN 1 ELSE 0 END), 0) AS n,
               COALESCE(SUM(p.amount), 0) AS total,
               COALESCE(SUM(CASE WHEN p.paid_at >= ? THEN p.amount ELSE 0 END), 0) AS today,
-              COALESCE(SUM(a.duration_ms), 0) AS work_ms,
-              COALESCE(SUM(MAX(a.duration_ms, ${MIN_WORK_MS_FOR_HOURLY})), 0) AS counted_ms
-       FROM payments p JOIN answers a ON a.id = p.answer_id
+              COALESCE(SUM(CASE WHEN t.kind != 'tip' THEN a.duration_ms ELSE 0 END), 0) AS work_ms,
+              COALESCE(SUM(CASE WHEN t.kind != 'tip' THEN MAX(a.duration_ms, ${MIN_WORK_MS_FOR_HOURLY}) ELSE 0 END), 0) AS counted_ms
+       FROM payments p JOIN answers a ON a.id = p.answer_id JOIN tasks t ON t.id = p.task_id
        WHERE p.worker_id = ? AND p.state = 'paid' AND p.coin = ?`,
     )
     .get(startOfDay(atMs, offset * 60_000), workerId, PAY.id) as { n: number; total: number; today: number; work_ms: number; counted_ms: number };

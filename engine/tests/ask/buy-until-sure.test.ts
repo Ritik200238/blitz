@@ -325,6 +325,22 @@ describe('too fast to have been read', () => {
     await slow(w!, addTask(), true, 100);
     expect(getDb().prepare('SELECT blocked, blocked_reason FROM workers WHERE id = ?').get(w!.id)).toEqual({ blocked: 1, blocked_reason: TOO_FAST_BLOCK_MESSAGE });
   });
+  it('tips in between do not push the earlier too-fast answers out of view', async () => {
+    const [w] = await people(1);
+    await slow(w!, addTask(), true, 100);
+    await slow(w!, addTask(), true, 100);
+    // 8 tips, as an AI working with this person could send: each one is a passed row in answers.
+    for (let i = 0; i < 8; i += 1) {
+      const tipTask = addTask();
+      getDb().prepare("UPDATE tasks SET kind = 'tip' WHERE id = ?").run(tipTask);
+      getDb()
+        .prepare("INSERT INTO answers (id, task_id, worker_id, value, check_state, check_reason, started_at, submitted_at, duration_ms) VALUES (?, ?, ?, 'true', 'passed', 'tip', ?, ?, 0)")
+        .run(`a_tip${i}`, tipTask, w!.id, Date.now(), Date.now() + i);
+    }
+    vi.setSystemTime(Date.now() + 1000);
+    await slow(w!, addTask(), true, 100);
+    expect(getDb().prepare('SELECT blocked FROM workers WHERE id = ?').get(w!.id)).toEqual({ blocked: 1 });
+  });
   it('a too-fast answer never becomes a vote on a "buy until sure" question', async () => {
     const [a, b, c] = await people(3);
     // 0.8, not 0.85: the too-fast answer itself lowers what a typical person is taken to be, a little.

@@ -5,6 +5,7 @@ import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepai
 import { answer, readyWorker } from '../accounts/helpers.ts';
 import { app, ask, call, newClient, YES } from '../ask/helpers.ts';
 import { levelOfWorker, recordOf } from '../../src/accounts/levels.ts';
+import { earningsFor } from '../../src/accounts/earnings.ts';
 
 const q = { question: 'Is this menu written in natural Japanese?', answerType: 'yes_no', maxPrice: YES, coin: 'ckb' };
 
@@ -58,6 +59,10 @@ describe('tips', () => {
     const people = (await (await call('GET', '/people', ai.headers)).json()) as { people: { answers: number }[] };
     expect(people.people.map((x) => x.answers)).toContain(1);
     expect(people.people.some((x) => x.answers > 1)).toBe(false);
+    // Their earnings count the tips as money, not as tasks done or time worked.
+    const earned = earningsFor(w.id);
+    expect(earned).toMatchObject({ tasksPaid: 1, total: YES + 30 });
+    expect(earned.workMs).toBe((getDb().prepare("SELECT duration_ms FROM answers WHERE task_id = ?").get(t) as { duration_ms: number }).duration_ms);
     // A tip's receipt cannot be rated as if it were an answer.
     const tipTask = (getDb().prepare('SELECT task_id FROM payments WHERE id = ?').get(tipIds[0]) as { task_id: string }).task_id;
     expect((await call('POST', `/ask/${tipTask}/rate`, ai.headers, { receiptId: tipIds[0], stars: 5 })).status).toBe(404);

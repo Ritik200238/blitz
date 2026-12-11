@@ -509,7 +509,12 @@ function closeTask(taskId: string, state: 'answered' | 'no_agreement', result: A
 function blockIfOftenTooFast(w: WorkerRow): void {
   const db = getDb();
   const last = db
-    .prepare("SELECT check_reason FROM answers WHERE worker_id = ? AND check_state IN ('passed', 'failed', 'pending') ORDER BY submitted_at DESC, rowid DESC LIMIT ?")
+    // A tip is not an answer: an AI tipping someone many times must not push their too-fast answers out of view.
+    .prepare(
+      `SELECT a.check_reason FROM answers a JOIN tasks t ON t.id = a.task_id
+       WHERE a.worker_id = ? AND t.kind != 'tip' AND a.check_state IN ('passed', 'failed', 'pending')
+       ORDER BY a.submitted_at DESC, a.rowid DESC LIMIT ?`,
+    )
     .all(w.id, TOO_FAST.window) as { check_reason: string | null }[];
   const fast = last.filter((a) => a.check_reason === TOO_FAST_REASON).length;
   if (fast < TOO_FAST.blockAfter) return;

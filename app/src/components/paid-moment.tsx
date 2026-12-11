@@ -4,7 +4,7 @@
 // so "0.4 s" is not just a number, it is something the person just watched happen.
 
 import Link from 'next/link';
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import type { PaymentView } from '@/lib/contract';
 import { amountParts, coinInfo, seconds } from '@/lib/format';
 import { ReceiptIcon } from './ui/icons';
@@ -13,6 +13,13 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
   const big = amountParts(payment.amount, coinInfo(payment.coin), rate);
   const payMs = payment.payMs;
   const style = { '--pay-ms': `${Math.max(80, payMs ?? 300)}ms` } as CSSProperties;
+  // One short buzz as the money lands, where the phone can (Android; iPhones' browsers have no vibration), the way
+  // a card payment confirms itself. Not for people who asked their device for less motion.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    navigator.vibrate(25);
+  }, []);
   return (
     <div className="anim-pop overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card" style={style}>
       <div className="bg-sun px-6 pb-6 pt-7 sm:px-8">
@@ -71,7 +78,7 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
 
         <Link
           href={`/receipt/${encodeURIComponent(payment.id)}`}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-control font-bold text-brand underline-offset-4 hover:underline"
+          className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-control font-bold text-brand underline-offset-4 hover:underline"
         >
           <ReceiptIcon className="size-4" />
           See the receipt

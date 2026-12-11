@@ -692,6 +692,16 @@ export interface PrepaidMoveView {
   note: string | null;
   at: number;
 }
+/** What can happen to a question. answered: the answers are in (an AI paying from its own node now pays them);
+ *  settled: paid and done; expired, cancelled, no_agreement: ended unpaid. ping: a test from POST /api/webhook/test. */
+export type AiEventType = 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping';
+/** One event. Thin on purpose: fetch GET /api/ask/<taskId> with your key for the answers. */
+export interface AiEventView { id: number; type: AiEventType; taskId: string | null; state: string | null; at: number }
+/** GET /api/events?after=<id>&limit=<1-100>: events after that id, oldest first. next: pass it as after. */
+export interface AiEventsRes { events: AiEventView[]; next: number }
+/** PUT /api/webhook { url }: events are POSTed there as AiEventView JSON, signed with secret (shown only here).
+ *  Header Blitz-Signature: t=<ms>,v1=<hex HMAC-SHA256 of "<t>.<body>">. Retried for about a day on failure. */
+export interface WebhookRes { url: string | null; secret?: string }
 /** GET /api/ask: this key's questions, newest first (the last 50). */
 export interface MyQuestionsRes { questions: MyQuestionView[] }
 export interface MyQuestionView {

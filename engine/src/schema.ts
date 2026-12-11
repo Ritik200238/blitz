@@ -136,6 +136,24 @@ CREATE INDEX IF NOT EXISTS photos_sha ON photos(sha256);
 CREATE INDEX IF NOT EXISTS photos_task ON photos(task_id, worker_id);
 CREATE INDEX IF NOT EXISTS photos_kept ON photos(deleted_at);
 
+-- What happened to an AI key's questions, in order (flows/events-feed.ts). Read with GET /api/events, and sent to
+-- the key's webhook when it has one. Thin on purpose: the AI fetches the details with its key.
+CREATE TABLE IF NOT EXISTS ai_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ai_client_id TEXT NOT NULL,
+  type TEXT NOT NULL,                        -- question.answered | question.settled | question.expired | ... | ping
+  task_id TEXT,
+  state TEXT,
+  at INTEGER NOT NULL,
+  -- Webhook delivery: 'none' (no webhook when it happened), 'pending', 'delivered', 'failed' (gave up).
+  delivery TEXT NOT NULL DEFAULT 'none',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_try_at INTEGER,
+  last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS ai_events_client ON ai_events(ai_client_id, id);
+CREATE INDEX IF NOT EXISTS ai_events_due ON ai_events(next_try_at) WHERE delivery = 'pending';
+
 CREATE TABLE IF NOT EXISTS ai_clients (
   id TEXT PRIMARY KEY,                       -- 'ai_' + random
   name TEXT NOT NULL,

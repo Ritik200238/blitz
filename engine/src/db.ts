@@ -25,7 +25,9 @@ export function getDb(): Database.Database {
 function upgrade(d: Database.Database): void {
   const add = (table: string, column: string, def: string) => {
     const cols = d.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-    if (!cols.some((c) => c.name === column)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+    if (cols.some((c) => c.name === column)) return false;
+    d.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+    return true;
   };
   add('tasks', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
   add('payments', 'coin', "TEXT NOT NULL DEFAULT 'ckb'");
@@ -84,6 +86,12 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_idempotency ON tasks(ai_client_id, idempotency_key) WHERE idempotency_key IS NOT NULL');
   // Our fee per paid answer of this question, in units (flows/fee.ts). 0: none.
   add('tasks', 'fee', 'INTEGER NOT NULL DEFAULT 0');
+  // Events for AI keys (flows/events-feed.ts): the last state a key was told about. A new column starts at each
+  // task's current state, so an upgrade does not replay the whole history as new events.
+  if (add('tasks', 'notified_state', 'TEXT')) d.exec("UPDATE tasks SET notified_state = state WHERE kind = 'ai'");
+  d.exec("CREATE INDEX IF NOT EXISTS tasks_unnotified ON tasks(created_at) WHERE kind = 'ai' AND state IS NOT COALESCE(notified_state, 'open')");
+  add('ai_clients', 'webhook_url', 'TEXT');
+  add('ai_clients', 'webhook_secret', 'TEXT');
 }
 
 /** Tests only: start from an empty in-memory database. */

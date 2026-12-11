@@ -12,6 +12,7 @@ import { expireOverdueAsks } from './flows/ask.ts';
 import { topupStep } from './flows/prepaid.ts';
 import { refundStep } from './flows/refund.ts';
 import { feeStep } from './flows/fee.ts';
+import { deliverStep } from './flows/events-feed.ts';
 import { deleteOldPhotos } from './accounts/photos.ts';
 
 export interface LaneDef {
@@ -141,6 +142,8 @@ const engineTicker = createTicker(
     { name: 'refunds', everyMs: 60_000, step: refundStep, afterBefore: true },
     // Keep our fee on every person's pay line (flows/fee.ts). Does nothing when no fee is set.
     { name: 'fee', everyMs: 30_000, step: async () => void (await feeStep()), afterBefore: true },
+    // Turn question changes into events for AI keys, and send those due to webhooks (flows/events-feed.ts).
+    { name: 'webhooks', everyMs: 2_000, step: async () => void (await deliverStep()) },
     // Delete photos we no longer need to keep (accounts/photos.ts). Needs no node.
     { name: 'photos', everyMs: 10 * 60_000, step: async () => void deleteOldPhotos() },
   ],

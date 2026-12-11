@@ -1,4 +1,5 @@
 // Builds the HTTP app. Tests import this and call app.request(...) without opening a port.
+import { eventRoutes } from './routes/events.ts';
 import { Hono, type Context } from 'hono';
 import { PHOTO_RULES } from './contract.ts';
 import { bodyLimit } from 'hono/body-limit';
@@ -31,7 +32,8 @@ export function buildApp() {
   app.route('/worker', moneyRoutes);  // /worker/invoices, /worker/sync
   app.route('/ask', askRoutes);       // "ask a human"
   app.route('/prepaid', prepaidRoutes); // prepaid AI keys: balance and top-ups
-  app.route('/ai-keys', aiKeyRoutes);   // a free test key for an outside AI builder
+  app.route('/ai-keys', aiKeyRoutes);
+  app.route('/', eventRoutes);          // /events, /webhook: what happened to a key's questions   // a free test key for an outside AI builder
   app.route('/admin', adminRoutes);
   app.route('/inside', insideRoutes);
   app.route('/be-the-ai', beTheAiRoutes);

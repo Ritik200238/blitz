@@ -1,0 +1,133 @@
+// Events for AI keys: the feed (GET /api/events) and signed webhooks (PUT /api/webhook).
+import { createHmac } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getDb, resetDbForTests } from '../../src/db.ts';
+import { checkWebhookUrl, deliverStep, isPrivateAddress, noticeChanges, RETRY_AFTER_S, setWebhookSenderForTests } from '../../src/flows/events-feed.ts';
+import { ask, call, newClient, setTaskState, YES } from './helpers.ts';
+
+const q = { question: 'Is this café open right now?', answerType: 'yes_no', maxPrice: YES, coin: 'ckb' };
+const feed = async (c: ReturnType<typeof newClient>, after = 0) => (await (await call('GET', `/events?after=${after}`, c.headers)).json()) as { events: any[]; next: number };
+const sent: { url: string; headers: Record<string, string>; body: string }[] = [];
+let answer = 200;
+
+beforeEach(() => {
+  resetDbForTests();
+  sent.length = 0;
+  answer = 200;
+  setWebhookSenderForTests(async (url, init) => {
+    sent.push({ url, headers: init.headers as Record<string, string>, body: String(init.body) });
+    return new Response(null, { status: answer });
+  });
+});
+afterEach(() => setWebhookSenderForTests(null));
+
+describe('the feed', () => {
+  it('has one event per change of a question, in order, only for its own key', async () => {
+    const a = newClient('A');
+    const b = newClient('B');
+    const t = (await ask(a, q)).json.taskId as string;
+    await ask(b, q);
+    expect((await feed(a)).events).toEqual([]); // open is where every question starts: nothing to tell
+    setTaskState(t, 'answered');
+    setTaskState(t, 'answered');
+    const first = await feed(a);
+    expect(first.events).toMatchObject([{ type: 'question.answered', taskId: t, state: 'answered' }]);
+    setTaskState(t, 'settled');
+    const next = await feed(a, first.next);
+    expect(next.events).toMatchObject([{ type: 'question.settled', taskId: t }]);
+    expect((await feed(b)).events).toEqual([]);
+  });
+  it('does not replay old questions after an upgrade', async () => {
+    const a = newClient();
+    const t = (await ask(a, q)).json.taskId as string;
+    setTaskState(t, 'expired');
+    getDb().prepare('UPDATE tasks SET notified_state = state').run(); // what the upgrade does to existing rows
+    expect(noticeChanges()).toBe(0);
+  });
+  it('checks its query', async () => {
+    const a = newClient();
+    expect((await call('GET', '/events?after=-1', a.headers)).status).toBe(400);
+    expect((await call('GET', '/events?limit=500', a.headers)).status).toBe(400);
+    expect((await call('GET', '/events', {})).status).toBe(401);
+  });
+});
+
+describe('webhooks', () => {
+  async function withHook() {
+    const a = newClient();
+    const res = await call('PUT', '/webhook', a.headers, { url: 'https://agent.example/hooks/blitz' });
+    expect(res.status).toBe(200);
+    const { secret } = (await res.json()) as { secret: string };
+    return { a, secret };
+  }
+
+  it('sends each event once, signed so the AI can check it came from us', async () => {
+    const { a, secret } = await withHook();
+    const t = (await ask(a, q)).json.taskId as string;
+    setTaskState(t, 'answered');
+    expect(await deliverStep()).toBe(1);
+    expect(await deliverStep()).toBe(0);
+    expect(sent).toHaveLength(1);
+    const { headers, body } = sent[0]!;
+    expect(JSON.parse(body)).toMatchObject({ type: 'question.answered', taskId: t });
+    const [, ts, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(headers['blitz-signature']!)!;
+    expect(v1).toBe(createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex'));
+  });
+  it('tries again later when the address fails, and gives up after about a day', async () => {
+    const { a } = await withHook();
+    const t = (await ask(a, q)).json.taskId as string;
+    setTaskState(t, 'settled');
+    answer = 500;
+    await deliverStep();
+    const row = () => getDb().prepare('SELECT delivery, attempts, next_try_at, last_error FROM ai_events').get() as any;
+    expect(row()).toMatchObject({ delivery: 'pending', attempts: 1, last_error: 'the address answered 500' });
+    expect(row().next_try_at).toBeGreaterThan(Date.now() + 5_000);
+    for (let i = 1; i <= RETRY_AFTER_S.length; i += 1) {
+      getDb().prepare('UPDATE ai_events SET next_try_at = 0').run();
+      await deliverStep();
+    }
+    expect(row()).toMatchObject({ delivery: 'failed', attempts: RETRY_AFTER_S.length + 1 });
+    // The feed still has it.
+    expect((await feed(a)).events).toHaveLength(1);
+  });
+  it('a test ping, and nothing more once the webhook is removed', async () => {
+    const { a } = await withHook();
+    expect((await call('POST', '/webhook/test', a.headers)).status).toBe(202);
+    await deliverStep();
+    expect(JSON.parse(sent[0]!.body)).toMatchObject({ type: 'ping' });
+    expect(await (await call('DELETE', '/webhook', a.headers)).json()).toEqual({ url: null });
+    const t = (await ask(a, q)).json.taskId as string;
+    setTaskState(t, 'expired');
+    await deliverStep();
+    expect(sent).toHaveLength(1);
+    expect((await call('POST', '/webhook/test', a.headers)).status).toBe(409);
+  });
+  it('a new secret each time the address is set; the secret is never shown again', async () => {
+    const { a, secret } = await withHook();
+    const again = (await (await call('PUT', '/webhook', a.headers, { url: 'https://agent.example/other' })).json()) as { secret: string };
+    expect(again.secret).not.toBe(secret);
+    expect(await (await call('GET', '/webhook', a.headers)).json()).toEqual({ url: 'https://agent.example/other' });
+  });
+});
+
+describe('the address', () => {
+  it('refuses private, loopback and link-local addresses', () => {
+    for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1']) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+    for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111']) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it('in production: https only, and never an address inside a network', async () => {
+    const before = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      await expect(checkWebhookUrl('http://agent.example/x')).rejects.toThrow();
+      await expect(checkWebhookUrl('https://127.0.0.1/x')).rejects.toThrow();
+      await expect(checkWebhookUrl('https://[::1]/x')).rejects.toThrow();
+      await expect(checkWebhookUrl('https://user:pw@agent.example/x')).rejects.toThrow();
+      await expect(checkWebhookUrl('https://1.1.1.1/hook')).resolves.toBe('https://1.1.1.1/hook');
+    } finally {
+      process.env.NODE_ENV = before;
+    }
+  });
+});

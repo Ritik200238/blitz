@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { COINS, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type TrustLevel, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, CONFIDENCE_RULES, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type TrustLevel, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
@@ -523,6 +523,7 @@ function settleConfidence(task: TaskRow, timeUp: boolean): boolean {
   };
   const decision: ConfidenceDecision = timeUp ? decideConfidenceAtDeadline(votes, rule) : decideConfidence(votes, rule);
   if (decision.status === 'wait') return false;
+  addConfidenceStep(task.id, waiting.length, decision.confidence);
   if (decision.status === 'ask_more') {
     db.prepare('UPDATE tasks SET answers_wanted = ?, confidence = ? WHERE id = ?').run(waiting.length + decision.more, decision.confidence, task.id);
     logEvent('task.ask_more', { taskId: task.id }, { answers: waiting.length, confidence: decision.confidence, need: rule.need, more: decision.more });
@@ -531,6 +532,8 @@ function settleConfidence(task: TaskRow, timeUp: boolean): boolean {
 
   const setCheck = db.prepare('UPDATE answers SET check_state = ?, check_reason = ? WHERE id = ?');
   const record = db.prepare('UPDATE tasks SET confidence = ?, confidence_reached = ?, asked = ? WHERE id = ?');
+  const weighed = db.prepare('UPDATE answers SET skill_used = ? WHERE id = ?');
+  waiting.forEach((a, i) => weighed.run(votes[i]!.skill, a.id));
   if (decision.status === 'no_agreement') {
     for (const a of waiting) {
       setCheck.run('failed', 'no_agreement', a.id);
@@ -553,6 +556,15 @@ function settleConfidence(task: TaskRow, timeUp: boolean): boolean {
   logEvent('task.confidence', { taskId: task.id }, { confidence: decision.confidence, need: rule.need, reached: decision.reached, asked: waiting.length, timeUp });
   closeTask(task.id, 'answered', decision.winner);
   return true;
+}
+
+/** One point on the receipt's line: after this many answers, this sure. A repeat of the same count replaces it. */
+function addConfidenceStep(taskId: string, answers: number, confidence: number): void {
+  const db = getDb();
+  const row = db.prepare('SELECT confidence_steps FROM tasks WHERE id = ?').get(taskId) as { confidence_steps: string | null };
+  const steps = (parseJson<ConfidenceStep[]>(row.confidence_steps) ?? []).filter((s) => s.answers !== answers);
+  steps.push({ answers, confidence: Math.round(confidence * 10_000) / 10_000 });
+  db.prepare('UPDATE tasks SET confidence_steps = ? WHERE id = ?').run(JSON.stringify(steps.slice(-CONFIDENCE_RULES.maxWorkers)), taskId);
 }
 
 /**

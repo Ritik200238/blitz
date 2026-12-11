@@ -20,7 +20,9 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { PAY } from '../coin.ts';
 import { config } from '../config.ts';
-import type { AnswerType, AnswerValue } from '../contract.ts';
+import type { AnswerType, AnswerValue, SureView } from '../contract.ts';
+import { sureView, type SureColumns } from '../accounts/views.ts';
+import { getDb } from '../db.ts';
 import { askPhoto, expireOverdueAsks, findDemoAsk, isValidAnswerValue, judgeBudget, parseAskReq, planAsk, priceFor, refusePrice, tieAskToJudge } from '../flows/ask.ts';
 import { findJudgeCode } from '../judge/access.ts';
 import { ASK_EXAMPLES, findExample, robotAnswers, type AskExample } from '../judge/examples.ts';
@@ -60,6 +62,8 @@ export interface BeTheAiAskRes {
   state: 'running' | 'done';
   timeline: BeTheAiStep[];
   result: BeTheAiResult | null;
+  /** A "buy until sure" question: how sure it is after each answer, read from our own records. */
+  sure: SureView | null;
   /** Echo of the question's non-text parts, so the page can show guess next to answer after a reload. */
   answerType: AnswerType | null;
   options: string[] | null;
@@ -187,8 +191,10 @@ function cleanView(json: Record<string, unknown>, q: { answerType: AnswerType; o
   const result = done ? (cleanResult(json.result, q.answerType, q.options?.length ?? 0) ?? { ok: false, reason: 'server_error', paid: 0, fee: 0, payMs: null, receipts: [] }) : null;
   // Said by our server from its own records, never by the AI program: a robot's answer must not pass for a person's.
   const robot = result && taskId ? robotAnswers(taskId) : null;
+  const sureRow = taskId === null ? undefined : (getDb().prepare('SELECT need_confidence, max_workers, confidence, confidence_reached, confidence_steps FROM tasks WHERE id = ?').get(taskId) as SureColumns | undefined);
   return {
     taskId,
+    sure: sureRow ? sureView(sureRow) : null,
     state: done ? 'done' : 'running',
     timeline: cleanTimeline(json.timeline),
     result: result && robot ? { ...result, robot } : result,
@@ -238,6 +244,8 @@ beTheAiRoutes.post('/ask', async (c) => {
     ...(input.guess === null ? {} : { guess: input.guess }),
     ...(input.language === null ? {} : { language: input.language }),
     ...(input.purpose === 'signoff' ? { purpose: 'signoff', deadlineSeconds: Math.round(input.ttlMs / 1000) } : {}),
+    // "Until sure" from this page waits a short time for people: then the best answer so far, with its real confidence.
+    ...(input.needConfidence === null ? {} : { deadlineSeconds: Math.round(input.ttlMs / 1000) }),
     ...(input.photo ? { photo: true } : {}),
     ...(input.near === null ? {} : { near: input.near }),
   };

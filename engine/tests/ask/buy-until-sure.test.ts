@@ -6,6 +6,7 @@ import { ASK_LIMITS } from '../../src/flows/ask.ts';
 import { grantBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { setTooFastForTests, TOO_FAST_BLOCK_MESSAGE } from '../../src/accounts/tasks.ts';
 import { skillsFor, skillsView } from '../../src/accounts/skills.ts';
+import { paymentView } from '../../src/accounts/views.ts';
 import { SKILL_RULES, TOO_FAST } from '../../src/contract.ts';
 import { addTask, answer, answerRaw, listTaskIds, readyWorker, start, type TestWorker } from '../accounts/helpers.ts';
 import { app, ask, events, newClient, status, taskRow, YES, type Client } from './helpers.ts';
@@ -185,6 +186,33 @@ describe('people answer until it is sure', () => {
     expect(s.json).toMatchObject({ status: 'settled', answers: [true], confidence: 0.75, confidenceReached: false, asked: 1 });
   });
 
+  it('the AI sees how sure it is while it waits, and every receipt shows the maths', async () => {
+    const [a, b] = await people(2);
+    const t = await asked(0.85, 5);
+    expect((await status(ai, t)).json).toEqual({ status: 'waiting', answers: 0, needed: 2 }); // no confidence before an answer
+    await answer(app, a!, t, true);
+    expect((await status(ai, t)).json).toMatchObject({ status: 'waiting', answers: 1, needed: 2, confidence: 0.75, need: 0.85 });
+    await answer(app, b!, t, true);
+    const s = await status(ai, t);
+    const receipts = s.json.receipts as string[];
+    expect(receipts).toHaveLength(2);
+    for (const id of receipts) {
+      const sure = paymentView(id)!.sure; // what /api/receipts/:id shows once the payment is paid
+      expect(sure).toEqual({ need: 0.85, confidence: 0.9, reached: true, maxPeople: 5, steps: [{ answers: 1, confidence: 0.75 }, { answers: 2, confidence: 0.9 }], skill: 0.75 });
+    }
+  });
+
+  it('a short deadline: then the best answer so far, with its real confidence', async () => {
+    expect((await ask(ai, { ...q, deadlineSeconds: 120 })).json).toMatchObject({ error: 'bad_deadline' }); // only with needConfidence
+    expect((await ask(ai, { ...q, needConfidence: 0.9, deadlineSeconds: 10 })).json).toMatchObject({ error: 'bad_deadline' });
+    expect((await ask(ai, { ...q, needConfidence: 0.9, deadlineSeconds: 4000 })).json).toMatchObject({ error: 'bad_deadline' });
+    const [a] = await people(1);
+    const t = (await ask(ai, { ...q, needConfidence: 0.95, deadlineSeconds: 120 })).json.taskId as string;
+    await answer(app, a!, t, true);
+    vi.setSystemTime(T0 + 121_000);
+    expect((await status(ai, t)).json).toMatchObject({ status: 'settled', answers: [true], confidence: 0.75, confidenceReached: false, asked: 1 });
+  });
+
   it('time runs out with no answer: expired, as before', async () => {
     const t = await asked(0.9, 5);
     vi.setSystemTime(T0 + ASK_LIMITS.ttlMs + 1000);
@@ -281,5 +309,40 @@ describe('too fast to have been read', () => {
     grantBalance(demoAi.id, 10, 'test');
     const t = (await ask(demoAi, q)).json.taskId as string;
     expect((await slow(robot!, t, true, 50)).check).toBe('passed');
+  });
+});
+
+describe('trying the maths by hand (POST /api/confidence/try)', () => {
+  const tryIt = async (body: object) => {
+    const r = await app.request('/api/confidence/try', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+  };
+
+  it('gives the same numbers as a real question, after each answer', async () => {
+    const r = await tryIt({ need: 0.85, votes: [{ value: true, skill: 0.75 }, { value: true, skill: 0.75 }] });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ steps: [{ answers: 1, confidence: 0.75 }, { answers: 2, confidence: 0.9 }], decision: 'stop', winner: true, reached: true, robotSkill: SKILL_RULES.min });
+    expect((r.json.chances as { value: boolean; p: number }[])[0]).toEqual({ value: true, p: 0.9 });
+  });
+
+  it('says when one more person is needed, and that a tie at the last person is no answer', async () => {
+    expect((await tryIt({ need: 0.9, votes: [{ value: true, skill: 0.75 }] })).json).toMatchObject({ decision: 'ask_more', more: 1, winner: null });
+    expect((await tryIt({ need: 0.9, votes: [] })).json).toMatchObject({ decision: 'wait', steps: [] });
+    const tie = Array.from({ length: 6 }, (_, i) => ({ value: i % 2 === 0, skill: 0.75 }));
+    expect((await tryIt({ need: 0.99, votes: [...tie, { value: 1 === 1, skill: 0.5 }] })).json.decision).not.toBe('ask_more');
+  });
+
+  it('a choice question counts its options', async () => {
+    const r = await tryIt({ need: 0.9, options: 4, votes: [{ value: 2, skill: 0.75 }] });
+    expect(r.json.steps).toEqual([{ answers: 1, confidence: 0.75 }]);
+    expect((await tryIt({ need: 0.9, options: 4, votes: [{ value: 4, skill: 0.75 }] })).json).toMatchObject({ error: 'bad_votes' });
+  });
+
+  it('refuses what is not a question', async () => {
+    expect((await tryIt({ need: 0.3, votes: [] })).json).toMatchObject({ error: 'bad_confidence' });
+    expect((await tryIt({ need: 0.9, votes: [{ value: 'yes', skill: 0.8 }] })).json).toMatchObject({ error: 'bad_votes' });
+    expect((await tryIt({ need: 0.9, votes: [{ value: true, skill: 2 }] })).json).toMatchObject({ error: 'bad_votes' });
+    expect((await tryIt({ need: 0.9, votes: Array.from({ length: 8 }, () => ({ value: true, skill: 0.8 })) })).json).toMatchObject({ error: 'bad_votes' });
+    expect((await tryIt({ need: 0.9, options: 9, votes: [] })).json).toMatchObject({ error: 'bad_options' });
   });
 });

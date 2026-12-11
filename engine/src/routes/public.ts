@@ -9,8 +9,61 @@ import { getDb } from '../db.ts';
 import { clientIp, fail, isPaused } from '../session.ts';
 import { FailureLimiter, normPubkey, sha256Hex } from '../util.ts';
 import { INVITE_CODE } from '../accounts/login.ts';
+import { CONFIDENCE_RULES, SKILL_RULES, type ConfidenceTryRes } from '../contract.ts';
+import { decideConfidence, rankAnswers, type Vote } from '../checks/confidence.ts';
+import { usualSkill } from '../accounts/skills.ts';
 
 export const publicRoutes = new Hono();
+
+/**
+ * "Buy until sure", tried by hand: the same decision our engine makes on a real question (checks/confidence.ts),
+ * on answers the visitor makes up. Pure maths: nothing is asked, paid or stored.
+ */
+publicRoutes.post('/confidence/try', async (c) => {
+  let b: Record<string, unknown>;
+  try {
+    b = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return fail(400, 'bad_json', 'The request body must be JSON.');
+  }
+  if (b === null || typeof b !== 'object' || Array.isArray(b)) return fail(400, 'bad_json', 'The request body must be a JSON object.');
+  const need = b.need;
+  if (typeof need !== 'number' || !Number.isFinite(need) || need < CONFIDENCE_RULES.min || need > CONFIDENCE_RULES.max) {
+    return fail(400, 'bad_confidence', `need must be ${CONFIDENCE_RULES.min} to ${CONFIDENCE_RULES.max}.`);
+  }
+  const options = b.options === undefined ? null : b.options;
+  if (options !== null && (typeof options !== 'number' || !Number.isSafeInteger(options) || options < 2 || options > 6)) {
+    return fail(400, 'bad_options', 'options must be 2 to 6.');
+  }
+  const raw = b.votes;
+  if (!Array.isArray(raw) || raw.length > CONFIDENCE_RULES.maxWorkers) return fail(400, 'bad_votes', `votes must be a list of up to ${CONFIDENCE_RULES.maxWorkers}.`);
+  const votes: Vote[] = [];
+  for (const v of raw as unknown[]) {
+    const o = v as Record<string, unknown> | null;
+    if (o === null || typeof o !== 'object') return fail(400, 'bad_votes', 'Each vote is { value, skill }.');
+    const okValue = options === null ? typeof o.value === 'boolean' : typeof o.value === 'number' && Number.isSafeInteger(o.value) && o.value >= 0 && o.value < (options as number);
+    if (!okValue) return fail(400, 'bad_votes', options === null ? 'A yes/no vote is true or false.' : 'A choice vote is an option number from 0.');
+    if (typeof o.skill !== 'number' || !Number.isFinite(o.skill) || o.skill < 0 || o.skill > 1) return fail(400, 'bad_votes', 'skill must be 0 to 1.');
+    votes.push({ value: o.value as boolean | number, skill: o.skill });
+  }
+  const usual = usualSkill({ kind: 'yes_no', language: null });
+  const rule = { classes: options ?? 2, need, maxWorkers: CONFIDENCE_RULES.maxWorkers, usualSkill: usual };
+  const steps = votes.map((_, i) => {
+    const d = decideConfidence(votes.slice(0, i + 1), rule);
+    return { answers: i + 1, confidence: d.status === 'wait' ? 0 : Math.round(d.confidence * 10_000) / 10_000 };
+  });
+  const d = decideConfidence(votes, rule);
+  return c.json<ConfidenceTryRes>({
+    steps,
+    decision: d.status === 'agreed' ? 'stop' : d.status,
+    more: d.status === 'ask_more' ? d.more : null,
+    winner: d.status === 'agreed' ? (d.winner as boolean | number) : null,
+    reached: d.status === 'agreed' ? d.reached : null,
+    chances: rankAnswers(votes, rule.classes).map((r) => ({ value: r.value as boolean | number, p: Math.round(r.p * 10_000) / 10_000 })),
+    usualSkill: Math.round(usual * 1000) / 1000,
+    robotSkill: SKILL_RULES.min,
+  });
+});
 
 /** What the page needs before it can start the wallet. Addresses and amounts only, never a key. */
 publicRoutes.get('/config', (c) =>

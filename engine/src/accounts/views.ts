@@ -24,6 +24,8 @@ import {
   type TestState,
   type TrustLevel,
   type WorkerView,
+  type ConfidenceStep,
+  type SureView,
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { spareRoom } from '../flows/payline-room.ts';
@@ -180,11 +182,18 @@ interface PaymentJoinRow {
   charged: number;
   task_kind: string;
   is_demo: number;
+  need_confidence: number | null;
+  max_workers: number | null;
+  confidence: number | null;
+  confidence_reached: number | null;
+  confidence_steps: string | null;
+  skill_used: number | null;
 }
 
 const PAYMENT_JOIN = `
   SELECT p.id, p.coin, p.task_id, p.answer_id, p.amount, p.fee, p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
+         t.need_confidence, t.max_workers, t.confidence, t.confidence_reached, t.confidence_steps, a.skill_used,
          a.value, a.check_reason, a.duration_ms, t.kind AS task_kind, t.prepaid AS task_prepaid,
          EXISTS (SELECT 1 FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS charged,
          w.is_demo
@@ -193,6 +202,26 @@ const PAYMENT_JOIN = `
   JOIN answers a ON a.id = p.answer_id
   JOIN workers w ON w.id = p.worker_id
 `;
+
+/** The columns a "buy until sure" question keeps about itself. */
+export interface SureColumns {
+  need_confidence: number | null;
+  max_workers: number | null;
+  confidence: number | null;
+  confidence_reached: number | null;
+  confidence_steps: string | null;
+}
+/** How a "buy until sure" question went (null for any other question): from our own records only. */
+export function sureView(t: SureColumns): SureView | null {
+  if (t.need_confidence === null) return null;
+  return {
+    need: t.need_confidence,
+    confidence: t.confidence === null ? null : Math.round(t.confidence * 10_000) / 10_000,
+    reached: t.confidence_reached === null ? null : t.confidence_reached === 1,
+    maxPeople: t.max_workers ?? 1,
+    steps: parseJson<ConfidenceStep[]>(t.confidence_steps) ?? [],
+  };
+}
 
 function toPaymentView(r: PaymentJoinRow): PaymentView | null {
   // A payment only exists for a submitted answer, so a missing value means broken data: show nothing rather than a made-up answer.
@@ -231,6 +260,10 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
     // Under a few seconds the per-hour figure is silly ($150 an hour for a 1 s tap), so the receipt shows only the time.
     hourlyUsd: r.duration_ms === null || r.duration_ms < MIN_WORK_MS_FOR_HOURLY ? null : hourlyUsd(r.amount, r.duration_ms, usdPerCoin(r.coin as CoinId)),
     minimumHourlyUsd: config.MINIMUM_HOURLY_USD,
+    sure: (() => {
+      const sure = sureView(r);
+      return sure && { ...sure, skill: r.skill_used };
+    })(),
   };
 }
 

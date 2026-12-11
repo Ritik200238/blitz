@@ -466,6 +466,45 @@ export interface InvoiceRequest {
   payload: LockedAnswerPayload;
 }
 
+/** "Buy until sure", one point of the maths: after `answers` answers, the leading answer was this likely (0-1). */
+export interface ConfidenceStep { answers: number; confidence: number }
+/** POST /api/confidence/try: the "buy until sure" maths on made-up answers, with the engine's own code. Nothing is
+ *  asked or stored. A yes/no question (true/false), or a choice of `options` (2-6; answers are 0-based indexes). */
+export interface ConfidenceTryReq {
+  need: number;
+  options?: number;
+  /** Up to CONFIDENCE_RULES.maxWorkers answers, in order, each with the skill (0-1) it is weighed with. */
+  votes: { value: boolean | number; skill: number }[];
+}
+export interface ConfidenceTryRes {
+  /** After each answer: how sure the leading answer is. */
+  steps: ConfidenceStep[];
+  /** What Blitz would do now: ask one or more people, stop with the winner, or give up (a tie at the last person). */
+  decision: 'wait' | 'ask_more' | 'stop' | 'no_agreement';
+  /** ask_more: how many more people at the least. */
+  more: number | null;
+  /** stop: the answer, and whether the target was reached (false only when the most people were asked). */
+  winner: boolean | number | null;
+  reached: boolean | null;
+  /** Each answer given, most likely first, with its chance of being right. */
+  chances: { value: boolean | number; p: number }[];
+  /** A typical person's skill for yes/no questions today (where a new person starts), and the robot's. */
+  usualSkill: number;
+  robotSkill: number;
+}
+/** How a "buy until sure" question went, from our own records: shown on its receipts and on "Be the AI". */
+export interface SureView {
+  /** How sure the AI asked to be, 0-1. */
+  need: number;
+  /** How sure it is now (running) or ended (done). null before the first answer. */
+  confidence: number | null;
+  /** null while it runs; then whether the target was reached before the budget or the time ran out. */
+  reached: boolean | null;
+  /** The most people its budget pays for. */
+  maxPeople: number;
+  /** After each decision: how many answers, how sure. */
+  steps: ConfidenceStep[];
+}
 export interface PaymentView {
   id: string;
   /** The coin this payment is in (amounts and fee are in its units). */
@@ -498,6 +537,8 @@ export interface PaymentView {
   hourlyUsd: number | null;
   /** The hourly pay we aim for, in US dollars (MINIMUM_HOURLY_USD). */
   minimumHourlyUsd: number;
+  /** A "buy until sure" question: its maths, and the skill (0-1) this person's answer was weighed with. */
+  sure: (SureView & { skill: number | null }) | null;
 }
 
 // ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----
@@ -666,7 +707,8 @@ export interface AskReq {
   /** 'signoff': approve/reject an action before the AI takes it. Needs answerType yes_no (true = approve). */
   purpose?: AskPurpose;
   /** A sign-off: how long people have to decide (SIGNOFF_DEADLINE, default 120). A written task: how long people
-   *  can start it, 600 to 604800 (default a day). */
+   *  can start it, 600 to 604800 (default a day). "Buy until sure": how long people are asked, 30 to 1800 (default
+   *  1800); then the best answer so far is the answer, with its real confidence. */
   deadlineSeconds?: number;
   /** A written task: people apply first and the AI accepts who writes (POST /api/ask/:id/applications/:id). */
   applyFirst?: boolean;
@@ -701,7 +743,8 @@ export interface AskPreviewRes {
  *  GET /api/ask/:id/photo/:receiptId -> the photo (image/jpeg) of one paid answer, for the AI that asked. */
 export type AskStatusRes =
   // toReview: a written task only: pieces waiting for your review (GET /api/ask/:id/work).
-  | { status: 'waiting'; answers: number; needed: number; toReview?: number }
+  // confidence and need: a "buy until sure" question only, once someone answered: how sure the answers so far are.
+  | { status: 'waiting'; answers: number; needed: number; toReview?: number; confidence?: number; need?: number }
   // confidence (0-1) and asked only for a "buy until sure" question: how sure the answers are, from how many people.
   // confidenceReached false: the budget ran out first; the answer is the best one, with its real confidence.
   | { status: 'payment_required'; offers: Offer[]; total: number; confidence?: number; confidenceReached?: boolean; asked?: number }

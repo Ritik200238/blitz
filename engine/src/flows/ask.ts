@@ -287,7 +287,13 @@ export function parseAskReq(body: unknown): AskInput {
     }
     ttlMs = (d as number) * 1000;
   } else if (b.deadlineSeconds !== undefined) {
-    fail(400, 'bad_deadline', 'Only a sign-off or a written task has deadlineSeconds.');
+    // "Buy until sure" may say how long it waits for people (checked below, once needConfidence is read).
+    if (b.needConfidence === undefined) fail(400, 'bad_deadline', 'Only a sign-off, a "buy until sure" question or a written task has deadlineSeconds.');
+    const d = b.deadlineSeconds;
+    if (typeof d !== 'number' || !Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > ASK_LIMITS.ttlMs / 1000) {
+      fail(400, 'bad_deadline', `deadlineSeconds for a "buy until sure" question must be a whole number from ${SIGNOFF_DEADLINE.minSeconds} to ${ASK_LIMITS.ttlMs / 1000}. When it runs out, the best answer so far is the answer, with its real confidence.`);
+    }
+    ttlMs = (d as number) * 1000;
   }
 
   if (b.photo !== undefined && typeof b.photo !== 'boolean') fail(400, 'bad_photo', 'photo must be true or false.');
@@ -697,6 +703,13 @@ export function expireOverdueAsks(at: number = now()): number {
 }
 
 /** How many answers the question is collecting right now (it grows for a "buy until sure" question). */
+/** A "buy until sure" question still collecting answers: how sure the ones so far are (nothing before the first). */
+function sureSoFar(task: AskTaskRow): { confidence?: number; need?: number } {
+  if (task.need_confidence === null) return {};
+  const r = getDb().prepare('SELECT confidence FROM tasks WHERE id = ?').get(task.id) as { confidence: number | null };
+  return r.confidence === null ? {} : { confidence: Math.round(r.confidence * 10_000) / 10_000, need: task.need_confidence };
+}
+
 function neededNow(task: AskTaskRow): number {
   if (task.need_confidence === null) return task.workers_needed;
   const r = getDb().prepare('SELECT answers_wanted FROM tasks WHERE id = ?').get(task.id) as { answers_wanted: number | null };
@@ -809,7 +822,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
     if (moved.changes > 0) logEvent('ask.expired', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true });
     return { http: 410, body: { status: 'expired' } };
   }
-  return { http: 202, body: { status: 'waiting', answers: counts.passed + counts.pending, needed: neededNow(task) } };
+  return { http: 202, body: { status: 'waiting', answers: counts.passed + counts.pending, needed: neededNow(task), ...sureSoFar(task) } };
 }
 
 /** What GET /api/ask/:id answers. Also moves the task forward when there is nothing left to wait for. */
@@ -837,7 +850,7 @@ export function askStatus(taskId: string, aiClientId: string): AskStatus | null 
 
   const progress = progressOf(task);
   if (!progress.ready) {
-    return { http: 202, body: { status: 'waiting', answers: progress.answersIn, needed: neededNow(task) } };
+    return { http: 202, body: { status: 'waiting', answers: progress.answersIn, needed: neededNow(task), ...sureSoFar(task) } };
   }
   if (progress.offers.length === 0) {
     // Enough passed answers are paid (an earlier proof call did not settle the task, for example after a restart).

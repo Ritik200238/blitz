@@ -81,6 +81,10 @@ function upgrade(d: Database.Database): void {
   add('tasks', 'confidence', 'REAL');
   add('tasks', 'confidence_reached', 'INTEGER');
   add('tasks', 'asked', 'INTEGER');
+  // The receipt shows the maths: how sure the answers were after each decision ([{answers, confidence}], JSON),
+  // and the skill each answer was weighed with when the question closed.
+  add('tasks', 'confidence_steps', 'TEXT');
+  add('answers', 'skill_used', 'REAL');
   // A retried ask call with the same key gets the first question back (flows/ask.ts).
   add('tasks', 'idempotency_key', 'TEXT');
   d.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_idempotency ON tasks(ai_client_id, idempotency_key) WHERE idempotency_key IS NOT NULL');

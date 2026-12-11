@@ -221,6 +221,7 @@ describe('GET /api/worker/payments', () => {
       workMs: 1000,
       hourlyUsd: null,
       minimumHourlyUsd: 8,
+      sure: null, // not a "buy until sure" question
     });
     expect(payments[0]).toMatchObject({ state: 'awaiting_invoice', fee: null, payMs: null, paidAt: null, paymentHash: null, aiGuess: null, payer: 'server' });
     expect(text).not.toContain('secret-preimage');

@@ -85,15 +85,43 @@ export function eventsAfter(aiClientId: string, after: number, limit: number): A
 export function isPrivateAddress(ip: string): boolean {
   const v = isIP(ip);
   if (v === 4) {
-    const [a, b] = ip.split('.').map(Number) as [number, number];
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+    const [a, b, c] = ip.split('.').map(Number) as [number, number, number];
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && c === 0) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
   }
   if (v === 6) {
-    const x = ip.toLowerCase();
-    if (x.startsWith('::ffff:')) return isPrivateAddress(x.slice(7));
-    return x === '::' || x === '::1' || x.startsWith('fc') || x.startsWith('fd') || x.startsWith('fe80') || x.startsWith('ff');
+    // Read as its 8 numbers, so every way of writing an address is judged the same (fe80::1, FE80:0:0::1, ...).
+    const w = ipv6Words(ip);
+    if (!w) return true;
+    const zeros = (from: number, to: number) => w.slice(from, to).every((x) => x === 0);
+    const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    if (zeros(0, 5) && w[5] === 0xffff) return isPrivateAddress(v4(w[6]!, w[7]!)); // ::ffff:a.b.c.d, an IPv4 address
+    if (zeros(0, 6)) return true; // ::, ::1 and the retired ::a.b.c.d form: never a real web server
+    if (w[0] === 0x64 && w[1] === 0xff9b) return !zeros(2, 6) || isPrivateAddress(v4(w[6]!, w[7]!)); // NAT64 to IPv4
+    if (w[0] === 0x2002) return isPrivateAddress(v4(w[1]!, w[2]!)); // 6to4 carries an IPv4 address
+    if (w[0] === 0x2001 && (w[1] === 0 || w[1] === 0xdb8)) return true; // Teredo tunnels, documentation
+    if (w[0] === 0x100 && zeros(1, 4)) return true; // discard-only
+    return (w[0]! & 0xfe00) === 0xfc00 || (w[0]! & 0xffc0) === 0xfe80 || (w[0]! & 0xffc0) === 0xfec0 || (w[0]! & 0xff00) === 0xff00;
   }
   return true;
+}
+
+/** An IPv6 address as its 8 16-bit numbers (a zone like %eth0 dropped, a dotted IPv4 tail read as two). null if not one. */
+function ipv6Words(ip: string): number[] | null {
+  let x = ip.toLowerCase().split('%')[0]!;
+  const tail = /(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(x);
+  if (tail) {
+    const [a, b, c, d] = tail.slice(1).map(Number) as [number, number, number, number];
+    x = `${x.slice(0, tail.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = x.split('::');
+  if (halves.length > 2) return null;
+  const part = (s: string | undefined) => (s ? s.split(':') : []);
+  const head = part(halves[0]);
+  const rest = part(halves[1]);
+  const words = halves.length === 2 ? [...head, ...Array<string>(8 - head.length - rest.length).fill('0'), ...rest] : head;
+  const n = words.map((s) => (/^[0-9a-f]{1,4}$/.test(s) ? parseInt(s, 16) : NaN));
+  return n.length === 8 && n.every((y) => Number.isInteger(y)) ? n : null;
 }
 
 /**

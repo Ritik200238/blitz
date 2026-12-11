@@ -9,7 +9,7 @@ import { workerView } from './views.ts';
 
 export function setLanguages(w: WorkerRow, body: Record<string, unknown>): WorkerView {
   const raw = body.languages;
-  if (!Array.isArray(raw)) return fail(400, 'bad_languages', 'Send languages as a list, for example ["hi", "ta"].');
+  if (!Array.isArray(raw)) return fail(400, 'bad_languages', 'Send languages as a list, for example ["es", "sw"].');
   const list: LanguageCode[] = [];
   for (const x of raw) {
     if (typeof x !== 'string' || !Object.hasOwn(LANGUAGES, x)) return fail(400, 'bad_languages', 'One of these is not a language we list.');

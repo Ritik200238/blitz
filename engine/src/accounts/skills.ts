@@ -42,7 +42,7 @@ const evidenceSql = (who: string, perPerson = false) => `
   WHERE t.kind != 'test' AND ${who}
   GROUP BY ${perPerson ? '1, 2, 3' : '1, 2'}`;
 
-interface Row { kind: string; language: string; right: number; wrong: number; checked: number }
+export interface Row { kind: string; language: string; right: number; wrong: number; checked: number }
 
 const sum = (rows: Row[], pick: (r: Row) => boolean = () => true): Evidence =>
   rows.filter(pick).reduce((e, r) => ({ right: e.right + r.right, wrong: e.wrong + r.wrong }), NO_EVIDENCE);
@@ -52,7 +52,7 @@ const same = (k: TaskKind) => (r: Row) => r.kind === k.kind && r.language === (k
  * The crowd's answers per kind, with each person's share cut down to SKILL_RULES.crowdPerPerson answers' worth:
  * one very active person (good or bad) must not set what a newcomer is taken to be.
  */
-function crowdRows(): Row[] {
+export function crowdRows(): Row[] {
   const each = getDb().prepare(evidenceSql('w.is_demo = 0', true)).all() as Row[];
   const out = new Map<string, Row>();
   for (const r of each) {
@@ -93,8 +93,7 @@ export function skillsFor(workerIds: readonly string[], kind: TaskKind): Map<str
 }
 
 /** "Your skills" on the earnings page: one line per kind of task this person has checked answers for. */
-export function skillsView(workerId: string): SkillView[] {
-  const crowd = crowdRows();
+export function skillsView(workerId: string, crowd: Row[] = crowdRows()): SkillView[] {
   const crowdAll = sum(crowd);
   const mine = rowsOf(workerId);
   const mineAll = sum(mine);

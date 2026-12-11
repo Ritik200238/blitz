@@ -121,6 +121,11 @@ const mayTakePhotoTasks = (w: WorkerRow, level: TrustLevel) => w.judge_code != n
 
 const levelName = (level: number) => TRUST_LEVELS.find((l) => l.level === level)?.name ?? String(level);
 
+/** A question for chosen people (AskReq.only) is shown to them alone. SQL on `t`, with @w the worker. */
+const INVITED = '(NOT EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id) OR EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id AND i.worker_id = @w))';
+const isInvitedOrOpen = (taskId: string, workerId: string) =>
+  getDb().prepare(`SELECT 1 FROM tasks t WHERE t.id = @t AND ${INVITED}`).get({ t: taskId, w: workerId }) !== undefined;
+
 const isFromDemoAi = (taskId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
 
@@ -150,6 +155,7 @@ export function listTasks(w: WorkerRow): TasksRes {
          WHERE t.state = 'open' AND t.coin = @coin AND (${scopeFor(w)})
            AND (t.expires_at IS NULL OR t.expires_at > @now)
            AND ${speaks(w)}
+           AND ${INVITED}
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
       )
       .all(mine) as ListedTask[]
@@ -253,6 +259,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
   if (task.coin !== PAY.id) return fail(409, 'task_closed', 'This task has closed.');
   if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
+  if (!isInvitedOrOpen(task.id, w.id)) return fail(409, 'not_for_you', 'This question was sent to other people.');
   // The list hides it already; this stops a direct call from answering a language the worker did not claim.
   if (w.is_demo !== 1 && task.language !== null && !workerLanguages(w).includes(task.language as never)) {
     return fail(409, 'not_your_language', 'This task is for speakers of another language. Add the language on your tasks page if you speak it.');

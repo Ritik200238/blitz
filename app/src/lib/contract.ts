@@ -333,6 +333,10 @@ export interface WorkerView {
   address: string;
   isJudge: boolean;
   isDemo: boolean;
+  /** Shown to AIs in the people directory (anonymous: languages, skills, level, rating). The person can turn it off. */
+  listed: boolean;
+  /** Stars AIs gave this person's paid answers (1-5, one decimal), and how many. null: none yet. */
+  rating: { stars: number; count: number } | null;
   testState: TestState;
   testAttemptsLeft: number;
   coinsState: CoinsState;
@@ -630,6 +634,8 @@ export interface AskReq {
   deadlineSeconds?: number;
   /** The answer must come with a photo (costs COINS[coin].photoFee more per person). */
   photo?: boolean;
+  /** Ask only these people: ids from GET /api/people (1 to CONFIDENCE_RULES.maxWorkers). Nobody else sees it. */
+  only?: string[];
   /** Only people within radiusM metres of this point may answer (NEAR_RULES). */
   near?: NearPlace;
 }
@@ -702,6 +708,27 @@ export interface AiEventsRes { events: AiEventView[]; next: number }
 /** PUT /api/webhook { url }: events are POSTed there as AiEventView JSON, signed with secret (shown only here).
  *  Header Blitz-Signature: t=<ms>,v1=<hex HMAC-SHA256 of "<t>.<body>">. Retried for about a day on failure. */
 export interface WebhookRes { url: string | null; secret?: string }
+/** GET /api/people: anonymous profiles an AI can choose from. No name, place, wallet or contact: only what the
+ *  work says. A person can hide theirs (WorkerView.listed). */
+export interface PersonView {
+  /** A public handle, not the account id. Use it in AskReq.only. */
+  id: string;
+  languages: LanguageCode[];
+  level: TrustLevel;
+  levelName: string;
+  /** Paid answers so far. */
+  answers: number;
+  skills: SkillView[];
+  /** Stars AIs gave paid answers, 1-5 (one decimal), and how many. null: none yet. */
+  rating: { stars: number; count: number } | null;
+  /** Synced in the last 30 s: can take a task now. */
+  online: boolean;
+  /** The month this person joined (ms, start of the month UTC). */
+  since: number;
+}
+export interface PeopleRes { people: PersonView[] }
+/** POST /api/ask/:id/rate { receiptId, stars }: once per paid answer. */
+export interface RateReq { receiptId: string; stars: number }
 /** GET /api/ask: this key's questions, newest first (the last 50). */
 export interface MyQuestionsRes { questions: MyQuestionView[] }
 export interface MyQuestionView {

@@ -38,6 +38,7 @@ import { kindOfTask, usualSkill } from '../accounts/skills.ts';
 import { bestCaseMore, classCount } from '../checks/confidence.ts';
 import { feeFor } from './fee.ts';
 import { maxWorkersFor } from '../checks/agreement.ts';
+import { workersForHandles } from '../accounts/people.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
 import { grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
@@ -65,7 +66,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -160,6 +161,8 @@ export interface AskInput {
   maxBudget: number | null;
   idempotencyKey: string | null;
   dryRun: boolean;
+  /** Ask only these people (handles from GET /api/people). null: anyone who fits. */
+  only: string[] | null;
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -299,8 +302,17 @@ export function parseAskReq(body: unknown): AskInput {
     idempotencyKey = b.idempotencyKey as string;
   }
   if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') fail(400, 'bad_dry_run', 'dryRun must be true or false.');
+  let only: string[] | null = null;
+  if (b.only !== undefined) {
+    const list = b.only;
+    if (!Array.isArray(list) || list.length < 1 || list.length > CONFIDENCE_RULES.maxWorkers || !list.every((h) => typeof h === 'string' && /^p_[A-Za-z0-9]{6,20}$/.test(h))) {
+      fail(400, 'bad_only', `only must be a list of 1 to ${CONFIDENCE_RULES.maxWorkers} person ids from GET /api/people.`);
+    }
+    only = [...new Set(list as string[])];
+    if (workers > only.length) fail(400, 'bad_only', `workers: ${workers} needs at least ${workers} people in only.`);
+  }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near, needConfidence, maxBudget, idempotencyKey, dryRun: b.dryRun === true };
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, photo, near, needConfidence, maxBudget, idempotencyKey, only, dryRun: b.dryRun === true };
 }
 
 /** Our price per person for this kind of answer: a photo costs more, as the person may have to go somewhere. */
@@ -346,7 +358,9 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
     return { price, fee, workers: input.workers, maxWorkers: input.workers === 1 ? 1 : maxWorkersFor(input.workers), confidence: false };
   }
   const budget = input.maxBudget ?? input.maxPrice * CONFIDENCE_RULES.maxWorkers + fee * CONFIDENCE_RULES.maxWorkers;
-  const maxWorkers = Math.min(CONFIDENCE_RULES.maxWorkers, Math.floor(budget / (price + fee)));
+  // Asking chosen people: never more than were chosen.
+  const cap = Math.min(CONFIDENCE_RULES.maxWorkers, input.only?.length ?? Infinity);
+  const maxWorkers = Math.min(cap, Math.floor(budget / (price + fee)));
   if (maxWorkers < 1) {
     throw new HTTPException(422, {
       res: Response.json(
@@ -409,6 +423,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const at = now();
   const db = getDb();
   const prepaid = isPrepaid(aiClientId);
+  const invited = input.only ? workersForHandles(input.only) : null;
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
   if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence ? plan.maxWorkers : null);
@@ -442,6 +457,10 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.idempotencyKey,
       fee,
     );
+  if (invited) {
+    const invite = db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)');
+    for (const w of invited) invite.run(id, w);
+  }
   })();
   logEvent('ask.created', { taskId: id }, { aiClientId, answerType: input.answerType, workers: input.workers, price, hasGuess: input.guess !== null, prepaid, language: input.language, purpose: input.purpose, photo: input.photo, near: input.near !== null });
   return {

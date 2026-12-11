@@ -92,6 +92,22 @@ function upgrade(d: Database.Database): void {
   d.exec("CREATE INDEX IF NOT EXISTS tasks_unnotified ON tasks(created_at) WHERE kind = 'ai' AND state IS NOT COALESCE(notified_state, 'open')");
   add('ai_clients', 'webhook_url', 'TEXT');
   add('ai_clients', 'webhook_secret', 'TEXT');
+  // The people directory (accounts/people.ts): a public handle that is not the account id, and a person's choice
+  // to be listed at all. Ratings an AI gave paid answers (stars only).
+  add('workers', 'handle', 'TEXT');
+  add('workers', 'listed', 'INTEGER NOT NULL DEFAULT 1');
+  d.exec('CREATE UNIQUE INDEX IF NOT EXISTS workers_handle ON workers(handle) WHERE handle IS NOT NULL');
+  d.exec(`CREATE TABLE IF NOT EXISTS ratings (
+    payment_id TEXT PRIMARY KEY,
+    worker_id TEXT NOT NULL,
+    ai_client_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+    at INTEGER NOT NULL
+  )`);
+  d.exec('CREATE INDEX IF NOT EXISTS ratings_worker ON ratings(worker_id)');
+  // Asking chosen people only (AskReq.only): the people a question is shown to.
+  d.exec('CREATE TABLE IF NOT EXISTS task_invites (task_id TEXT NOT NULL, worker_id TEXT NOT NULL, PRIMARY KEY (task_id, worker_id))');
 }
 
 /** Tests only: start from an empty in-memory database. */

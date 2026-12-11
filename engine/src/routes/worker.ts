@@ -1,5 +1,6 @@
 // Worker routes, mounted at /api/worker. Thin on purpose: each handler finds out who is calling,
 // reads the body, and hands over to ../accounts. All rules live there and in ../checks.
+import { setListed } from '../accounts/people.ts';
 import { Hono } from 'hono';
 import { PHOTO_RULES, type ChallengeRes, type OnChainRes, type PaymentsRes, type PhotoRes, type PositionRes } from '../contract.ts';
 import { readJsonObject } from '../accounts/http.ts';
@@ -38,6 +39,9 @@ workerRoutes.put('/languages', async (c) => {
   const w = requireWorker(c);
   return c.json(setLanguages(w, await readJsonObject(c)));
 });
+
+// Show or hide this person's anonymous profile in the people directory.
+workerRoutes.put('/listed', async (c) => c.json(setListed(requireWorker(c), await readJsonObject(c))));
 
 workerRoutes.get('/tasks', (c) => c.json(listTasks(requireWorker(c))));
 workerRoutes.post('/tasks/:id/start', (c) => c.json(startTask(requireWorker(c), c.req.param('id'))));

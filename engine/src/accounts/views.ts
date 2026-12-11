@@ -85,6 +85,12 @@ export function workerLanguages(w: { languages?: string | null }): LanguageCode[
   return Array.isArray(list) ? list.filter((x): x is LanguageCode => typeof x === 'string' && Object.hasOwn(LANGUAGES, x)) : [];
 }
 
+/** Stars AIs gave this person's paid answers (accounts/people.ts writes them). */
+function ratingRow(workerId: string): { stars: number; count: number } | null {
+  const r = getDb().prepare('SELECT AVG(stars) AS s, COUNT(*) AS n FROM ratings WHERE worker_id = ?').get(workerId) as { s: number | null; n: number };
+  return r.n > 0 && r.s !== null ? { stars: Math.round(r.s * 10) / 10, count: r.n } : null;
+}
+
 export function workerView(w: WorkerRow): WorkerView {
   const queued = getDb()
     .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM payments WHERE worker_id = ? AND state = 'awaiting_channel'")
@@ -96,6 +102,8 @@ export function workerView(w: WorkerRow): WorkerView {
     pubkey: w.pubkey,
     address: w.address,
     isJudge: w.judge_code != null,
+    listed: w.listed !== 0,
+    rating: ratingRow(w.id),
     isDemo: w.is_demo === 1,
     testState: w.test_state as TestState,
     testAttemptsLeft: Math.max(0, TEST_MAX_ATTEMPTS - w.test_attempts),

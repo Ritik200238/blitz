@@ -16,6 +16,7 @@ export interface WorkerRow {
   channel_error: string | null; channel_opened_at: number | null; channel_ready_at: number | null;
   blocked: number; blocked_reason: string | null; golden_seen: number; golden_correct: number;
   hub_connected: number; created_at: number; last_seen_at: number | null;
+  handle?: string | null; listed?: number;
 }
 export interface AiClientRow { id: string; name: string; api_key_hash: string; is_demo: number; created_at: number }
 

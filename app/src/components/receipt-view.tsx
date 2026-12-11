@@ -11,6 +11,7 @@ import { amountParts, answerText, coinInfo, coinsLabel, moneyNote, SCREEN_COIN, 
 import { LocalTime } from './local-time';
 import { ShareButton } from './share-button';
 import { SwapCheck } from './swap-check';
+import { SureMeter } from './sure-meter';
 import { ButtonLink } from './ui/button';
 import { Spinner } from './ui/icons';
 import { SiteHeader } from './site-header';
@@ -261,6 +262,18 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
                 ? 'The person agreed with the AI, so the AI can now be sure.'
                 : 'The person corrected the AI. That correction is what the AI paid for.'}
             </p>
+          )}
+          {p.sure && (
+            <div className="mt-4">
+              <SureMeter sure={p.sure} />
+              {p.sure.skill !== null && (
+                <p className="mt-2 text-sm text-ink-2">
+                  {p.isDemoWorker
+                    ? `Our demo robot's answer counted as ${Math.round(p.sure.skill * 100)}% likely right: the lowest weight we give anyone, close to a coin flip.`
+                    : `This person's answer counted as ${Math.round(p.sure.skill * 100)}% likely right, from how their checked answers to this kind of question went. A new person starts near the crowd's average.`}
+                </p>
+              )}
+            </div>
           )}
         </div>
 

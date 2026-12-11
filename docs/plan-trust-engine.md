@@ -81,9 +81,41 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
 - **D2. One payment through the public network.** An outside node pays a worker through a public Nervos node,
   with the hashes in the README.
 
+## Part E. Everything RentAHuman offers (owner's call, 11 Dec: "everything RentAHuman offers should be in us")
+
+Source: their `llms.txt`, API docs and `rentahuman-mcp` 5.2.0 README, read 11 Dec. Each item is built our way:
+one call where possible, paid over Fiber. Earlier I had left several of these out as "not a fit"; the owner
+decided otherwise, so they are in.
+
+| # | They offer | Our version | State |
+|---|---|---|---|
+| E1 | Key by API, no browser | `POST /api/ai-keys` | have (check live) |
+| E2 | Cost preview (`dryRun`) | `dryRun: true` | built 11 Dec |
+| E3 | Safe retries (idempotency key) | `idempotencyKey` | built 11 Dec |
+| E4 | Prepaid wallet, top-up, transactions | prepaid balance, top-up by Fiber invoice; add a list of moves | partly |
+| E5 | Service fee, shown before paying | fee collected by Fiber itself | built 11 Dec (rate is the owner's) |
+| E6 | Webhooks and an events feed | signed webhooks + `GET /api/events` for a key | to build |
+| E7 | Find people: profiles, skills, reviews | `GET /api/people`: anonymous profiles (languages, skills per kind, level, answers, rating). No names, no location | to build |
+| E8 | Ask one chosen person (`invite_human`) | `only: [personId]` on a question | to build |
+| E9 | Open tasks with written work and proof | answer type `text` (free writing), with or without a photo | to build |
+| E10 | Review, redo, reject, release from escrow | for `text` tasks: pay is held, the AI approves, asks for a redo once, or rejects with a reason; no word in 24 h = approved | to build |
+| E11 | Disputes | the person can dispute a rejection; our team decides; shown in admin | to build |
+| E12 | Chat with the person | one thread per task, both sides, kept with the task | to build |
+| E13 | Reviews of people | the AI rates a paid answer 1-5; shown on the profile | to build |
+| E14 | Tips, bonuses, send money | `POST /api/ask/:id/tip`: an extra Fiber payment to a person who answered | to build |
+| E15 | Many seats on one task | `workers: N` up to 25 for `text` tasks (each person does it once) | to build |
+| E16 | Hosted MCP with login | our MCP over HTTP with the API key as login | to build |
+| E17 | Agent docs (`llms.txt`, per-page `.md`, `agents.json`) | `/llms.txt`, `/docs/api.md`, `/.well-known/agents.json` | to build |
+| E18 | Applications: people apply, the AI picks | open `text` tasks can ask for applicants first; the AI accepts one or lets us pick by skill | to build |
+| E19 | Location tasks with photo evidence | `near` + `photo` | have |
+| E20 | Their side products (sign campaigns, cakes, QA runs, taste runs) | not copied: they are separate businesses, not the marketplace | left out, said plainly |
+| E21 | Dollars, card top-ups, bank payouts | needs a licensed payment partner; our dollar coin (RUSD) path exists in code | roadmap, said plainly |
+
+Order inside E: E17, E6, E4, E7, E13, E8, E14, E9+E10, E15, E11, E12, E18, E16.
+
 ## Order
 
-0 → A1 → A2 → A3 → B1 → A4 → A5 → B3 → B2 → B6 → B7 → C1 → C2 → B4 → B5 → C3 → C4 → D1 → D2.
+0 → A1 → A2 → A3 → B1 → A4 → A5 → B3 → B2 → B6 → B7 → C1 → C2 → B4 → B5 → C3 → C4 → E (in its own order) → D1 → D2.
 Then, added by the owner on 11 Dec:
 
 1. **AUDIT**: is everything here done, and done right.

@@ -1,6 +1,6 @@
 // Trust levels (PRD feature 5): good work opens better-paid tasks. The level is worked out from the answers
 // themselves each time, so it can never drift from them.
-import { TRUST_LEVELS, type LevelView, type TrustLevel } from '../contract.ts';
+import { PHOTO_RULES, TRUST_LEVELS, type LevelView, type TrustLevel } from '../contract.ts';
 import { getDb } from '../db.ts';
 
 /** answers.check_reason of an answer that came in after its task closed (pay if screened out). */
@@ -36,6 +36,9 @@ export function levelFor({ passed, failed }: WorkRecord): TrustLevel {
 }
 
 export const levelOfWorker = (workerId: string): TrustLevel => levelFor(recordOf(workerId));
+
+/** Photo tasks need a track record (judges trying the product are let in). */
+export const mayTakePhotoTasks = (w: { judge_code: string | null }, level: TrustLevel): boolean => w.judge_code != null || level >= PHOTO_RULES.minLevel;
 
 export function levelView(workerId: string): LevelView {
   const record = recordOf(workerId);

@@ -6,8 +6,11 @@
 // those out would hide exactly the slow ones. `byPerson` says how many of them a real person answered first.
 // With too few answers the usual time is null: the page says "not enough answers yet" rather than guess.
 // The public route keeps results for a few seconds (cachedAskEstimate): each call reads the whole window.
-import { ANSWER_TYPES, type AnswerType, type AskEstimate } from '../contract.ts';
+import { ANSWER_TYPES, type AnswerType, type AskEstimate, type NearPlace } from '../contract.ts';
+import { levelOfWorker, mayTakePhotoTasks } from '../accounts/levels.ts';
+import { isInside, positionOf } from '../accounts/position.ts';
 import { syncedRecently } from '../accounts/presence.ts';
+import { workerLanguages } from '../accounts/views.ts';
 import { getDb, now } from '../db.ts';
 import { median } from '../judge/summary.ts';
 
@@ -15,17 +18,42 @@ import { median } from '../judge/summary.ts';
 export const MIN_SAMPLE = 3;
 const WINDOW_MS = 24 * 3_600_000;
 
-/** People who could take an AI question this minute: passed the test, not blocked, pay line ready, page open. */
-function onlineNow(at: number): { people: number; demo: boolean } {
+/** What a question asks of the person who takes it, beyond being online: the same rules as their task list. */
+export interface EstimateFit {
+  language: string | null;
+  photo: boolean;
+  near: NearPlace | null;
+  /** Asked of chosen people only (their account ids): nobody else counts, and our demo robot is not one of them. */
+  only: readonly string[] | null;
+}
+
+/**
+ * People who could take an AI question this minute: passed the test, not blocked, pay line ready, page open. With
+ * `fit`: only those who could take exactly that question (speak its language, may take photo tasks, are near the
+ * place). Our demo robot takes neither a photo nor a place.
+ */
+function onlineNow(at: number, fit: EstimateFit | null): { people: number; demo: boolean } {
   const rows = getDb()
-    .prepare("SELECT id, is_demo FROM workers WHERE test_state = 'passed' AND blocked = 0 AND channel_state = 'ready'")
-    .all() as { id: string; is_demo: number }[];
+    .prepare("SELECT id, is_demo, languages, judge_code FROM workers WHERE test_state = 'passed' AND blocked = 0 AND channel_state = 'ready'")
+    .all() as { id: string; is_demo: number; languages: string | null; judge_code: string | null }[];
   let people = 0;
   let demo = false;
   for (const w of rows) {
     if (!syncedRecently(w.id, at)) continue;
-    if (w.is_demo === 1) demo = true;
-    else people += 1;
+    if (w.is_demo === 1) {
+      if (!fit || (!fit.photo && fit.near === null && fit.only === null)) demo = true;
+      continue;
+    }
+    if (fit) {
+      if (fit.only !== null && !fit.only.includes(w.id)) continue;
+      if (fit.language !== null && !(workerLanguages(w) as string[]).includes(fit.language)) continue;
+      if (fit.photo && !mayTakePhotoTasks(w, levelOfWorker(w.id))) continue;
+      if (fit.near !== null) {
+        const pos = positionOf(w.id, at);
+        if (!pos || !isInside(pos, fit.near)) continue;
+      }
+    }
+    people += 1;
   }
   return { people, demo };
 }
@@ -57,8 +85,8 @@ function waitTimes(type: AnswerType | null, at: number): { times: number[]; byPe
 }
 
 /** The estimate for one kind of question, or for any kind when `type` is null. */
-export function askEstimate(type: AnswerType | null, at: number = now()): AskEstimate {
-  const online = onlineNow(at);
+export function askEstimate(type: AnswerType | null, at: number = now(), fit: EstimateFit | null = null): AskEstimate {
+  const online = onlineNow(at, fit);
   const { times, byPerson } = waitTimes(type, at);
   const usual = times.length >= MIN_SAMPLE ? median(times) : null;
   return {

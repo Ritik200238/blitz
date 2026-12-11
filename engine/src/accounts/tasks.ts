@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { COINS, CONFIDENCE_RULES, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type TrustLevel, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, CONFIDENCE_RULES, PHOTO_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
@@ -13,7 +13,7 @@ import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, isPaused, type WorkerRow } from '../session.ts';
 import { newId, newToken, parseJson, sha256Hex } from '../util.ts';
-import { levelOfWorker } from './levels.ts';
+import { levelOfWorker, mayTakePhotoTasks } from './levels.ts';
 import { kindOfTask, skillsFor, TOO_FAST_REASON, usualSkill } from './skills.ts';
 import { createPayment } from './pay.ts';
 import { syncedRecently } from './presence.ts';
@@ -122,9 +122,6 @@ function scopeFor(w: WorkerRow): string {
 function speaks(w: WorkerRow): string {
   return w.is_demo === 1 ? '1' : '(t.language IS NULL OR t.language IN (SELECT value FROM json_each(@langs)))';
 }
-
-/** Photo tasks need a track record (judges trying the product are let in). */
-const mayTakePhotoTasks = (w: WorkerRow, level: TrustLevel) => w.judge_code != null || level >= PHOTO_RULES.minLevel;
 
 const levelName = (level: number) => TRUST_LEVELS.find((l) => l.level === level)?.name ?? String(level);
 

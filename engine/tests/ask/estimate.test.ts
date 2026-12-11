@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { noteSync, resetPresenceForTests } from '../../src/accounts/presence.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { askEstimate } from '../../src/flows/estimate.ts';
+import { clearPositionsForTests, setPosition } from '../../src/accounts/position.ts';
 import { addWorker, ask, call, newClient, YES } from './helpers.ts';
 
 const AT = Date.now();
@@ -35,6 +36,7 @@ function answered(workerId: string, tookMs: number, type = 'yes_no', agoMs = 60_
 beforeEach(() => {
   resetDbForTests();
   resetPresenceForTests();
+  clearPositionsForTests();
 });
 
 describe('answer-speed estimate', () => {
@@ -77,5 +79,29 @@ describe('answer-speed estimate', () => {
     expect((await call('GET', '/ask/estimate?type=essay', {})).status).toBe(400);
     const asked = await ask(newClient(), { question: 'Is this natural English?', answerType: 'yes_no', maxPrice: YES });
     expect(asked.json.estimate).toMatchObject({ answerType: 'yes_no', peopleOnline: 1 });
+  });
+});
+
+describe('people online for one exact question', () => {
+  const none = { language: null, photo: false, near: null, only: null };
+  it('counts only those who speak its language, may take photos, are near the place, or were chosen', () => {
+    const swahili = readyWorker();
+    getDb().prepare(`UPDATE workers SET languages = '["sw"]' WHERE id = ?`).run(swahili);
+    const other = readyWorker();
+    readyWorker({ demo: true });
+    expect(askEstimate('yes_no', AT)).toMatchObject({ peopleOnline: 2, demoOnline: true });
+    expect(askEstimate('yes_no', AT, none)).toMatchObject({ peopleOnline: 2, demoOnline: true });
+    expect(askEstimate('yes_no', AT, { ...none, language: 'sw' })).toMatchObject({ peopleOnline: 1 });
+    // Photo tasks need a track record (or a judge code): nobody here has one, and our robot cannot take a photo.
+    expect(askEstimate('yes_no', AT, { ...none, photo: true })).toMatchObject({ peopleOnline: 0, demoOnline: false });
+    getDb().prepare("UPDATE workers SET judge_code = 'j_1' WHERE id = ?").run(other);
+    expect(askEstimate('yes_no', AT, { ...none, photo: true }).peopleOnline).toBe(1);
+    // Near a place: only someone whose recent position is inside it.
+    const place = { lat: -1.2921, lng: 36.8219, radiusM: 500 };
+    expect(askEstimate('yes_no', AT, { ...none, near: place })).toMatchObject({ peopleOnline: 0, demoOnline: false });
+    setPosition(swahili, { lat: -1.2925, lng: 36.822, accuracyM: 20 }, AT);
+    expect(askEstimate('yes_no', AT, { ...none, near: place }).peopleOnline).toBe(1);
+    // Chosen people only.
+    expect(askEstimate('yes_no', AT, { ...none, only: [other] })).toMatchObject({ peopleOnline: 1, demoOnline: false });
   });
 });

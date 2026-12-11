@@ -438,7 +438,7 @@ export function previewAsk(input: AskInput): AskPreviewRes {
     maxWorkers: plan.maxWorkers,
     minCost: each * plan.workers,
     maxCost: each * plan.maxWorkers,
-    estimate: askEstimate(input.answerType, now()),
+    estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null }),
   };
 }
 
@@ -528,7 +528,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
     workers: plan.workers,
     coin: PAY.id,
     ...(prepaid ? { prepaid: true as const } : {}),
-    estimate: askEstimate(input.answerType, at),
+    estimate: askEstimate(input.answerType, at, { language: input.language, photo: input.photo, near: input.near, only: invited }),
     ...(plan.confidence ? { needConfidence: input.needConfidence!, maxWorkers: plan.maxWorkers } : {}),
     fee,
   };

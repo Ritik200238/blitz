@@ -411,6 +411,7 @@ route('GET', /^\/api\/config$/, () => ({
   payLineCkb: PAY_LINE_CKB,
   demoUsdPerCkb: DEMO_USD_PER_CKB,
   paused: scenario.paused,
+  textTasks: false,
 }));
 
 const isPubkey = (s) => typeof s === 'string' && /^[0-9a-f]{66}$/i.test(s);

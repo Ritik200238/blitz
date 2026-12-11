@@ -326,6 +326,7 @@ describe('GET /api/config (public)', () => {
       coin: 'ckb',
       usdPerCkb: config.USD_PER_CKB,
       paused: false,
+      textTasks: false,
     });
     expect(text).not.toContain('very-secret');
   });

@@ -302,10 +302,11 @@ export const SCREEN_OUT_MAX_PER_DAY = 5;
 
 // ---- Fair swap ----
 /** What the worker's wallet encrypts with AES-256-GCM. The key is the invoice's payment secret (32 bytes). */
+/** Only a checkable answer is ever locked and sold: written work is read before it is paid (WORK_RULES). */
 export interface LockedAnswerPayload {
   taskId: string;
   answerId: string;
-  type: AnswerType;
+  type: Exclude<AnswerType, 'text'>;
   value: AnswerValue;
   /** Photo tasks only: SHA-256 (64 hex, no 0x) of the exact photo bytes. Absent on every other task. */
   photo?: string;
@@ -516,6 +517,8 @@ export interface ConfigRes {
   /** Dollars per CKB for showing CKB amounts. A real market figure with its date, not a made-up rate. */
   usdPerCkb: number;
   paused: boolean;
+  /** Written tasks (answerType text) and their chat are switched on here (WORK_RULES). */
+  textTasks: boolean;
 }
 export interface ChallengeReq { pubkey: string }
 export interface ChallengeRes { nonce: string }
@@ -638,8 +641,9 @@ export interface AskReq {
   options?: string[];
   /** The most the AI will pay per worker. Refused with 422 if below our price for this answer type. */
   maxPrice: number;
-  /** 1 (default) or 3 (majority wins). */
-  workers?: 1 | 3;
+  /** 1 (default) or 3 (majority wins). A written task (answerType text): 1 to WORK_RULES.maxSeats people, each
+   *  writing once. */
+  workers?: number;
   /** "Buy until sure": how sure the answer must be (CONFIDENCE_RULES.min to max, for example 0.9). People are asked
    *  one after another until the answers so far are that sure, or the budget is used up. Not together with workers. */
   needConfidence?: number;
@@ -661,8 +665,11 @@ export interface AskReq {
   language?: LanguageCode;
   /** 'signoff': approve/reject an action before the AI takes it. Needs answerType yes_no (true = approve). */
   purpose?: AskPurpose;
-  /** Sign-offs only: how long people have to decide (SIGNOFF_DEADLINE). Default 120. */
+  /** A sign-off: how long people have to decide (SIGNOFF_DEADLINE, default 120). A written task: how long people
+   *  can start it, 600 to 604800 (default a day). */
   deadlineSeconds?: number;
+  /** A written task: people apply first and the AI accepts who writes (POST /api/ask/:id/applications/:id). */
+  applyFirst?: boolean;
   /** The answer must come with a photo (costs COINS[coin].photoFee more per person). */
   photo?: boolean;
   /** Ask only these people: ids from GET /api/people (1 to CONFIDENCE_RULES.maxWorkers). Nobody else sees it. */

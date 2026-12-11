@@ -286,7 +286,7 @@ export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
     paymentId: r.id,
     amount: r.amount,
     coin: r.coin as CoinId,
-    payload: lockedPayload(r.task_id, r.answer_id, r.answer_type as AnswerType, value, r.photo),
+    payload: lockedPayload(r.task_id, r.answer_id, r.answer_type as LockedAnswerPayload['type'], value, r.photo),
   };
 }
 
@@ -294,6 +294,6 @@ export function invoiceRequestFor(paymentId: string): InvoiceRequest | null {
  * What the worker's wallet locks. The photo's SHA-256 is added only for an answer that has a photo, so every
  * other answer locks exactly the four fields it always did.
  */
-export function lockedPayload(taskId: string, answerId: string, type: AnswerType, value: AnswerValue, photo: string | null): LockedAnswerPayload {
+export function lockedPayload(taskId: string, answerId: string, type: LockedAnswerPayload['type'], value: AnswerValue, photo: string | null): LockedAnswerPayload {
   return photo === null ? { taskId, answerId, type, value } : { taskId, answerId, type, value, photo };
 }

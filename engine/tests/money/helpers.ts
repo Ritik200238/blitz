@@ -353,7 +353,7 @@ export interface SeededPayment {
 /** A passed answer with its payment row, as the "accounts" part writes them. */
 export function addPayment(
   workerId: string,
-  o: { type?: AnswerType; value?: AnswerValue; payer?: 'server' | 'ai'; state?: string; amount?: number; createdAt?: number } = {},
+  o: { type?: Exclude<AnswerType, 'text'>; value?: AnswerValue; payer?: 'server' | 'ai'; state?: string; amount?: number; createdAt?: number } = {},
 ): SeededPayment {
   const n = ++serial;
   const type = o.type ?? 'yes_no';

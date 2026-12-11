@@ -1,4 +1,5 @@
 // Public routes, mounted at /api. No login: only things anyone may see.
+import { textTasksOn } from '../flows/work.ts';
 import { Hono } from 'hono';
 import { RECEIPTS_PAGE_SIZE, type ConfigRes, type ReceiptRes, type ReceiptsRes, type SwapProof } from '../contract.ts';
 import { paidPaymentViews, paymentView } from '../accounts/views.ts';
@@ -23,6 +24,7 @@ publicRoutes.get('/config', (c) =>
     coin: PAY.id,
     usdPerCkb: config.USD_PER_CKB,
     paused: isPaused(),
+    textTasks: textTasksOn(),
   }),
 );
 

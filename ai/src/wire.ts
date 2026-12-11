@@ -72,12 +72,13 @@ export interface Offer {
 export interface AskReq {
   question: string;
   context?: string;
-  answerType: AnswerType;
+  /** text: a written task, reviewed before pay (src/work.ts); askHuman() asks only the checkable AnswerTypes. */
+  answerType: AnswerType | 'text';
   options?: string[];
   /** The most the AI will pay per worker. */
   maxPrice: number;
-  /** 1 (default) or 3 (majority wins). */
-  workers?: 1 | 3;
+  /** 1 (default) or 3 (majority wins); a written task 1 to 25. */
+  workers?: number;
   /** "Buy until sure": how sure the answer must be (CONFIDENCE.min to max). Not together with workers. */
   needConfidence?: number;
   /** With needConfidence: the most the whole question may cost. */
@@ -94,8 +95,12 @@ export interface AskReq {
   language?: LanguageCode;
   /** 'signoff': approve/reject an action before the AI takes it. Needs answerType yes_no (true = approve). */
   purpose?: AskPurpose;
-  /** Sign-offs only: how long people have to decide (SIGNOFF_DEADLINE). Default 120. */
+  /** A sign-off: how long people have to decide (SIGNOFF_DEADLINE, default 120). A written task: how long it is open. */
   deadlineSeconds?: number;
+  /** A written task: people apply first. */
+  applyFirst?: boolean;
+  /** Ask only these people (ids from GET /api/people). */
+  only?: string[];
   /** The answer must come with a photo (costs more per person). */
   photo?: boolean;
   /** Only people within radiusM metres of this point may answer. */
@@ -108,7 +113,7 @@ export interface AskRes {
   coin: CoinId;
 }
 export type AskStatusRes =
-  | { status: 'waiting'; answers: number; needed: number }
+  | { status: 'waiting'; answers: number; needed: number; toReview?: number }
   | { status: 'payment_required'; offers: Offer[]; total: number }
   | { status: 'settled'; paid: number; receipts: string[] }
   | { status: 'expired' }

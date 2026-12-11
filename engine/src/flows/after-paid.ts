@@ -33,7 +33,7 @@ function lockedAnswerOf(p: PaidRow): LockedAnswerPayload | null {
     .get(p.answer_id) as { type: string; value: string | null; photo: string | null } | undefined;
   const value = r ? parseJson<AnswerValue>(r.value) : null;
   if (!r || value == null) return null;
-  return lockedPayload(p.task_id, p.answer_id, r.type as AnswerType, value, r.photo);
+  return lockedPayload(p.task_id, p.answer_id, r.type as LockedAnswerPayload['type'], value, r.photo);
 }
 
 /** Problems only the worker's wallet can cause. A missing or wrong proof from the hub is not the worker's doing. */

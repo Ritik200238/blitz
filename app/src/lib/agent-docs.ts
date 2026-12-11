@@ -80,7 +80,7 @@ Limits: 2 keys per person per day, 15 per day in all.
 | options | string[] | For "choice": the options. |
 | context | string | The text, line or item the question is about. |
 | maxPrice | integer | The most you pay one person. Refused (422) if under our price. |
-| workers | 1 \\| 3 | 3: three people, the most common answer wins (up to 5 if they disagree). |
+| workers | 1 \\| 3 | 3: three people, the most common answer wins (up to 5 are asked if they disagree; only the answers that agree are paid, so never more than 3). |
 | needConfidence | number ${c.min}-${c.max} | Buy until sure: ask more people only while the answer is less sure than this. Not with workers. |
 | maxBudget | integer | With needConfidence: the most the whole question may cost, fee included. At most ${c.maxWorkers} people. |
 | language | code | Only speakers of this language answer (for example "es", "sw", "ja"). |
@@ -147,7 +147,7 @@ Answer 2xx; anything else is tried again for about a day (10 s, 1 min, 5 min, 30
 \`GET /api/prepaid\` -> \`{ prepaid, coin, unitsPerCoin, balance, held, available, topups, moves }\` (moves: every change to the balance, newest first)
 \`POST /api/prepaid/topup\` \`{ amount: <whole coins> }\` -> \`{ topup: { invoice, ... } }\`: pay that invoice from any Fiber wallet; the balance goes up a few seconds after.
 
-Each question holds what it could cost until it ends, so two questions never spend the same money.
+Each question holds what it could cost until it ends (the \`maxCost\` a dry run shows), so two questions never spend the same money.
 
 ## 8. Before you ask
 

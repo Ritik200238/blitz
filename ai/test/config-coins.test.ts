@@ -1,7 +1,8 @@
 // The default limits and fee allowance have to let every real question through in every coin we pay in: the
 // limit sets the fee allowance aside for each payment, so a size copied from another coin blocks everything.
 import { describe, expect, it } from 'vitest';
-import { COINS } from '../../engine/src/contract.ts';
+import { COINS, mostPaidFor as serverMostPaid } from '../../engine/src/contract.ts';
+import { mostPaidFor } from '../src/wire.ts';
 import { loadConfig } from '../src/config.ts';
 import { DEFAULT_MAX_FEES } from '../src/index.ts';
 import { SpendingLimit } from '../src/limit.ts';
@@ -22,5 +23,11 @@ describe.each(['ckb', 'rusd', 'cwbtc'] as const)('default limits in %s', (coin) 
     const limit = new SpendingLimit(blitz.limit);
     expect(limit.check([dearest], blitz.maxFee!)).toBeNull();
     expect(limit.check(Array<number>(5).fill(dearest), blitz.maxFee!)).toBeNull();
+  });
+});
+
+describe('the most a plain question can pay', () => {
+  it('is the same number the server holds a prepaid balance for', () => {
+    for (const t of ['yes_no', 'choice', 'number']) for (let w = 1; w <= 9; w += 1) expect(mostPaidFor(w, t)).toBe(serverMostPaid(w, t));
   });
 });

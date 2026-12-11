@@ -41,6 +41,13 @@ export interface NearPlace { lat: number; lng: number; radiusM: number }
 export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
 /** A majority question with no majority after the first answers asks more people, up to this many (engine contract.ts). */
 export const MAJORITY_MAX_WORKERS = 5;
+/** The most answers a plain (majority) question can pay: only those that agree, and it stops at its first majority,
+ *  so a 3-person question that asks 5 still pays at most 3 (engine contract.ts mostPaidFor, which proves it). */
+export function mostPaidFor(workers: number, answerType: string): number {
+  if (workers <= 1) return 1;
+  if (answerType === 'yes_no') return workers;
+  return Math.max(workers, Math.floor((Math.max(workers, MAJORITY_MAX_WORKERS) + 1) / 2));
+}
 /** "Buy until sure" (needConfidence): the range the server takes, and the most people it ever asks. */
 export const CONFIDENCE = { min: 0.6, max: 0.99, maxWorkers: 7 } as const;
 /** yes_no -> boolean. choice -> the option's position (0, 1, 2...). number -> a finite number. Nothing else, ever. */

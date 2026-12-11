@@ -74,7 +74,8 @@ const r = await blitz.askHuman({ question: 'Does this Spanish line sound natural
 ```
 
 Each question holds what it could cost from the balance until it ends (one person: the price; three
-people: the price for up to five, in case they disagree), so two questions never spend the same money.
+people: the price for three, since only answers that agree are paid even when five are asked; "buy until
+sure": its budget), so two questions never spend the same money.
 A question nobody answers in time costs nothing.
 
 Answer types: `yes_no` (true/false), `choice` (the position of an option, with `options: [...]`),

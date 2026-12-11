@@ -23,7 +23,7 @@ import type { SpendingLimit } from '../limit.ts';
 import { NodeRpcError, NodeUnreachableError, type FiberNode, type PaymentInfo } from '../node-rpc.ts';
 import { createHash } from 'node:crypto';
 import { acceptAnswer, lockedPhoto, secretMatchesHash, unlock } from '../unlock.ts';
-import { CONFIDENCE, MAJORITY_MAX_WORKERS, NEAR_RADIUS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer } from '../wire.ts';
+import { CONFIDENCE, NEAR_RADIUS, SIGNOFF_DEADLINE, isLanguageCode, type AnswerValue, type AskReq, type CoinId, type Offer, mostPaidFor } from '../wire.ts';
 import { coinInvoiceUdt } from '../coin.ts';
 import { isDistance, isSha256, judgeInvoice, parseOffer } from './offer.ts';
 import { REASON_TEXT, REFUSALS, type AskNo, type AskQuestion, type AskResult, type HumanPhoto, type Reason, type Receipt, type Step, type StepCode } from './types.ts';
@@ -278,9 +278,9 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
     await takeBack();
     return no('price_above_max');
   }
-  // A prepaid majority question can pay up to 5 people if they disagree (the server holds that much), so the
-  // limit is checked for that many; with its own node the AI sees and checks each invoice before paying it.
-  const mostPaid = sure ? payCap : prepaid && workers > 1 ? Math.max(workers, MAJORITY_MAX_WORKERS) : workers;
+  // A majority question may ask 5 people when they disagree but pays only those that agree (the most the server
+  // holds for it), so the limit is checked for that many; with its own node the AI also checks each invoice.
+  const mostPaid = sure ? payCap : mostPaidFor(workers, q.answerType);
   /** The most one payment may cost on top of the price: routing, plus the hub's stated fee. */
   const feeCap = maxFee + hubFee;
   const quoteRefusal = limit.check(Array<number>(mostPaid).fill(price), prepaid ? hubFee : feeCap);

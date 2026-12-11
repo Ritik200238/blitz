@@ -198,6 +198,54 @@ export const HIDDEN_CHECK_EVERY = 5; // about 1 task in 5 is a hidden check (our
 export const MAJORITY_WORKERS = 3; // tasks checked by agreement ask 3 workers
 export const MAJORITY_MAX_WORKERS = 5; // no majority after 3 -> ask up to 5, then stop
 
+// ---- "Buy until sure" (Toloka's "dynamic overlap"; the maths is the one-coin Dawid-Skene model, as in
+// Toloka's open library crowd-kit). The AI names how sure it must be; we ask one more person only while the
+// answers so far are not that sure, and stop at the budget. ----
+export const CONFIDENCE_RULES = {
+  /** needConfidence must be inside this range. Above 0.99 no number of people is honestly enough. */
+  min: 0.6,
+  max: 0.99,
+  /** The most people ever asked for one question, whatever the budget (our choice). */
+  maxWorkers: 7,
+  /** A number question has no fixed list of answers: wrong answers are treated as spread over this many. */
+  numberClasses: 10,
+} as const;
+/** How a person's skill is worked out (checks/skill.ts). All "our choice", tested in engine/tests/checks. */
+export const SKILL_RULES = {
+  /** Where everyone starts before there is any evidence at all. */
+  startMean: 0.75,
+  /** How many answers' worth the starting point weighs: the crowd's, then one person's. */
+  crowdWeight: 10,
+  personWeight: 5,
+  /** No one person adds more than this many answers' worth to the crowd's number for a kind of task. */
+  crowdPerPerson: 5,
+  /** An agreed (or outvoted) answer is weaker proof than a hidden check with a known answer. */
+  agreementWeight: 0.5,
+  /** No skill is ever taken as lower or higher than this: nobody is treated as noise, nobody as certain. */
+  min: 0.55,
+  max: 0.97,
+} as const;
+/** An answer given faster than a person can read the task does not count (Toloka's "fast responses" rule). */
+export const TOO_FAST = {
+  /** Floor: this much, plus a little per character of the question and its context. */
+  baseMs: 1000,
+  perCharMs: 15,
+  /** Blocked after this many too-fast answers among the last `window` answers. */
+  blockAfter: 3,
+  window: 10,
+} as const;
+/** One line of "your skills" on the earnings page. */
+export interface SkillView {
+  /** yes_no | choice | number | photo */
+  kind: AnswerType | 'photo';
+  /** null: tasks in any language. */
+  language: LanguageCode | null;
+  /** Checked answers this is based on (hidden checks and agreed answers). */
+  checked: number;
+  /** Our estimate that this person's next answer of this kind is right, 0-100. */
+  percent: number;
+}
+
 // ---- Trust levels (PRD feature 5; Mechanical Turk approval rate, Toloka skills) ----
 /** Good work opens better-paid tasks. A level needs both enough passed answers and a high enough share passed. */
 export const TRUST_LEVELS = [
@@ -293,6 +341,8 @@ export interface WorkerView {
   blockedReason: string | null;
   trust: { seen: number; correct: number; percent: number | null };
   level: LevelView;
+  /** Accuracy per kind of task and language, best known first. Empty until the first checked answer. */
+  skills: SkillView[];
   earnings: EarningsView;
   /** Payments waiting for the pay line to be ready. */
   queuedPayments: number;
@@ -546,6 +596,18 @@ export interface AskReq {
   maxPrice: number;
   /** 1 (default) or 3 (majority wins). */
   workers?: 1 | 3;
+  /** "Buy until sure": how sure the answer must be (CONFIDENCE_RULES.min to max, for example 0.9). People are asked
+   *  one after another until the answers so far are that sure, or the budget is used up. Not together with workers. */
+  needConfidence?: number;
+  /** With needConfidence: the most the whole question may cost, our fee included. Default: maxPrice for the most
+   *  people we ever ask. Refused with 422 if it does not cover one person. */
+  maxBudget?: number;
+  /** A retried call with the same key (8-80 letters, digits, - or _) gets the first call's question back: no
+   *  second question, no second payment. */
+  idempotencyKey?: string;
+  /** true: nothing is asked and nothing is paid. The reply says what the question would cost and how long it
+   *  usually takes (AskPreviewRes). */
+  dryRun?: boolean;
   /** The AI's own guess. Never shown to the worker. Shown next to the human's answer on the receipt. */
   guess?: AnswerValue;
   /** The coin the AI pays in (its pay line's coin). Absent means CKB, as before coins existed. Refused with
@@ -563,16 +625,36 @@ export interface AskReq {
   near?: NearPlace;
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
-export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate }
+/** needConfidence and maxWorkers only for a "buy until sure" question; workers is then the fewest people it can
+ *  take. fee: our fee per paid answer, in units (0 when none). repeat: an earlier call with this idempotencyKey. */
+export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate; needConfidence?: number; maxWorkers?: number; fee?: number; repeat?: true }
+/** POST /api/ask with dryRun: true. Amounts in units of the pay coin. */
+export interface AskPreviewRes {
+  dryRun: true;
+  coin: CoinId;
+  /** What one person is paid, and our fee on top of it. */
+  price: number;
+  fee: number;
+  /** The fewest and the most people this question can take. */
+  minWorkers: number;
+  maxWorkers: number;
+  /** price + fee, times minWorkers and maxWorkers. */
+  minCost: number;
+  maxCost: number;
+  /** People online now who could take exactly this question (language, kind). */
+  estimate: AskEstimate;
+}
 /** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement.
  *  GET /api/ask/:id/photo/:receiptId -> the photo (image/jpeg) of one paid answer, for the AI that asked. */
 export type AskStatusRes =
   | { status: 'waiting'; answers: number; needed: number }
-  | { status: 'payment_required'; offers: Offer[]; total: number }
+  // confidence (0-1) and asked only for a "buy until sure" question: how sure the answers are, from how many people.
+  // confidenceReached false: the budget ran out first; the answer is the best one, with its real confidence.
+  | { status: 'payment_required'; offers: Offer[]; total: number; confidence?: number; confidenceReached?: boolean; asked?: number }
   // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
   // photos and distances: for a prepaid question, each answer's photo SHA-256 and rounded distance from the place
   // (null when none), same order as answers.
-  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; prepaid?: true }
+  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; prepaid?: true; confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number }
   | { status: 'expired' }
   | { status: 'no_agreement' };
 /** GET /api/prepaid. Amounts in the pay coin's smallest unit. */

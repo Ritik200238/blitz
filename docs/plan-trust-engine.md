@@ -84,7 +84,13 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
 ## Order
 
 0 → A1 → A2 → A3 → B1 → A4 → A5 → B3 → B2 → B6 → B7 → C1 → C2 → B4 → B5 → C3 → C4 → D1 → D2.
-Then AUDIT (is everything here done and right), then TEST live in the pay coin, then a separate reviewer.
+Then, added by the owner on 11 Dec:
+
+1. **AUDIT**: is everything here done, and done right.
+2. **QA as a real user**: walk the product as a new person and as an AI builder, in a real browser, and fix what hurts.
+3. **POLISH**: study the best-polished products in the world first, write down what they do, then bring ours to that level.
+
+Then TEST live in the pay coin, then a separate reviewer.
 
 ## Not in this plan, on purpose
 

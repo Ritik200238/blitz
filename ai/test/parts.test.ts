@@ -7,6 +7,7 @@ import { acceptAnswer, looksLikeLockedAnswer, secretMatchesHash, unlock } from '
 import type * as Mine from '../src/wire.ts';
 import type * as Theirs from '../../engine/src/contract.ts';
 import { lockPayload } from './fakes.ts';
+import { ckbText, setMoneyUnit } from '../src/words.ts';
 
 const CKB = 100_000_000;
 const hex = (b: Uint8Array) => `0x${Buffer.from(b).toString('hex')}`;
@@ -111,5 +112,18 @@ describe('the spending limit', () => {
     expect(ckb(3)).toBe(300_000_000);
     expect(() => ckb('1.123456789')).toThrow();
     expect(() => ckb('-1')).toThrow();
+  });
+});
+
+describe('amounts in words', () => {
+  it('writes every amount out in full, the smallest unit too', () => {
+    setMoneyUnit('cwbtc');
+    expect(ckbText(1)).toBe('0.00000001 cWBTC'); // plain division printed "1e-8 cWBTC"
+    expect(ckbText(300)).toBe('0.000003 cWBTC');
+    expect(ckbText(301)).toBe('0.00000301 cWBTC');
+    expect(ckbText(0)).toBe('0 cWBTC');
+    setMoneyUnit('ckb');
+    expect(ckbText(300_000_000)).toBe('3 CKB');
+    expect(ckbText(5_000_000)).toBe('0.05 CKB');
   });
 });

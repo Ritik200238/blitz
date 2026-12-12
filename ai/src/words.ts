@@ -20,8 +20,15 @@ export const moneySymbol = (): string => SYMBOL[unit];
 /** One plain sentence on what the money is. */
 export const moneyNote = (): string => NOTE[unit];
 
-/** 300000000 -> "3 CKB", 300 -> "0.000003 cWBTC": an amount in the smallest unit, in the coin set above. */
-export const ckbText = (units: number | undefined): string => `${(units ?? 0) / SHANNONS_PER_CKB} ${SYMBOL[unit]}`;
+/**
+ * 300000000 -> "3 CKB", 300 -> "0.000003 cWBTC", 1 -> "0.00000001 cWBTC": an amount in the smallest unit, in the coin
+ * set above. Written out in full: plain division would print 1 unit as "1e-8".
+ */
+export const ckbText = (units: number | undefined): string => {
+  const whole = (units ?? 0) / SHANNONS_PER_CKB;
+  const text = Number.isInteger(whole) ? String(whole) : whole.toFixed(8).replace(/0+$/, '');
+  return `${text} ${SYMBOL[unit]}`;
+};
 export const moneyText = ckbText;
 
 /** " 3 people online now, usually answered in about 12 s." Empty when the server sent no estimate. */

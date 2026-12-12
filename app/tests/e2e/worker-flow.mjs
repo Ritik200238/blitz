@@ -53,6 +53,7 @@ async function answerShown(page) {
   return { question: row.question.slice(0, 60), type: row.answer_type, known };
 }
 
+if (process.env.E2E_BROWSER && !['webkit', 'chromium'].includes(process.env.E2E_BROWSER)) throw new Error(`E2E_BROWSER must be webkit or chromium, not ${process.env.E2E_BROWSER}`);
 const ENGINE = process.env.E2E_BROWSER === 'webkit' ? webkit : chromium;
 const DEVICE = process.env.E2E_DEVICE ? devices[process.env.E2E_DEVICE] : null;
 if (process.env.E2E_DEVICE && !DEVICE) throw new Error(`No Playwright device called ${process.env.E2E_DEVICE}`);

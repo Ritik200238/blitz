@@ -233,6 +233,7 @@ describe('inside: pay lines', () => {
     const demo = addWorker({ is_demo: 1 });
     const judge = addWorker({ judge_code: code });
     const stranger = '03' + 'd4'.repeat(32);
+    const publicNode = '02' + 'b6'.repeat(32);
     const fundingTx = 'ab'.repeat(32);
     wallets.channels = [
       { pubkey: worker.pubkey, local: 150 * 1e8, remote: 100 * 1e8, outpoint: `0x${fundingTx}00000000` },
@@ -240,6 +241,7 @@ describe('inside: pay lines', () => {
       { pubkey: judge.pubkey, local: 250 * 1e8, remote: 0, state: 'AwaitingChannelReady', outpoint: null },
       { pubkey: AI_PUBKEY, local: 0, remote: 500 * 1e8 },
       { pubkey: stranger, local: 10 * 1e8, remote: 10 * 1e8, state: 'ShuttingDown' },
+      { pubkey: publicNode, local: 9 * 1e8, remote: 1 * 1e8, isPublic: true },
     ];
     wallets.peers = [worker.pubkey, AI_PUBKEY];
 
@@ -248,7 +250,7 @@ describe('inside: pay lines', () => {
     expect(r.message).toBeNull();
     expect(r.server).toMatchObject({ walletId: HUB_PUBKEY, shortId: `${HUB_PUBKEY.slice(0, 8)}…${HUB_PUBKEY.slice(-4)}`, version: '0.10.1', connectedWallets: 2 });
     expect(r.server!.links[0].url).toMatch(/\/address\/ckt1/);
-    expect(r.totals).toEqual({ payLines: 5, ready: 3, ours: 250 * 1e8, theirs: 750 * 1e8 });
+    expect(r.totals).toEqual({ payLines: 6, ready: 4, ours: 259 * 1e8, theirs: 751 * 1e8 });
 
     const by = (pubkey: string) => r.payLines.find((l) => l.shortPeerId === `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`)!;
     expect(by(worker.pubkey)).toMatchObject({ kind: 'worker', isDemo: false, isJudge: false, state: 'ready', rawState: 'ChannelReady', ours: 150 * 1e8, theirs: 100 * 1e8, connected: true, source: 'wallet' });
@@ -257,8 +259,10 @@ describe('inside: pay lines', () => {
     expect(by(judge.pubkey)).toMatchObject({ kind: 'worker', isJudge: true, state: 'opening', links: [] });
     expect(by(AI_PUBKEY)).toMatchObject({ kind: 'ai', isDemo: true, state: 'ready', theirs: 500 * 1e8, connected: true });
     expect(by(stranger)).toMatchObject({ kind: 'other', isDemo: false, state: 'closing' });
+    // Our hub's public channel to a node we do not run (the route to the public network) is named as such.
+    expect(by(publicNode)).toMatchObject({ kind: 'public', isDemo: false, state: 'ready' });
     // Ready pay lines come first.
-    expect(r.payLines.slice(0, 3).every((l) => l.state === 'ready')).toBe(true);
+    expect(r.payLines.slice(0, 4).every((l) => l.state === 'ready')).toBe(true);
     // No full wallet id of a worker in the answer.
     const text = JSON.stringify(r);
     for (const full of [worker.pubkey, demo.pubkey, judge.pubkey]) expect(text).not.toContain(full);

@@ -46,7 +46,7 @@ function totalsOf(lines: PayLineView[], live: boolean): InsidePayLinesRes['total
 function fromWallet(c: RpcChannel, workers: Map<string, WorkerLite>, demoAi: string | null, connected: Set<string> | null): PayLineView {
   const peer = normPubkey(c.pubkey ?? '');
   const worker = workers.get(peer);
-  const kind: PayLineView['kind'] = worker ? 'worker' : demoAi && peer === demoAi ? 'ai' : 'other';
+  const kind: PayLineView['kind'] = worker ? 'worker' : demoAi && peer === demoAi ? 'ai' : c.is_public ? 'public' : 'other';
   return {
     shortPeerId: shortId(peer),
     kind,

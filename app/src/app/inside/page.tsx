@@ -130,7 +130,7 @@ const STATE_LOOK: Record<PayLineView['state'], string> = {
   ready: 'bg-money-soft text-money', opening: 'bg-wait-soft text-wait', closing: 'bg-wait-soft text-wait',
   closed: 'bg-sunk text-ink-2', failed: 'bg-bad-soft text-bad', unknown: 'bg-sunk text-ink-2',
 };
-const KIND_WORDS: Record<PayLineView['kind'], string> = { worker: 'Worker', ai: 'AI', other: 'Other wallet' };
+const KIND_WORDS: Record<PayLineView['kind'], string> = { worker: 'Worker', ai: 'AI', public: 'Public Fiber node', other: 'Other wallet' };
 
 function PayLines({ data }: { data: InsidePayLinesRes }) {
   return (

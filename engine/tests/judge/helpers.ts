@@ -27,6 +27,7 @@ export interface FakeChannel {
   remote?: number;
   outpoint?: string | null;
   failure?: string | null;
+  isPublic?: boolean;
 }
 export interface FakeWallets {
   hubUp: boolean;
@@ -75,7 +76,7 @@ export function installFakeWallets(): FakeWallets {
       return ok({
         channels: state.channels.map((c, i) => ({
           channel_id: '0x' + String(i + 1).padStart(64, '0'),
-          is_public: false, is_acceptor: false,
+          is_public: c.isPublic ?? false, is_acceptor: false,
           channel_outpoint: c.outpoint === undefined ? '0x' + String(i + 1).padStart(64, 'e') + '00000000' : c.outpoint,
           pubkey: c.pubkey,
           state: { state_name: c.state ?? 'ChannelReady' },

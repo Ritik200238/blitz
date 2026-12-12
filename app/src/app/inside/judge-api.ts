@@ -133,7 +133,8 @@ export interface InsideFeedRes {
   lastId: number;
 }
 
-export type PayLineKind = 'worker' | 'ai' | 'other';
+/** 'public': a public channel to a Fiber node we do not run, our route to and from the public network. */
+export type PayLineKind = 'worker' | 'ai' | 'public' | 'other';
 
 export interface PayLineView {
   shortPeerId: string;

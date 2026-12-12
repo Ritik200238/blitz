@@ -360,7 +360,7 @@ describe('admin: budget (read-only numbers)', () => {
   });
 
   it('counts only plain CKB when it says how many more people we can afford', async () => {
-    config.FUNDING_PRIVATE_KEY = '0xd00c06bfd800d27397002dca6fb0993d5ba6399b4238b2f29ee9deb97593d2bc';
+    config.FUNDING_PRIVATE_KEY = '0xd00c06bfd800d27397002dca6fb0993d5ba6399b4238b2f29ee9deb97593d2bc'; // the public devnet test key above. secret-scan: allow
     // 10 000 CKB in total, but only 400 of it is plain: the rest sits inside token cells and cannot fund a pay line.
     wallets.chainBalance = 10_000 * 1e8;
     wallets.chainPlainBalance = 400 * 1e8;

@@ -2,12 +2,14 @@
 // real browser wallet, practice money. Answers the test task and hidden checks correctly by reading the
 // known answers from the engine's database (a test-only shortcut: a real worker just knows them).
 // Usage (from app/): node tests/e2e/worker-flow.mjs [baseUrl] [paidTasks]
+// E2E_BROWSER=webkit runs it in Safari's engine; E2E_DEVICE="iPhone 15" (any Playwright device name) gives that
+// phone's screen, touch and user agent. Default: Chromium on a desktop window.
 // Writes JSON lines and screenshots to tests/e2e/results/ (git-ignored).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, webkit, devices } from 'playwright';
 import { readLikeAPerson } from './pace.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -51,7 +53,11 @@ async function answerShown(page) {
   return { question: row.question.slice(0, 60), type: row.answer_type, known };
 }
 
-const ctx = await chromium.launchPersistentContext(path.join(out, 'profile-' + Date.now()), { headless: true, viewport: { width: 1280, height: 800 } });
+const ENGINE = process.env.E2E_BROWSER === 'webkit' ? webkit : chromium;
+const DEVICE = process.env.E2E_DEVICE ? devices[process.env.E2E_DEVICE] : null;
+if (process.env.E2E_DEVICE && !DEVICE) throw new Error(`No Playwright device called ${process.env.E2E_DEVICE}`);
+const ctx = await ENGINE.launchPersistentContext(path.join(out, 'profile-' + Date.now()), { headless: true, ...(DEVICE ?? { viewport: { width: 1280, height: 800 } }) });
+log('browser', { engine: process.env.E2E_BROWSER ?? 'chromium', device: process.env.E2E_DEVICE ?? 'desktop' });
 const page = ctx.pages()[0] ?? await ctx.newPage();
 page.on('console', (m) => { if (m.type() === 'error') log('console.error', { text: m.text().slice(0, 300) }); });
 try {

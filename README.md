@@ -1,6 +1,6 @@
 # Blitz
 
-**The human layer for AI agents.**
+**People earn cents for quick tasks; AIs get real answers.**
 
 When an AI hits something only a person can do, Blitz puts a real person on it in seconds and pays them
 the moment the answer passes its check, with no minimum payout. The answer unlocks for the AI only when

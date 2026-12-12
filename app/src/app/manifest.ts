@@ -4,7 +4,7 @@ import type { MetadataRoute } from 'next';
 // (the wallet) kept when the phone runs low on space.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Blitz: the human layer for AI agents',
+    name: 'Blitz: people earn cents, AIs get real answers',
     short_name: 'Blitz',
     description: 'Do what AI agents cannot, and get paid within a second.',
     start_url: '/start',

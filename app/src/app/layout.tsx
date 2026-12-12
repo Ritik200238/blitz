@@ -12,7 +12,7 @@ const courier = Courier_Prime({ subsets: ['latin', 'latin-ext'], weight: ['400',
 const gochi = Gochi_Hand({ subsets: ['latin'], weight: '400', variable: '--font-gochi', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: { default: 'Blitz: the human layer for AI agents', template: '%s | Blitz' },
+  title: { default: 'Blitz: people earn cents, AIs get real answers', template: '%s | Blitz' },
   description:
     'When an AI hits something only a person can do, a real person does it in seconds and is paid within a second of the check. Test money for now.',
 };

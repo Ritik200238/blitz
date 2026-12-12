@@ -57,7 +57,8 @@ const say = (s) => console.log(s);
 const step = (n, s) => say(`\n${n}. ${s}`);
 
 if (process.argv.includes('--stop')) {
-  say(ownedPid(pidFile) ? `stopped: ${await stopOwned(pidFile)}` : 'the outside node is not running');
+  const r = ownedPid(pidFile) ? await stopOwned(pidFile) : null;
+  say(!r ? 'the outside node is not running' : r.stopped ? `stopped the outside node (PID ${r.pid})` : `could not stop it: ${r.reason}`);
   process.exit(0);
 }
 

@@ -34,12 +34,14 @@ const fundingLinks = (outpoint: string | null): ExplorerLink[] => compact([txLin
 
 function totalsOf(lines: PayLineView[], live: boolean): InsidePayLinesRes['totals'] {
   const ready = lines.filter((l) => l.state === 'ready');
+  // Money in our public channel can only go to that public node, so it is not "ready to pay out" to anyone here.
+  const payable = ready.filter((l) => l.kind !== 'public');
   return {
     payLines: lines.length,
     ready: ready.length,
     // Totals in the pay coin only: amounts in different coins cannot be added.
-    ours: live ? ready.filter((l) => l.coin === PAY.id).reduce((sum, l) => sum + (l.ours ?? 0), 0) : null,
-    theirs: live ? ready.filter((l) => l.coin === PAY.id).reduce((sum, l) => sum + (l.theirs ?? 0), 0) : null,
+    ours: live ? payable.filter((l) => l.coin === PAY.id).reduce((sum, l) => sum + (l.ours ?? 0), 0) : null,
+    theirs: live ? payable.filter((l) => l.coin === PAY.id).reduce((sum, l) => sum + (l.theirs ?? 0), 0) : null,
   };
 }
 

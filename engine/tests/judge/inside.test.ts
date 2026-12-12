@@ -250,7 +250,8 @@ describe('inside: pay lines', () => {
     expect(r.message).toBeNull();
     expect(r.server).toMatchObject({ walletId: HUB_PUBKEY, shortId: `${HUB_PUBKEY.slice(0, 8)}…${HUB_PUBKEY.slice(-4)}`, version: '0.10.1', connectedWallets: 2 });
     expect(r.server!.links[0].url).toMatch(/\/address\/ckt1/);
-    expect(r.totals).toEqual({ payLines: 6, ready: 4, ours: 259 * 1e8, theirs: 751 * 1e8 });
+    // The public channel is counted as a line, but its money is not ready to pay anyone here.
+    expect(r.totals).toEqual({ payLines: 6, ready: 4, ours: 250 * 1e8, theirs: 750 * 1e8 });
 
     const by = (pubkey: string) => r.payLines.find((l) => l.shortPeerId === `${pubkey.slice(0, 8)}…${pubkey.slice(-4)}`)!;
     expect(by(worker.pubkey)).toMatchObject({ kind: 'worker', isDemo: false, isJudge: false, state: 'ready', rawState: 'ChannelReady', ours: 150 * 1e8, theirs: 100 * 1e8, connected: true, source: 'wallet' });

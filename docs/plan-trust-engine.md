@@ -86,11 +86,11 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
   pay line that reserve is the capacity of the person's own token cell, so their wallet still needs CKB first.
   One-way only stops payments flowing back, which never happens on our pay lines anyway. Kept today's way.
 - **D2. One payment through the public network.** An outside node pays a worker through a public Nervos node,
-  with the hashes in the README. **Status 11 Dec: not done yet.** Found so far: the public testnet graph our hub
-  sees has 104 nodes and 500 public channels, 8 of them in cWBTC, so a route exists in principle. The open
-  problem is the last public hop: a channel our hub opens is funded only on our side, so it cannot carry a
-  payment TO our hub until a payment has first moved some balance to the other side. Every pay line to a person
-  stays private either way.
+  with the hashes in the README. **Done 12 Dec, live** (`ops/public-route.mjs`; hashes in the README, "What is real"). A
+  fresh node with no line to our hub, only a channel to CkbaNode-1 (a public v0.11.0-rc2 node we do not run),
+  paid a real answer 3 times with the unchanged AI kit, in 1.6 to 2.2 s. The last-hop problem was solved the
+  plain way: our hub opened a public channel to that node and moved 100,000 test points to its side with a
+  keysend, which is all it can pass on to us (about 330 answers). Every pay line to a person stays private.
 
 ## Part E. Everything RentAHuman offers (owner's call, 11 Dec: "everything RentAHuman offers should be in us")
 

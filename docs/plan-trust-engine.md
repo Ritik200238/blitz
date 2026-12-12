@@ -88,7 +88,8 @@ It was found down on 11 Dec. Restart it, find out why it stopped, fix the cause.
 - **D2. One payment through the public network.** An outside node pays a worker through a public Nervos node,
   with the hashes in the README. **Done 12 Dec, live** (`ops/public-route.mjs`; hashes in the README, "What is real"). A
   fresh node with no line to our hub, only a channel to CkbaNode-1 (a public v0.11.0-rc2 node we do not run),
-  paid a real answer 3 times with the unchanged AI kit, in 1.6 to 2.2 s. The last-hop problem was solved the
+  paid for an answer 4 times with the unchanged AI kit, in 1.7 to 2.2 s (as our demo AI; the answers came
+  from the labelled demo robot, since nobody was online: the route is what this proves). The last-hop problem was solved the
   plain way: our hub opened a public channel to that node and moved 100,000 test points to its side with a
   keysend, which is all it can pass on to us (about 330 answers). Every pay line to a person stays private.
 

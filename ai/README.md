@@ -54,7 +54,7 @@ How it compares with asking 3 people, including where it loses, is in the main R
 
 | | Own node (default when one is set up) | Prepaid key (just a key) |
 | --- | --- | --- |
-| What you run | your own Fiber node with a pay line to Blitz, or only a channel to a public node that reaches our hub (checked live 12 Dec through one public testnet node: `ops/public-route.mjs`) | nothing: only `BLITZ_API_KEY` |
+| What you run | your own Fiber node with a pay line to Blitz, or only a channel to a public node that reaches our hub. Checked live 12 Dec in cWBTC through one public testnet node, CkbaNode-1 (`ops/public-route.mjs`); the room that node has toward our hub is 100,000 test points, shared by every payer coming that way, and we top it up by hand | nothing: only `BLITZ_API_KEY` |
 | Who pays the worker | your node, invoice by invoice | Blitz's hub, from your prepaid balance |
 | The answer | locked until your payment's secret opens it | comes back in the reply |
 | Trust | none needed: you only pay for answers you can open | you trust Blitz with the balance and the answer |

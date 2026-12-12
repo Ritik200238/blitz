@@ -6,17 +6,21 @@
 // The payer is our normal AI kit (ai/src/cli.ts), unchanged, pointed at the outside node with AI_RPC_URL. It
 // finds the route by itself: send_payment with the invoice and the last-hop hint Blitz hands every payer.
 //
-// Steps. Each one checks first and skips what is already done, so running it again is safe:
+// Steps. Each one checks first and skips what is already done (a channel still opening counts as there), so running
+// it again does not open a second channel or send a second top-up while one is on its way:
 //   1. The outside node: ops/nodes/outside (RPC 127.0.0.1:8497, P2P 8498), a fresh random key, the same
 //      official testnet config as our other nodes. Started in the background (stop: node public-route.mjs --stop).
 //   2. Coins for it: CKB from our funding wallet, cWBTC from the public cWBTC faucet (one claim per address).
 //   3. Our hub opens a PUBLIC cWBTC channel to the public node, then moves a small amount to the public node's
 //      side with a keysend. A channel we open holds money only on our side, so the public node cannot forward
 //      anything to us until it has some. That is "inbound liquidity": on mainnet it is bought, or the other
-//      node opens the channel. Here it is a few test points (no value).
+//      node opens the channel. Here it is 100,000 test points (no value), topped up again by a run that finds
+//      less than half of it left. Before opening, it checks that our hub keeps enough plain CKB and cWBTC for
+//      people's pay lines, and it never locks more than 20 cWBTC in this channel.
 //   4. The outside node opens its own channel to the public node (private: a payer does not need to be public).
-//   5. It asks a real yes/no question with the kit, pays the worker who answers, and prints the route its node
-//      reports (get_payment routers), every hash, and what it paid in fees.
+//   5. It asks a yes/no question with the kit (as our demo AI, from ai/.env), pays whoever answers (with nobody
+//      online that is our labelled demo robot), and prints the hashes, the fees, and the route as the balances
+//      on both sides show it (fnn v0.10.1's get_payment lists no route for a finished payment).
 //
 //   node public-route.mjs              all steps
 //   node public-route.mjs --stop       stop the outside node
@@ -31,7 +35,7 @@ import { nodesDir, fnnExe, opsEnvFile, rpcUrl, repoRoot } from './lib/paths.mjs'
 import { readEnv } from './lib/env.mjs';
 import { renderNodeConfig, newCkbKeyHex } from './lib/node-config.mjs';
 import { ownedPid, startDetached, portInUse, stopOwned } from './lib/proc.mjs';
-import { fiber, answers, sleep, hex, strip0x, samePubkey, isReady, channelsWith, onchainCkb, hasPeer } from './lib/rpc.mjs';
+import { fiber, answers, sleep, hex, strip0x, samePubkey, isReady, channelsWith, onchainCkb, hasPeer, ckbRpc } from './lib/rpc.mjs';
 import { addressOfLock, fundingWallet, sendCkb, waitCommitted } from './lib/wallet.mjs';
 import { COINS, channelInCoin, onchainToken, coinText } from './lib/coins.mjs';
 
@@ -46,10 +50,17 @@ const HUB = rpcUrl('hub');
 const flag = (name, fallback) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=') ?? fallback;
 const VIA = flag('via', '0x02b6d4e3ab86a2ca2fad6fae0ecb2e1e559e0b911939872a90abdda6d20302be71@/ip4/18.162.235.225/tcp/8119/p2p/QmXen3eUHhywmutEzydCsW4hXBoeVmdET2FJvMX69XJ1Eo');
 const [VIA_PUBKEY, VIA_ADDRESS] = [VIA.slice(0, VIA.indexOf('@')), VIA.slice(VIA.indexOf('@') + 1)];
-// Points moved to the public node's side of our hub's channel: about 300 yes/no answers' worth.
+// Points moved to the public node's side of our hub's channel: about 330 yes/no answers' worth.
 const INBOUND_UNITS = BigInt(flag('inbound', '100000'));
 // The outside node needs CKB for its channel's own cell (about 185) plus change and fees.
 const OUTSIDE_CKB = 400;
+// Never lock more than this in one channel to the public node, whatever amount it asks for.
+const MAX_FUNDING_UNITS = 2_000_000_000n; // 20 cWBTC
+// Our hub must keep this much plain CKB after opening (the engine pauses new pay lines below 250: onboarding.ts
+// HUB_NEEDS_PLAIN_CKB), plus about 200 for this channel's own cell and fee.
+const HUB_KEEPS_PLAIN_CKB = 250 + 200;
+// And this much cWBTC on top of the channel, for people's pay lines.
+const HUB_KEEPS_UNITS = 1_000_000_000n; // 10 cWBTC
 const pidFile = path.join(DIR, 'fnn.pid');
 const logFile = path.join(DIR, 'node.log');
 
@@ -57,8 +68,8 @@ const say = (s) => console.log(s);
 const step = (n, s) => say(`\n${n}. ${s}`);
 
 if (process.argv.includes('--stop')) {
-  const r = ownedPid(pidFile) ? await stopOwned(pidFile) : null;
-  say(!r ? 'the outside node is not running' : r.stopped ? `stopped the outside node (PID ${r.pid})` : `could not stop it: ${r.reason}`);
+  const r = await stopOwned(pidFile);
+  say(r.stopped ? `stopped the outside node (PID ${r.pid})` : `the outside node: ${r.reason}`);
   process.exit(0);
 }
 
@@ -90,8 +101,8 @@ say(`  pubkey ${strip0x(outside.pubkey)}\n  address ${outsideAddress}`);
 // ---------------------------------------------------------------------------------------------------------------
 step(2, 'Coins for the outside node');
 const outsideChannel = async () => (await channelsWith(RPC, VIA_PUBKEY)).find((c) => channelInCoin(c, COIN));
-if (await outsideChannel()) {
-  say('  skipped: it already has a channel');
+if (await findToVia(RPC, false)) {
+  say('  skipped: it already has a channel (ready or opening)');
 } else {
   if ((await onchainCkb(outsideLock)) < OUTSIDE_CKB) {
     const { signer } = await fundingWallet();
@@ -118,28 +129,64 @@ async function connectVia(url) {
   if (!(await hasPeer(url, VIA_PUBKEY))) throw new Error(`could not connect to the public node ${VIA_ADDRESS}`);
 }
 
+/** All pages of a graph list (graph_nodes / graph_channels), following last_cursor. */
+async function graphAll(url, method, key) {
+  const all = [];
+  let after;
+  for (let page = 0; page < 100; page++) {
+    const r = await fiber(url, method, { limit: '0x1f4', ...(after ? { after } : {}) });
+    all.push(...(r[key] ?? []));
+    if (!r[key]?.length || r[key].length < 500 || !r.last_cursor) break;
+    after = r.last_cursor;
+  }
+  return all;
+}
+
 /** The amount the public node accepts a cWBTC channel from (its auto_accept_amount), never below 10 cWBTC. */
 async function viaMinimum() {
-  const { nodes } = await fiber(HUB, 'graph_nodes', { limit: '0x3e8' });
-  const node = nodes.find((n) => samePubkey(n.pubkey, VIA_PUBKEY));
+  const node = (await graphAll(HUB, 'graph_nodes', 'nodes')).find((n) => samePubkey(n.pubkey, VIA_PUBKEY));
   const cfg = node?.udt_cfg_infos?.find((u) => strip0x(u.script.args) === strip0x(COIN.udt.args));
   if (!cfg) throw new Error('the public node does not list cWBTC among the tokens it accepts');
+  if (cfg.auto_accept_amount == null) throw new Error('the public node does not accept cWBTC channels by itself (no auto_accept_amount)');
   const min = BigInt(cfg.auto_accept_amount);
+  if (min > MAX_FUNDING_UNITS) throw new Error(`the public node wants at least ${coinText(min)} cWBTC per channel; this script locks at most ${coinText(MAX_FUNDING_UNITS)}`);
   return min > 1_000_000_000n ? min : 1_000_000_000n;
 }
 
+/**
+ * A cWBTC channel from `url` to the public node: ready, or still opening. fnn v0.10.1 lists a channel we opened
+ * only once the other side has answered; before that it is in list_channels({ only_pending: true }) only
+ * (open-ai-channel.mjs looks there too). An open that failed for good does not count.
+ */
+async function findToVia(url, isPublic) {
+  const mine = (c) => samePubkey(c.pubkey, VIA_PUBKEY) && channelInCoin(c, COIN) && (c.is_public ?? isPublic) === isPublic;
+  const open = (await channelsWith(url, VIA_PUBKEY)).filter(mine);
+  const pending = ((await fiber(url, 'list_channels', { only_pending: true }).catch(() => ({ channels: [] }))).channels ?? []).filter(
+    (c) => mine(c) && !c.failure_detail && !/closed/i.test(c.state?.state_name ?? ''),
+  );
+  return open.find(isReady) ?? open[0] ?? pending[0] ?? null;
+}
+
+/** Plain CKB (cells with no type and no data) under a lock: the only CKB that can fund a channel. */
+async function plainCkb(lock) {
+  const r = await ckbRpc('get_cells_capacity', [{ script: lock, script_type: 'lock', filter: { script_len_range: ['0x0', '0x1'], output_data_len_range: ['0x0', '0x1'] } }]);
+  return r ? Number(BigInt(r.capacity)) / 1e8 : 0;
+}
+
 /** Open a cWBTC channel from `url` to the public node (if there is none) and wait until it is ready. */
-async function channelToVia(url, label, isPublic) {
-  const find = async () => (await channelsWith(url, VIA_PUBKEY)).find((c) => channelInCoin(c, COIN) && (c.is_public ?? isPublic) === isPublic);
-  let ch = await find();
+async function channelToVia(url, label, isPublic, guard) {
+  let ch = await findToVia(url, isPublic);
   if (!ch) {
     await connectVia(url);
     const amount = await viaMinimum();
+    if (guard) await guard(amount);
     const r = await fiber(url, 'open_channel', { pubkey: VIA_PUBKEY, funding_amount: hex(amount), public: isPublic, funding_udt_type_script: COIN.udt, tlc_fee_proportional_millionths: '0x0' });
     say(`  ${label}: opening a ${isPublic ? 'public' : 'private'} ${coinText(amount)} cWBTC channel (${r.temporary_channel_id})`);
+  } else if (!isReady(ch)) {
+    say(`  ${label}: a channel is already opening (${ch.state?.state_name}); waiting for it instead of opening another`);
   }
-  for (let t0 = Date.now(); !((ch = await find()) && isReady(ch)); await sleep(5000)) {
-    if (Date.now() - t0 > 15 * 60_000) throw new Error(`${label}: the channel was not ready after 15 minutes (state ${ch?.state?.state_name ?? 'none'})`);
+  for (let t0 = Date.now(); !((ch = await findToVia(url, isPublic)) && isReady(ch)); await sleep(5000)) {
+    if (Date.now() - t0 > 15 * 60_000) throw new Error(`${label}: the channel was not ready after 15 minutes (state ${ch?.state?.state_name ?? 'none'}). Running this again waits for it; it does not open another`);
   }
   say(`  ${label}: ready. Funding transaction ${ch.channel_outpoint.slice(0, 66)}`);
   return ch;
@@ -147,12 +194,22 @@ async function channelToVia(url, label, isPublic) {
 
 step(3, 'Our hub: a public channel to the public node, with some balance on its side');
 await connectVia(HUB);
-let hubLine = await channelToVia(HUB, 'hub', true);
+let hubLine = await channelToVia(HUB, 'hub', true, async (amount) => {
+  const lock = hubInfo.default_funding_lock_script;
+  const [ckb, units] = [await plainCkb(lock), await onchainToken(lock, COIN)];
+  if (ckb < HUB_KEEPS_PLAIN_CKB) throw new Error(`our hub has ${ckb} plain CKB; it needs ${HUB_KEEPS_PLAIN_CKB} so people's pay lines keep opening`);
+  if (units < amount + HUB_KEEPS_UNITS) throw new Error(`our hub has ${coinText(units)} cWBTC; it needs ${coinText(amount + HUB_KEEPS_UNITS)} so people's pay lines keep opening`);
+});
+// A top-up still on its way shows as money in flight: wait for it rather than send a second one.
+for (let t0 = Date.now(); BigInt(hubLine.offered_tlc_balance ?? '0x0') > 0n; await sleep(2000)) {
+  if (Date.now() - t0 > 120_000) throw new Error('a payment on our hub\'s public channel is still in flight after 2 minutes; run this again later');
+  hubLine = (await channelsWith(HUB, VIA_PUBKEY)).find((c) => c.channel_id === hubLine.channel_id);
+}
 if (BigInt(hubLine.remote_balance) < INBOUND_UNITS / 2n) {
   const sent = await fiber(HUB, 'send_payment', { target_pubkey: VIA_PUBKEY, amount: hex(INBOUND_UNITS), keysend: true, udt_type_script: COIN.udt });
   let p = sent;
   for (let t0 = Date.now(); p.status !== 'Success' && p.status !== 'Failed' && Date.now() - t0 < 60_000; await sleep(500)) p = await fiber(HUB, 'get_payment', { payment_hash: sent.payment_hash });
-  if (p.status !== 'Success') throw new Error(`moving balance to the public node failed: ${p.failed_error ?? p.status}`);
+  if (p.status !== 'Success') throw new Error(`moving balance to the public node: ${p.failed_error ?? p.status} (${sent.payment_hash}). Running this again first waits for anything still in flight`);
   say(`  moved ${INBOUND_UNITS} points to the public node's side (keysend ${p.payment_hash})`);
   hubLine = (await channelsWith(HUB, VIA_PUBKEY)).find((c) => c.channel_id === hubLine.channel_id);
 }
@@ -164,8 +221,7 @@ if ((await channelsWith(RPC, hubInfo.pubkey)).length) throw new Error('the outsi
 
 // The outside node learns the hub's public channel from gossip. Wait until its graph has it.
 for (let t0 = Date.now(); ; await sleep(5000)) {
-  const { channels } = await fiber(RPC, 'graph_channels', { limit: '0x3e8' });
-  if (channels.some((c) => c.channel_outpoint === hubLine.channel_outpoint)) break;
+  if ((await graphAll(RPC, 'graph_channels', 'channels')).some((c) => c.channel_outpoint === hubLine.channel_outpoint)) break;
   if (Date.now() - t0 > 10 * 60_000) throw new Error("after 10 minutes the outside node's map of the network still does not show our hub's public channel");
 }
 say("  the outside node's map of the network shows our hub's public channel");

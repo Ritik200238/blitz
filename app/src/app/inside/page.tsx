@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ExplorerLink, FeedItem, FunnelGroup, FunnelRes, InsideFeedRes, InsidePayLinesRes, InsideSummaryRes, InsideWatcherRes, JudgeCodeCheckRes, PayLineView, SummaryWindow } from './judge-api';
 import { SiteHeader } from '@/components/site-header';
 import {
-  ANSWER_TYPE_WORDS, ApiFailure, BTN_PRIMARY, CARD, INPUT, LABEL, PILL, api, clock, pay, readAdminPassword, readJudgeCode, saveJudgeCode, seconds,
+  ANSWER_TYPE_WORDS, ApiFailure, BTN_PRIMARY, CARD, CODE_INPUT, LABEL, PILL, api, clock, pay, readAdminPassword, readJudgeCode, saveJudgeCode, seconds,
   type Access,
 } from './client';
 
@@ -207,7 +207,7 @@ function CodeGate({ onCode }: { onCode: (code: string) => void }) {
       {problem && <p className="rounded-control bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{problem}</p>}
       <div>
         <label className={LABEL} htmlFor="inside-code">Judge code</label>
-        <input id="inside-code" className={`${INPUT} font-mono uppercase`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" />
+        <input id="inside-code" className={CODE_INPUT} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" />
       </div>
       <button type="submit" className={BTN_PRIMARY} disabled={busy || !typed.trim()}>{busy ? 'Checking…' : 'Open the Inside view'}</button>
     </form>

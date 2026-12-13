@@ -100,5 +100,9 @@ export const BTN_PRIMARY = `${BTN} bg-brand text-on-brand hover:bg-brand-deep`;
 export const BTN_SECOND = `${BTN} bg-card text-ink hover:bg-sun`;
 export const BTN_DANGER = `${BTN} border-bad! bg-card text-bad shadow-[3px_3px_0_var(--bad)] hover:bg-bad-soft`;
 export const INPUT = 'h-11 w-full rounded-control border-2 border-ink bg-card px-3 text-base text-ink placeholder:text-ink-3';
+/** The judge code box. A whole code (24 letters) did not fit on a 320 px wide phone (iPhone SE: 250 px of
+ *  text in a 232 px box), so narrow screens get tighter letters and padding. The text stays 16 px: iPhones
+ *  zoom the page into any text box with smaller text. */
+export const CODE_INPUT = `${INPUT} font-mono uppercase max-[359px]:px-2 max-[359px]:tracking-tighter`;
 export const LABEL = 'mb-1 block text-sm font-medium text-ink-2';
 export const PILL = 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold';

@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import type { JudgeCodeCheckRes } from '../inside/judge-api';
-import { ApiFailure, BTN_PRIMARY, BTN_SECOND, CARD, INPUT, LABEL, api, ckb, readJudgeCode, saveJudgeCode } from '../inside/client';
+import { ApiFailure, BTN_PRIMARY, BTN_SECOND, CARD, CODE_INPUT, LABEL, api, ckb, readJudgeCode, saveJudgeCode } from '../inside/client';
 import { SiteHeader } from '@/components/site-header';
 
 type Phase =
@@ -63,7 +63,7 @@ export default function JudgePage() {
             {phase.problem && <p className="rounded-control bg-bad-soft px-3 py-2 text-sm text-bad" role="alert">{phase.problem}</p>}
             <div>
               <label className={LABEL} htmlFor="judge-code">Your judge code</label>
-              <input id="judge-code" className={`${INPUT} font-mono uppercase`} value={typed} onChange={(e) => setTyped(e.target.value)}
+              <input id="judge-code" className={CODE_INPUT} value={typed} onChange={(e) => setTyped(e.target.value)}
                 placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} />
               <p className="mt-1 text-sm text-ink-3">It is in the private link we sent with our entry.</p>
             </div>

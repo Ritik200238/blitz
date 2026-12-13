@@ -317,8 +317,9 @@ export default function InsidePage() {
             <p className="mt-1 max-w-2xl text-ink-2">Everything here is live and uses test money. This page can only look: nothing on it can pay, pause or change anything.</p>
           </div>
           <nav className="flex gap-4 text-sm font-medium text-ink-2" aria-label="Other pages">
-            <Link href="/tasks" className="underline underline-offset-2 hover:text-ink">Do tasks</Link>
-            <Link href="/ai" className="underline underline-offset-2 hover:text-ink">Be the AI</Link>
+            {/* 44 px tall, like every other control, so a thumb hits them (they were 20 px). */}
+            <Link href="/tasks" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-ink">Do tasks</Link>
+            <Link href="/ai" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-ink">Be the AI</Link>
           </nav>
         </header>
 

@@ -61,6 +61,14 @@ const ctx = await ENGINE.launchPersistentContext(path.join(out, 'profile-' + Dat
 log('browser', { engine: process.env.E2E_BROWSER ?? 'chromium', device: process.env.E2E_DEVICE ?? 'desktop' });
 const page = ctx.pages()[0] ?? await ctx.newPage();
 page.on('console', (m) => { if (m.type() === 'error') log('console.error', { text: m.text().slice(0, 300) }); });
+// E2E_WALLET_LOG=<file> keeps every console line from the page and from the wallet's own workers, with the time.
+if (process.env.E2E_WALLET_LOG) {
+  const walletLog = fs.createWriteStream(process.env.E2E_WALLET_LOG);
+  const keep = (from) => (m) => walletLog.write(`${new Date().toISOString()} ${from} ${m.type()} ${m.text().slice(0, 2000).replace(/\n/g, ' | ')}\n`);
+  page.on('console', keep('page'));
+  page.on('worker', (w) => { walletLog.write(`${new Date().toISOString()} worker-start ${w.url().slice(0, 120)}\n`); w.on('console', keep('worker')); w.on('close', () => walletLog.write(`${new Date().toISOString()} worker-closed ${w.url().slice(0, 120)}\n`)); });
+  page.on('crash', () => walletLog.write(`${new Date().toISOString()} PAGE CRASHED\n`));
+}
 try {
   await page.goto(BASE + '/');
   await shot(page, 'landing');
@@ -111,15 +119,20 @@ try {
     paid = Math.max(paid, db.prepare(`SELECT count(*) n FROM payments WHERE state = 'paid' AND worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1)`).get().n);
   }
   // Leave politely: a wallet that vanishes while a payment is on its way makes Fiber close the pay line by force
-  // after 30 s. Stay until nothing for this person is in flight (up to 45 s).
-  for (let i = 0; i < 45; i++) {
-    const open = db.prepare(`SELECT COUNT(*) n FROM payments WHERE state IN ('paying', 'invoiced', 'awaiting_invoice') AND worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1)`).get().n;
+  // after 30 s. Stay until nothing for this person is in flight (up to E2E_DRAIN_S seconds, 45 by default), and
+  // say how fast the pay that waited for the pay line comes in.
+  const drainS = Number(process.env.E2E_DRAIN_S ?? 45);
+  const mine = (states) => db.prepare(`SELECT COUNT(*) n FROM payments WHERE state IN (${states.map(() => '?').join(', ')}) AND worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1)`).get(...states).n;
+  for (let i = 0; i < drainS; i++) {
+    const open = mine(['paying', 'invoiced', 'awaiting_invoice', 'awaiting_channel']);
+    if (i % 5 === 0) log('drain', { paid: mine(['paid']), open });
     if (open === 0) break;
     await sleep(1000);
   }
   await page.goto(BASE + '/earnings'); await sleep(3000); await shot(page, 'earnings');
-  const pays = db.prepare(`SELECT pay_ms, amount, fee, state FROM payments ORDER BY created_at`).all();
-  log('done', { paidOnScreen: paid, answered, payments: pays });
+  // This person's payments only (all of them made this run).
+  const pays = db.prepare(`SELECT pay_ms, amount, fee, state FROM payments WHERE worker_id = (SELECT id FROM workers ORDER BY created_at DESC LIMIT 1) ORDER BY created_at`).all();
+  log('done', { paidOnScreen: paid, answered, paid: pays.filter((p) => p.state === 'paid').length, notPaid: pays.filter((p) => p.state !== 'paid').map((p) => p.state), payMs: pays.map((p) => p.pay_ms).filter((x) => x !== null) });
 } catch (e) {
   log('error', { message: String(e.message).slice(0, 500) });
   await shot(page, 'error').catch(() => {});

@@ -123,5 +123,7 @@ Live end-to-end runs after these changes (11 Dec, real Fiber payments on testnet
 - Cash out (`cash-out.mjs`): passed. "Cashed out" on screen after 65 s, the transfer committed on the CKB chain,
   and a fresh pay line opened 247 s later.
 
-Not checked yet (NOT VERIFIED): a real iPhone and a real Android phone; Safari on a Mac; dark mode (the site has
+Checked on 13 Dec in test browsers only: WebKit (the engine in Safari) as iPhone SE, iPhone 15 and a Mac
+window, and Chrome as a Pixel 7. That found and fixed a wallet freeze in WebKit and a judge-code box too
+narrow for an iPhone SE. Not checked yet (NOT VERIFIED): a real iPhone and a real Android phone; real Safari on a Mac; dark mode (the site has
 no dark theme: it is light only, on purpose).

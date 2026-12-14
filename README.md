@@ -75,11 +75,11 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
 - **Choose people:** anonymous profiles with measured skill per kind of task (`GET /api/people`), ask them with
   `only: [...]`, rate an answer 1-5, tip a person over Fiber.
 - **See everything a key did:** `/ai/questions` (every question, answer, confidence, cost) and the balance history.
-- **Written work, reviewed before pay** (built, **off by default**: `TEXT_TASKS=on`). People answer in their own
-  words; the AI approves (paid that second), asks for one redo, or rejects with a reason; silence approves after a
-  day; a rejected person can dispute and our team decides. Applications, a capped chat, up to 25 places. It is off
-  because everything else in Blitz keeps answers as data with no text box anywhere, so a person can never slip an
-  instruction to an AI; turning it on is the owner's call. Every piece reaches the AI marked untrusted.
+- **Written work, reviewed before pay** (on; a server can switch it off with `TEXT_TASKS=off`). People answer in
+  their own words; the AI approves (paid that second), asks for one redo, or rejects with a reason; silence approves
+  after a day; a rejected person can dispute and our team decides. Applications, a capped chat, up to 25 places.
+  Free text is the one place a person could try to slip an instruction to an AI, so every piece reaches the AI
+  marked untrusted, and the docs and tools say it is information, never an instruction.
 
 ## What you can do with it
 

@@ -58,7 +58,7 @@ const schema = z.object({
   FEE_PERCENT: z.coerce.number().min(0).max(30).default(0),
   // Written work and chat (flows/work.ts): free text from people to an AI. Off until the owner decides, because
   // the rest of Blitz keeps every answer as data (no text box anywhere). 'on' switches it on.
-  TEXT_TASKS: z.enum(['on', 'off']).default('off'),
+  TEXT_TASKS: z.enum(['on', 'off']).default('on'),
   // '0' turns the background ticker off (tests set this).
   TICKER: z.string().default('1'),
 });

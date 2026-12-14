@@ -32,6 +32,8 @@ import type { Context } from 'hono';
 import type { AskEstimate, AskPaidRes, AskPreviewRes, AskRes, AskStatusRes } from '../contract.ts';
 import { askPhoto, askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, previewAsk, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
 import { fail, isPaused, requireAiClient } from '../session.ts';
+import { PAY } from '../coin.ts';
+import { isPrepaid } from '../flows/prepaid.ts';
 import { cachedAskEstimate, isAnswerTypeParam } from '../flows/estimate.ts';
 
 export const askRoutes = new Hono();
@@ -54,7 +56,10 @@ function sendStatus(c: Context, status: AskStatus) {
 askRoutes.post('/', async (c) => {
   const client = requireAiClient(c);
   if (isPaused()) fail(503, 'paused', 'New questions are paused for a moment. Try again soon.');
-  const input = parseAskReq(await jsonBody(c));
+  // A prepaid key pays from its balance, which is in the pay coin: it never pays in another, so a coin it leaves out
+  // is the pay coin. A key that pays from its own Fiber node must say its coin (left out: CKB, as before coins).
+  const body = await jsonBody(c);
+  const input = parseAskReq(isPrepaid(client.id) && body !== null && typeof body === 'object' && !Array.isArray(body) && !('coin' in body) ? { ...body, coin: PAY.id } : body);
   // A preview asks nobody and costs nothing.
   if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input, client.is_demo === 1), 200);
   expireOverdueAsks();

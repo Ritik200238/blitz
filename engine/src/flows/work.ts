@@ -285,7 +285,12 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
     }),
   );
   if (!job) return { seats: task.workers_needed, submissions, applications };
-  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1 };
+  const working = (
+    db
+      .prepare("SELECT worker_id, started_at FROM answers WHERE task_id = ? AND check_state = 'started' AND shift_ended_at IS NULL AND started_at > ? ORDER BY started_at")
+      .all(taskId, now() - claimMs(task)) as { worker_id: string; started_at: number }[]
+  ).map((r) => ({ person: handleOf(r.worker_id), startedAt: r.started_at, shift: job.pay?.type === 'hourly' }));
+  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1, working };
 }
 
 /**
@@ -442,6 +447,18 @@ export function workPhoto(aiClientId: string, taskId: string, submissionId: stri
   const a = answerRow(submissionId, taskId);
   if (!a?.photo_id) return null;
   const ph = getDb().prepare('SELECT sha256, data FROM photos WHERE id = ?').get(a.photo_id) as { sha256: string; data: Buffer | null } | undefined;
+  if (!ph) return null;
+  return ph.data === null ? 'gone' : { bytes: ph.data, sha256: ph.sha256 };
+}
+
+/**
+ * One photo a person sent on this AI's job (proof, a check-in, a receipt), by its SHA-256 as the work view lists
+ * it. Only photos already used with work or a claim: a photo still on someone's phone screen is not the AI's.
+ */
+export function jobPhotoBySha(aiClientId: string, taskId: string, sha: string): { bytes: Buffer; sha256: string } | 'gone' | null {
+  workTask(taskId, aiClientId);
+  if (!/^[0-9a-f]{64}$/.test(sha)) return null;
+  const ph = getDb().prepare('SELECT sha256, data FROM photos WHERE task_id = ? AND sha256 = ? AND answer_id IS NOT NULL').get(taskId, sha) as { sha256: string; data: Buffer | null } | undefined;
   if (!ph) return null;
   return ph.data === null ? 'gone' : { bytes: ph.data, sha256: ph.sha256 };
 }

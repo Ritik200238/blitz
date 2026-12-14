@@ -22,7 +22,7 @@ import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
 import { tipAnswer } from '../flows/tips.ts';
 import { cancelJob, cancelQuote, decideClaim, editJob, endShift, setPaused } from '../flows/job-life.ts';
-import { aiSend, aiThread, decideApplication, review, workerOfHandle, workOf, workPhoto } from '../flows/work.ts';
+import { aiSend, aiThread, decideApplication, jobPhotoBySha, review, workerOfHandle, workOf, workPhoto } from '../flows/work.ts';
 import type { ApplicationView, CancelQuote, MessageView, WorkRes, WorkSubmissionView } from '../contract.ts';
 import type { TipRes } from '../contract.ts';
 import type { MyQuestionsRes } from '../contract.ts';
@@ -133,6 +133,16 @@ askRoutes.post('/:id/review', async (c) => {
 askRoutes.get('/:id/work/:submissionId/photo', (c) => {
   const r = workPhoto(requireAiClient(c).id, c.req.param('id'), c.req.param('submissionId'));
   if (r === null) return fail(404, 'not_found', 'No photo for that piece.');
+  if (r === 'gone') return fail(410, 'photo_deleted', 'This photo was deleted.');
+  return new Response(new Uint8Array(r.bytes), {
+    status: 200,
+    headers: { 'content-type': 'image/jpeg', 'x-photo-sha256': r.sha256, 'cache-control': 'private, no-store' },
+  });
+});
+// Any photo a person sent on a job (proof, check-in, receipt), by the SHA-256 the work view lists.
+askRoutes.get('/:id/photos/:sha', (c) => {
+  const r = jobPhotoBySha(requireAiClient(c).id, c.req.param('id'), c.req.param('sha'));
+  if (r === null) return fail(404, 'not_found', 'No such photo on this job.');
   if (r === 'gone') return fail(410, 'photo_deleted', 'This photo was deleted.');
   return new Response(new Uint8Array(r.bytes), {
     status: 200,

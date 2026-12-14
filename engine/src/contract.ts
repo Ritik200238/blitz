@@ -1063,6 +1063,8 @@ export interface WorkRes {
   checkIns?: (CheckInView & { person: string })[];
   claims?: ClaimView[];
   paused?: boolean;
+  /** A job: who is working on it now (started, not sent yet), and since when. A shift can be ended with end-shift. */
+  working?: { person: string; startedAt: number; shift: boolean }[];
 }
 /** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note.
  *  bonuses: with approve, units earned per bonus id of the job (0 to its maxUnits); a bonus left out pays what the
@@ -1101,6 +1103,8 @@ export interface RateReq { receiptId: string; stars: number }
 export interface MyQuestionsRes { questions: MyQuestionView[] }
 export interface MyQuestionView {
   taskId: string;
+  /** A job (written work with more to it): what it pays and asks; null for everything else. */
+  job: JobView | null;
   question: string;
   context: string | null;
   answerType: AnswerType;

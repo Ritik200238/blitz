@@ -1,5 +1,6 @@
 // What one AI key can look back on: its questions (GET /api/ask) and every change to its balance (GET /api/prepaid).
 // Only the key's own rows. An answer shows only once it is paid: before that it is locked to the AI's payment.
+import { jobViewOf } from '../accounts/job-spec.ts';
 import type { AnswerType, AnswerValue, AskPurpose, LanguageCode, MyQuestionView, PrepaidMoveView } from '../contract.ts';
 import { getDb } from '../db.ts';
 import { parseJson } from '../util.ts';
@@ -11,7 +12,7 @@ interface Row {
   id: string; question: string; context: string | null; answer_type: string; options: string | null; language: string | null;
   purpose: string | null; state: string; created_at: number; settled_at: number | null; price: number; fee: number;
   prepaid: number; workers_needed: number; need_confidence: number | null; confidence: number | null;
-  confidence_reached: number | null; asked: number | null; ai_guess: string | null;
+  confidence_reached: number | null; asked: number | null; ai_guess: string | null; job: string | null; paused: number | null;
 }
 
 export function myQuestions(aiClientId: string): MyQuestionView[] {
@@ -19,7 +20,7 @@ export function myQuestions(aiClientId: string): MyQuestionView[] {
   const rows = db
     .prepare(
       `SELECT id, question, context, answer_type, options, language, purpose, state, created_at, settled_at, price, fee, prepaid,
-              workers_needed, need_confidence, confidence, confidence_reached, asked, ai_guess
+              workers_needed, need_confidence, confidence, confidence_reached, asked, ai_guess, job, paused
        FROM tasks WHERE kind = 'ai' AND ai_client_id = ? ORDER BY created_at DESC LIMIT ?`,
     )
     .all(aiClientId, LIMIT) as Row[];
@@ -60,6 +61,7 @@ export function myQuestions(aiClientId: string): MyQuestionView[] {
       guess: t.ai_guess === null ? null : (parseJson<AnswerValue>(t.ai_guess) as AnswerValue),
       texts: t.answer_type === 'text' && pre ? (pre.values as unknown as string[]) : null,
       toReview: t.answer_type === 'text' ? (reviewOf.get(t.id) as { n: number }).n : null,
+      job: jobViewOf({ job: t.job, price: t.price, paused: t.paused ?? 0 }),
     };
   });
 }

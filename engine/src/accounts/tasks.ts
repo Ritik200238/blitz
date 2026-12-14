@@ -1,7 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
-import { jobOf } from './job-spec.ts';
+import { jobOf, sliceOf } from './job-spec.ts';
 import { COINS, CONFIDENCE_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
@@ -169,6 +169,9 @@ export function listTasks(w: WorkerRow): TasksRes {
          FROM tasks t
          WHERE t.coin = @coin AND (${scopeFor(w)})
            AND ((t.state = 'open' AND (t.expires_at IS NULL OR t.expires_at > @now))
+             -- a job I am working on stays listed for me until my time on it ends, even once it closed to others
+             OR (t.job IS NOT NULL AND t.state IN ('open', 'answered') AND EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w
+                   AND a.check_state = 'started' AND a.shift_ended_at IS NULL AND a.started_at > ${CUTOFF}))
              -- a rewrite the AI asked of me stays mine to send after the task's deadline (it ends once that is decided)
              OR (t.state IN ('open', 'answered') AND EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w
                    AND a.check_state IN ('pending', 'started') AND a.check_reason = '${REDO_REASON}')))
@@ -197,7 +200,8 @@ export function listTasks(w: WorkerRow): TasksRes {
 
   // Only work we can still pay for over this pay line (flows/payline-room.ts).
   const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
-  const payable = <T extends { price: number }>(t: T) => spare === null || t.price <= spare;
+  // A shift is paid a stretch at a time: what must fit is one stretch, not the hourly rate.
+  const payable = <T extends { price: number; job?: string | null }>(t: T) => spare === null || largestPayment(t) <= spare;
 
   // Better-paid and photo tasks need a track record; near-a-place tasks need a recent position inside the radius.
   const level = levelOfWorker(w.id);
@@ -275,6 +279,12 @@ function loadOpenTask(taskId: string): TaskRow {
   return t;
 }
 
+/** The biggest single payment a task makes to one person (a shift pays a stretch at a time). */
+function largestPayment(t: { price: number; job?: string | null }): number {
+  const pay = jobOf(t)?.pay;
+  return pay?.type === 'hourly' ? sliceOf(t.price, pay) : t.price;
+}
+
 /** A job's private text, for the person who has just started it (and only them). */
 const privateOf = (task: TaskRow): { privateContext?: string } => {
   const p = jobOf(task)?.privateContext;
@@ -303,6 +313,21 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
     if (restart) startRedo(redo.id);
     // What the AI asked for, and what they sent, so they change it instead of starting again from memory.
     return { startedAt: restart ? now() : redo.started_at, redo: { note: redo.review_note ?? '', text: parseJson<string>(redo.value) ?? '' } };
+  }
+  // A job someone is already working on (a shift, or a piece within its send-within time) stays theirs to reopen
+  // after a reload, even once it closed to new people (deadline passed, paused or cancelled): they keep what they
+  // can still earn.
+  const running = db
+    .prepare(
+      `SELECT a.started_at FROM answers a JOIN tasks t ON t.id = a.task_id
+       WHERE a.task_id = ? AND a.worker_id = ? AND t.job IS NOT NULL AND t.state IN ('open', 'answered') AND a.check_state = 'started'
+         AND a.shift_ended_at IS NULL AND a.started_at > ? - COALESCE(t.claim_ms, ${PHOTO_CLAIM_MS})`,
+    )
+    .get(taskId, w.id, now()) as { started_at: number } | undefined;
+  if (running) {
+    requireTextTasks();
+    const t = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as TaskRow;
+    return { startedAt: running.started_at, ...privateOf(t) };
   }
   const task = loadOpenTask(taskId);
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
@@ -335,7 +360,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   }
   const at = now();
   const spare = w.channel_state === 'ready' ? spareRoom(w.id, at) : null;
-  if (spare !== null && task.price > spare) {
+  if (spare !== null && largestPayment(task) > spare) {
     return fail(409, 'pay_line_full', 'Your pay line has too little left to pay for this task. Cash out on your earnings page; a fresh pay line opens by itself a couple of minutes later.');
   }
   return db.transaction((): StartRes => {

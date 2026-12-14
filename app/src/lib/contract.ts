@@ -216,6 +216,10 @@ export interface JobView {
   /** Everything this job can pay one person: base pay (all hours), every bonus at its most, and expenses. */
   mostPerPerson: number;
   paused: boolean;
+  /** Hours until work the AI has not reviewed is approved by itself. */
+  reviewHours: number;
+  /** Fixed pay: minutes to send the work once started (null: the usual time). */
+  sendWithinMinutes: number | null;
 }
 /** A person's answers to the application questions, by question id. */
 export type JobAnswers = Record<string, string | boolean | number>;
@@ -241,6 +245,11 @@ export interface CheckInView {
   paid: number;
   receiptId: string | null;
 }
+/** POST /api/worker/tasks/:id/checkin { note?, photoId? } on a shift: paid at once (invoiceRequest, as an answer). */
+export interface CheckInReq { note?: string; photoId?: string }
+export interface CheckInRes { checkIn: CheckInView; invoiceRequest: InvoiceRequest | null; queued: boolean }
+/** POST /api/worker/tasks/:id/expense { amount, photoId, note }: money back for something bought for the job. */
+export interface ExpenseReq { amount: number; photoId: string; note: string }
 /** A bonus or an expense a person claims, and what the AI decided. */
 export interface ClaimView {
   claimId: string;

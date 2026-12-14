@@ -5,7 +5,7 @@
 // approved), a shift's check-ins so far stay paid, and only money nobody can still earn goes back to the balance,
 // at once. The quote says exactly that before anything changes.
 import { randomBytes } from 'node:crypto';
-import { JOB_RULES, WORK_RULES, type CancelQuote, type CheckInView, type InvoiceRequest, type JobSpec } from '../contract.ts';
+import { JOB_RULES, WORK_RULES, type CancelQuote, type CheckInRes, type JobSpec } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, type WorkerRow } from '../session.ts';
@@ -41,7 +41,6 @@ const myAnswer = (taskId: string, workerId: string) =>
 // Check-ins: paid while you work
 // ---------------------------------------------------------------------------------------------
 
-export interface CheckInRes { checkIn: CheckInView; invoiceRequest: InvoiceRequest | null; queued: boolean }
 
 /**
  * A person on a shift checks in: at a place, a live photo taken there (and their position inside the job's area);

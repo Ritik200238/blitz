@@ -274,5 +274,7 @@ export function jobViewOf(row: { job?: string | null; price: number; paused?: nu
     expensesMax: job.expensesMax ?? 0,
     mostPerPerson: mostPerPerson(row.price, job),
     paused: row.paused === 1,
+    reviewHours: job.reviewHours ?? 24,
+    sendWithinMinutes: job.sendWithinMinutes ?? null,
   };
 }

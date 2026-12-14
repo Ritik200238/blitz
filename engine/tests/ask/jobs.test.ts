@@ -227,6 +227,23 @@ describe('paid while you work', () => {
     expect(jobStep()).toBeGreaterThan(0);
     expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.submissions[0].state).toBe('review');
   });
+  it('a shift keeps going after the AI cancels the job: still listed, reopens, checks in, paid', async () => {
+    const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await start(app, w, t);
+    const q = (await aiJson('POST', `/ask/${t}/cancel`, ai, { preview: true })).json;
+    expect(q).toMatchObject({ returned: 0, working: 1 });
+    expect((await aiJson('POST', `/ask/${t}/cancel`, ai, { confirmationToken: q.confirmationToken })).json.status).toBe('cancelled');
+    const other = await readyWorker(app, { payLine: 'ready' });
+    expect(await listTaskIds(app, other)).not.toContain(t);
+    expect(await listTaskIds(app, w)).toContain(t);
+    at(8 * MIN);
+    const again = await start(app, w, t);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ startedAt: T0 });
+    expect((await wPost(w, `/tasks/${t}/checkin`, { note: 'Kept testing the checkout flow.' })).status).toBe(201);
+    expect(payments()).toHaveLength(1);
+  });
   it('refuses check-ins on fixed-pay work', async () => {
     const t = (await ask(ai, job({}))).json.taskId as string;
     const w = await readyWorker(app, { payLine: 'ready' });

@@ -12,6 +12,7 @@ import { LanguagePicker } from '@/components/language-picker';
 import { LockedTasks } from '@/components/locked-tasks';
 import { MyWork } from '@/components/my-work';
 import { WritePad } from '@/components/write-pad';
+import { emptyProof, isHourly, JobFacts, missingAnswers, ProofForm, proofMissing, proofReq, QuestionsForm, ShiftPanel, type ProofDraft } from '@/components/job-parts';
 import { RecoverLine } from '@/components/recover-line';
 import { StorageNotice } from '@/components/storage-notice';
 import { PhotoCapture } from '@/components/photo-capture';
@@ -24,7 +25,7 @@ import { ArrowLeftIcon, CheckIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { api, failureMessage, isFailure } from '@/lib/api';
-import { WORK_RULES, type AnswerRes, type AnswerValue, type StartRes, type TasksRes, type TaskView } from '@/lib/contract';
+import { WORK_RULES, type AnswerRes, type AnswerValue, type JobAnswers, type StartRes, type TasksRes, type TaskView } from '@/lib/contract';
 import { LocationError, shareLocation } from '@/lib/location';
 import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
@@ -34,9 +35,10 @@ const LIST_REFRESH_MS = 4_000;
 type View =
   | { name: 'list' }
   // value is a string only for a written task.
-  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null; redo: StartRes['redo'] | null }
-  // A written task where the AI picks who writes: a short note about why you fit.
-  | { name: 'apply'; task: TaskView; pitch: string; sending: boolean; error: string | null }
+  // A job also carries its private brief (only after starting) and the proof being filled in.
+  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null; redo: StartRes['redo'] | null; privateContext: string | null; proof: ProofDraft }
+  // A written task where the AI picks who writes: a short note about why you fit (and a job's questions).
+  | { name: 'apply'; task: TaskView; pitch: string; answers: JobAnswers; sending: boolean; error: string | null }
   | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
 
 export default function TasksPage() {
@@ -115,7 +117,7 @@ function TasksFlow() {
   // ---- open a task ----
   const open = async (task: TaskView) => {
     if (task.applyFirst && !task.applied) {
-      setView({ name: 'apply', task, pitch: '', sending: false, error: null });
+      setView({ name: 'apply', task, pitch: '', answers: {}, sending: false, error: null });
       window.scrollTo({ top: 0 });
       return;
     }
@@ -130,7 +132,18 @@ function TasksFlow() {
       const started = await withSession(() => api.startTask(task.id));
       // A rewrite the AI asked for starts from what they sent, with the AI's note above it.
       const redo = started.redo ?? null;
-      setView({ name: 'play', task, value: redo && redo.text !== '' ? redo.text : null, photoId: null, closed: false, sending: false, error: null, redo });
+      setView({
+        name: 'play',
+        task,
+        value: redo && redo.text !== '' ? redo.text : null,
+        photoId: null,
+        closed: false,
+        sending: false,
+        error: null,
+        redo,
+        privateContext: started.privateContext ?? null,
+        proof: emptyProof(),
+      });
       // The task opens in place of the list: start it at the top, or its question is above the screen.
       window.scrollTo({ top: 0 });
     } catch (e) {
@@ -147,14 +160,18 @@ function TasksFlow() {
 
   // ---- send an answer ----
   const send = async () => {
-    if (view.name !== 'play' || view.value === null || view.sending) return;
-    const { task, value, photoId, closed } = view;
-    if (task.photo && photoId === null && !closed) return;
+    if (view.name !== 'play' || view.sending || !readyToSend(view)) return;
+    const { task, value, photoId, closed, proof } = view;
     setView({ ...view, sending: true, error: null });
     try {
       // A near-a-place task is checked again when answering, with where the phone is now.
       if (task.near && !closed) await withSession(() => shareLocation());
-      const res = await withSession(() => api.answerTask(task.id, photoId === null ? { value } : { value, photoId }));
+      const req = task.job
+        ? { value: typeof value === 'string' ? value : '', proof: proofReq(task.job, proof) }
+        : photoId === null
+          ? { value: value! }
+          : { value: value!, photoId };
+      const res = await withSession(() => api.answerTask(task.id, req));
       setView({ name: 'result', task, res, answeredAt: Date.now() });
       setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
       // Passed with the pay line ready: make the invoice now, so the money moves at once.
@@ -165,12 +182,14 @@ function TasksFlow() {
     }
   };
 
+  const applyQuestions = view.name === 'apply' ? (view.task.job?.applyQuestions ?? []) : [];
+  const applicationReady = view.name === 'apply' && (applyQuestions.length > 0 ? missingAnswers(applyQuestions, view.answers).length === 0 : view.pitch.trim() !== '');
   const sendApplication = async () => {
-    if (view.name !== 'apply' || view.sending || !view.pitch.trim()) return;
-    const { task, pitch } = view;
+    if (view.name !== 'apply' || view.sending || !applicationReady) return;
+    const { task, pitch, answers } = view;
     setView({ ...view, sending: true, error: null });
     try {
-      await withSession(() => api.applyTask(task.id, pitch.trim()));
+      await withSession(() => api.applyTask(task.id, pitch.trim(), applyQuestions.length > 0 ? answers : undefined));
       setTasks((list) => list?.map((t) => (t.id === task.id ? { ...t, applied: true } : t)) ?? null);
       setView({ name: 'list' });
     } catch (e) {
@@ -221,7 +240,7 @@ function TasksFlow() {
 
   // ---- applying for a written task ----
   if (view.name === 'apply') {
-    const { task, pitch, sending, error } = view;
+    const { task, pitch, answers, sending, error } = view;
     return (
       <section aria-label="Apply">
         <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
@@ -234,8 +253,20 @@ function TasksFlow() {
             <p dir="auto" className="mb-3 whitespace-pre-line break-words rounded-control bg-sunk p-4 leading-7">{task.context}</p>
           )}
           <h2 dir="auto" className="break-words text-3xl font-extrabold leading-tight">{task.question}</h2>
+          {task.job && <JobFacts task={task} rate={rate} />}
+          {applyQuestions.length > 0 && (
+            <div className="mt-5">
+              <p className="mb-3 font-semibold">The AI picks who does this job. Answer its questions to apply:</p>
+              <QuestionsForm
+                questions={applyQuestions}
+                answers={answers}
+                onChange={(a) => setView((cur) => (cur.name === 'apply' ? { ...cur, answers: a, error: null } : cur))}
+                disabled={sending}
+              />
+            </div>
+          )}
           <p id="apply-label" className="mt-5 font-semibold">
-            The AI picks who writes this one. In a line or two, why are you a good fit?
+            {applyQuestions.length > 0 ? 'Anything else the AI should know? (optional)' : 'The AI picks who writes this one. In a line or two, why are you a good fit?'}
           </p>
           <div className="mt-2">
             <WritePad
@@ -258,7 +289,7 @@ function TasksFlow() {
               Pays <Money units={task.price} rate={rate} className="font-semibold text-ink" /> if the AI picks you and
               approves your work.
             </p>
-            <Button onClick={() => void sendApplication()} disabled={!pitch.trim()} busy={sending}>
+            <Button onClick={() => void sendApplication()} disabled={!applicationReady} busy={sending}>
               Apply
             </Button>
           </div>
@@ -269,7 +300,35 @@ function TasksFlow() {
 
   // ---- one question ----
   if (view.name === 'play') {
-    const { task, value, photoId, closed, sending, error, redo } = view;
+    const { task, value, photoId, closed, sending, error, redo, privateContext, proof } = view;
+    if (task.job && isHourly(task.job)) {
+      return (
+        <section aria-label="Shift">
+          <Button variant="quiet" size="md" className="-ml-3" onClick={backToList}>
+            <ArrowLeftIcon className="size-4" />
+            All tasks
+          </Button>
+          <p className="mt-1 text-sm text-ink-3">Your shift keeps running if you go back; open the job again to check in.</p>
+          <article className="mt-3 rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5 sm:p-7">
+            <TaskTags task={task} className="mb-3" countdown={false} />
+            {task.context && <p dir="auto" className="mb-3 whitespace-pre-line break-words rounded-control bg-sunk p-4 leading-7">{task.context}</p>}
+            <h2 dir="auto" className="break-words text-3xl font-extrabold leading-tight">{task.question}</h2>
+            <JobFacts task={task} rate={rate} privateContext={privateContext} />
+            <ShiftPanel
+              task={task}
+              rate={rate}
+              onFinished={(res) => {
+                setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
+                if (res) setView({ name: 'result', task, res, answeredAt: Date.now() });
+                else backToList();
+                void refresh();
+              }}
+            />
+          </article>
+        </section>
+      );
+    }
+    const jobMissing = task.job ? proofMissing(task.job, proof) : null;
     return (
       <section aria-label="Task">
         <Button variant="quiet" size="md" className="-ml-3" onClick={backToList} disabled={sending}>
@@ -292,7 +351,21 @@ function TasksFlow() {
             redoNote={redo ? redo.note : null}
           />
 
-          {task.photo && (
+          {task.job && (
+            <>
+              <JobFacts task={task} rate={rate} privateContext={privateContext} />
+              <ProofForm
+                task={task}
+                draft={proof}
+                onChange={(d) => setView((cur) => (cur.name === 'play' && cur.task.id === task.id ? { ...cur, proof: d, error: null } : cur))}
+                disabled={sending}
+                rate={rate}
+              />
+              {jobMissing && <p className="mt-4 text-sm font-semibold text-wait">{jobMissing}</p>}
+            </>
+          )}
+
+          {task.photo && !task.job && (
             <div className="mt-5">
               {/* The upload finishes later, so it changes only the photo and keeps whatever was tapped meanwhile. */}
               <PhotoCapture
@@ -315,7 +388,9 @@ function TasksFlow() {
             <p className="text-sm leading-6 text-ink-2">
               Pays <Money units={task.price} rate={rate} className="font-semibold text-ink" />
               <br />
-              {task.answerType === 'text'
+              {task.job
+                ? `when the AI approves it, or by itself after ${task.job.reviewHours === 24 ? 'a day' : `${task.job.reviewHours} ${task.job.reviewHours === 1 ? 'hour' : 'hours'}`}${task.job.sendWithinMinutes ? `. Send it within ${task.job.sendWithinMinutes} minutes of starting` : ''}`
+                : task.answerType === 'text'
                 ? 'when the AI approves it, or by itself after a day'
                 : task.workersNeeded > 1
                 ? `when ${task.workersNeeded} people agree on the answer`
@@ -323,7 +398,7 @@ function TasksFlow() {
                   ? 'within about a second of passing the check'
                   : 'if it passes the check; it waits until your pay line is ready'}
             </p>
-            <Button ref={sendRef} onClick={send} disabled={value === null || (task.photo && photoId === null && !closed)} busy={sending}>
+            <Button ref={sendRef} onClick={send} disabled={!readyToSend(view)} busy={sending}>
               Send answer
             </Button>
           </div>
@@ -487,6 +562,17 @@ function NoTasks({ isJudge }: { isJudge: boolean }) {
       )}
     </div>
   );
+}
+
+/** Whether the answer can go: the answer (text is optional on a job whose proof says it all), the photo, the proof. */
+function readyToSend(v: Extract<View, { name: 'play' }>): boolean {
+  const { task, value, photoId, closed, proof } = v;
+  if (task.job) {
+    const p = task.job.proof;
+    const textOptional = (p.photos?.min ?? 0) > 0 || p.link === true || (p.checklist?.length ?? 0) > 0;
+    return (textOptional || (typeof value === 'string' && value.trim() !== '')) && proofMissing(task.job, proof) === null;
+  }
+  return value !== null && !(task.photo && photoId === null && !closed);
 }
 
 /** True when even the cheapest kind of task no longer fits on the pay line. */

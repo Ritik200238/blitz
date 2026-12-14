@@ -7,6 +7,7 @@ import { ANSWER_TYPE_LABEL, SCREEN_COIN, usd, usdOf } from '@/lib/format';
 import { Money } from './ui/money';
 import { Spinner } from './ui/icons';
 import { TaskTags } from './task-tags';
+import { JobTag } from './job-parts';
 
 interface TaskListProps {
   tasks: TaskView[];
@@ -45,6 +46,7 @@ export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: T
               <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
                 <span className="min-w-0 flex-1">
                   <TaskTags task={task} className="mb-1.5" />
+                  {task.job && <span className="mb-1.5 block"><JobTag job={task.job} /></span>}
                   <span dir="auto" className="line-clamp-2 break-words text-lg font-bold leading-6">{task.question}</span>
                   {/* Many tasks ask the same question about different text; the text is what tells them apart. */}
                   {task.context && (
@@ -65,6 +67,7 @@ export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: T
                 </span>
                 <span className="flex shrink-0 items-baseline gap-2 sm:block sm:text-right">
                   <Money units={task.price} rate={null} unit="short" className="block text-xl font-black text-brand" />
+                  {task.job?.pay.type === 'hourly' && <span className="block text-xs font-semibold text-ink-2">an hour</span>}
                   {rate !== null && SCREEN_COIN.usdPerCoin !== 1 && (
                     <span className="block text-xs text-ink-3">
                       ≈ <span className="tabular-nums">{usdOf(task.price, rate)}</span>

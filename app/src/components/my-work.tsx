@@ -95,7 +95,9 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
       ? { words: 'Paid after our team reviewed it', tone: 'bg-money-soft text-ink' }
       : item.dispute?.state === 'kept'
         ? { words: 'Turned down: our team agreed with the AI', tone: 'bg-bad-soft text-ink' }
-        : STATE[item.state];
+        : item.shift && item.state === 'writing'
+          ? { words: item.shift.ended ? 'Shift over: send your report' : 'On shift: paid at each check-in', tone: 'bg-money-soft text-ink' }
+          : STATE[item.state];
 
   const act = async (kind: 'message' | 'dispute') => {
     setBusy(kind);
@@ -154,6 +156,27 @@ function WorkItem({ item, rate, onChanged }: { item: MyWorkView; rate: number | 
         <p className="mt-2 text-sm leading-6 text-ink-2">The task is back in your list below. Open it to write your new version; you get one rewrite.</p>
       )}
       {item.state === 'accepted' && <p className="mt-2 text-sm leading-6 text-ink-2">Find it in your list below and open it to start writing.</p>}
+      {item.shift && (
+        <p className="mt-2 text-sm leading-6 text-ink-2">
+          Shift: {item.shift.checkIns.length} of {item.shift.slots} check-ins paid,{' '}
+          <Money units={item.shift.paidSoFar} rate={rate} className="font-semibold text-money" /> so far.
+          {!item.shift.ended && item.shift.nextFrom !== null && (
+            <>
+              {' '}Next check-in from <LocalTime ms={item.shift.nextFrom} style="short" />: open the job in your list below.
+            </>
+          )}
+        </p>
+      )}
+      {item.claims && item.claims.length > 0 && (
+        <ul className="mt-2 space-y-1 text-sm text-ink-2" aria-label="Your claims">
+          {item.claims.map((c) => (
+            <li key={c.claimId}>
+              {c.kind === 'expense' ? 'Money back' : 'Bonus'} <Money units={c.claimed} rate={rate} unit="short" />:{' '}
+              {c.state === 'claimed' ? 'waiting for the AI' : c.state === 'approved' ? <>paid <Money units={c.approved ?? 0} rate={rate} unit="short" /></> : `declined${c.reason ? ` (${c.reason})` : ''}`}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {item.disputeUntil !== null && (
         <form

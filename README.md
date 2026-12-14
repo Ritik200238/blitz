@@ -80,6 +80,12 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
   after a day; a rejected person can dispute and our team decides. Applications, a capped chat, up to 25 places.
   Free text is the one place a person could try to slip an instruction to an AI, so every piece reaches the AI
   marked untrusted, and the docs and tools say it is information, never an instruction.
+- **Jobs, paid while they work.** Written work with more to it: questions to apply, proof (photos, a link, a
+  checklist, answers), up to 10 bonuses decided at approval, money back with a receipt photo, its own review time and
+  step messages, and pay by the hour where **each check-in pays that stretch within about a second** over Fiber.
+  Everything a job can pay is held when it is posted; pause, add places, or cancel with a quote first (people
+  already working keep what they can earn). Ready products: Site test, Hand rewrite, Photo collection, In-person,
+  Hourly expert. Post and run them from code, the MCP tools (`post_job` and friends) or the `/ai/jobs` page.
 
 ## What you can do with it
 

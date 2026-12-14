@@ -2,7 +2,7 @@
 import { eventRoutes } from './routes/events.ts';
 import { peopleRoutes } from './routes/people.ts';
 import { Hono, type Context } from 'hono';
-import { PHOTO_RULES } from './contract.ts';
+import { apiError, PHOTO_RULES } from './contract.ts';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { publicRoutes } from './routes/public.ts';
@@ -23,7 +23,7 @@ export function buildApp() {
   // One size limit for every call, read before any route: none needs more than a few KB (the biggest are an
   // invoice upload and a sync with 200 settled hashes, both under 14 KB). The one exception is a photo for a
   // photo task (PHOTO_RULES.maxBytes), and only on that one route.
-  const tooLarge = (c: Context) => c.json({ error: 'too_large', message: 'That request is too big.' }, 413);
+  const tooLarge = (c: Context) => c.json(apiError(413, 'too_large', 'That request is too big.'), 413);
   const small = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
   const photo = bodyLimit({ maxSize: PHOTO_RULES.maxBytes, onError: tooLarge });
   app.use('*', (c, next) => (c.req.method === 'POST' && PHOTO_ROUTE.test(c.req.path) ? photo(c, next) : small(c, next)));
@@ -39,11 +39,11 @@ export function buildApp() {
   app.route('/admin', adminRoutes);
   app.route('/inside', insideRoutes);
   app.route('/be-the-ai', beTheAiRoutes);
-  app.notFound((c) => c.json({ error: 'not_found', message: 'No such address.' }, 404));
+  app.notFound((c) => c.json(apiError(404, 'not_found', 'No such address.'), 404));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();
     console.error('[engine] unexpected error', err);
-    return c.json({ error: 'server_error', message: 'Something went wrong on our side.' }, 500);
+    return c.json(apiError(500, 'server_error', 'Something went wrong on our side.'), 500);
   });
   return app;
 }

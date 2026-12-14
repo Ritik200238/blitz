@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { HTTPException } from 'hono/http-exception';
 import { timingSafeEqual } from 'node:crypto';
+import { apiError } from './contract.ts';
 import { config } from './config.ts';
 import { getDb, now } from './db.ts';
 import { FailureLimiter, sha256Hex } from './util.ts';
@@ -21,7 +22,7 @@ export interface WorkerRow {
 export interface AiClientRow { id: string; name: string; api_key_hash: string; is_demo: number; created_at: number }
 
 export const fail = (status: 400 | 401 | 402 | 403 | 404 | 409 | 410 | 422 | 429 | 503, error: string, message: string): never => {
-  throw new HTTPException(status, { res: Response.json({ error, message }, { status }) });
+  throw new HTTPException(status, { res: Response.json(apiError(status, error, message), { status }) });
 };
 
 const bearer = (c: Context) => {

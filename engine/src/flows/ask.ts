@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
+  apiError,
   CONFIDENCE_RULES,
   LANGUAGE_CODES,
   NEAR_RULES,
@@ -231,7 +232,7 @@ export function parseAskReq(body: unknown): AskInput {
   const coin = b.coin === undefined ? 'ckb' : b.coin;
   if (coin !== PAY.id) {
     throw new HTTPException(422, {
-      res: Response.json({ error: 'wrong_coin', message: `Blitz pays workers in ${PAY.symbol} right now; this AI pays in ${String(coin)}.`, coin: PAY.id }, { status: 422 }),
+      res: Response.json({ ...apiError(422, 'wrong_coin', `Blitz pays workers in ${PAY.symbol} right now; this AI pays in ${String(coin)}.`), coin: PAY.id }, { status: 422 }),
     });
   }
   const maxPrice = b.maxPrice as number;

@@ -86,7 +86,7 @@ describe('request size', () => {
       body: JSON.stringify({ pad: 'x'.repeat(17 * 1024) }),
     });
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ error: 'too_large', message: 'That request is too big.' });
+    expect(await res.json()).toMatchObject({ retry: 'no', error: 'too_large', message: 'That request is too big.' });
   });
 
   it('the largest real request (a sync with 200 settled hashes) fits', async () => {

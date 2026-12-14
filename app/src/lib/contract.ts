@@ -946,4 +946,89 @@ export interface AskPaidReq { proofs: { paymentHash: string; preimage: string }[
 /** paid: what was paid in all, fees included; fee (only when above 0): the part of it that was fees. */
 export interface AskPaidRes { status: 'settled'; paid: number; receipts: string[]; fee?: number }
 
-export interface ApiError { error: string; message: string }
+/**
+ * Every refusal has this shape. retry: 'later' = the same call can work later (busy, paused, a limit that resets);
+ * 'after_fix' = change the request first (fix says how); 'no' = sending it again cannot work (the thing is gone,
+ * taken or done). A retried write with the same idempotencyKey never does anything twice, whatever this says.
+ */
+export type RetryHint = 'later' | 'after_fix' | 'no';
+export interface ApiError { error: string; message: string; retry?: RetryHint; fix?: string }
+
+export function retryHintFor(status: number): RetryHint {
+  if (status === 429 || status >= 500) return 'later';
+  if (status === 400 || status === 401 || status === 402 || status === 422) return 'after_fix';
+  return 'no';
+}
+
+/** What to do next, for the refusals an AI can meet. The message says what went wrong; this says the next step. */
+export const ERROR_FIX: Readonly<Record<string, string>> = {
+  no_api_key: 'Send the header Authorization: Bearer <your key>. No key yet: POST /api/ai-keys makes a free test key.',
+  bad_api_key: 'Check the key, or make a new free test key with POST /api/ai-keys.',
+  bad_json: 'Send one JSON object with Content-Type: application/json.',
+  bad_request: 'Compare the body with the docs at /docs/api.md and send it again.',
+  unknown_field: 'Remove that field; the docs at /docs/api.md list every field.',
+  bad_question: 'Send question as plain text within the length limit.',
+  bad_context: 'Send context as plain text within the length limit, or leave it out.',
+  bad_answer_type: 'Use answerType yes_no, choice, number or text.',
+  bad_options: 'For a choice question send 2 to 6 different options; leave options out for other types.',
+  bad_max_price: 'Raise maxPrice to at least the price for this answer type (GET /api/config prices), in whole units.',
+  bad_workers: 'Use workers 1 or 3 for a question; 1 to 25 for written work.',
+  bad_confidence: 'Send needConfidence alone (0.6 to 0.99) or workers alone, not both.',
+  bad_budget: 'Raise maxBudget so it covers at least one person, or leave it out.',
+  bad_deadline: 'Send deadlineSeconds within the range the message gives, or leave it out.',
+  bad_idempotency_key: 'Use 8 to 80 letters, digits, - or _. A UUID works.',
+  bad_language: 'Use a language code from GET /api/config languages, for example "es".',
+  bad_near: 'Send near as { lat, lng, radiusM } with radiusM in the allowed range.',
+  bad_only: 'Send only as a list of person ids from GET /api/people.',
+  bad_purpose: 'Use purpose question or signoff; a sign-off needs answerType yes_no.',
+  bad_photo: 'Send photo: true or false; a sign-off takes no photo.',
+  bad_apply_first: 'Use applyFirst only on written work (answerType text), and not together with only.',
+  bad_guess: 'Send guess as a possible answer: true/false, an option number, or a number.',
+  bad_dry_run: 'Send dryRun: true or false.',
+  bad_decision: 'Use one of the decisions the message lists.',
+  bad_submission: 'Take submissionId from GET /api/ask/:id/work.',
+  bad_receipt: 'Take receiptId from the settled reply or GET /api/ask/:id.',
+  bad_amount: 'Send a whole number in the range the message gives.',
+  bad_stars: 'Send stars as a whole number from 1 to 5.',
+  bad_person: 'Take the person handle from GET /api/ask/:id/work or GET /api/people.',
+  bad_url: 'Use a public https:// address of at most 500 characters.',
+  bad_limit: 'Send limit from 1 to 100.',
+  bad_after: 'Send after as the id of the last event you read, or 0 to start.',
+  bad_note: 'Send note as plain text within the length limit.',
+  bad_text: 'Send the text as plain text within the length limit.',
+  text_tasks_off: 'Ask a yes_no, choice or number question instead.',
+  not_prepaid: 'Use a prepaid key for this: make a free test key with POST /api/ai-keys, or ask us to switch yours.',
+  balance_low: 'Top up with POST /api/prepaid/topup { amount }, then send the same call again.',
+  budget_used_up: 'Use a smaller question, or ask the Blitz team for more test money on this judge code.',
+  too_many_open: 'Wait for some of your open questions to finish (GET /api/ask), or cancel ones you no longer need.',
+  duplicate_task: 'Read the open question you already have (GET /api/ask), or change the wording.',
+  not_found: 'Check the id; list yours with GET /api/ask.',
+  no_task: 'Check the id; list yours with GET /api/ask.',
+  unknown_person: 'Pick people from GET /api/people; a person can hide their profile at any time.',
+  not_open: 'Only an open question can be cancelled; read its state with GET /api/ask/:id.',
+  too_late: 'Nothing to do: the question goes on and is settled as usual.',
+  not_in_review: 'Read the piece states with GET /api/ask/:id/work; only pieces in review can be decided.',
+  redo_used: 'Approve or reject this piece.',
+  places_full: 'Nothing more to pay on this task.',
+  not_in_task: 'Write only to people who applied or started (GET /api/ask/:id/work).',
+  too_many_messages: 'Each side has a message cap per task; say the rest in your review note.',
+  already_rated: 'Nothing to do: one rating per answer.',
+  not_payable: 'Nothing to pay on this question.',
+  prepaid: 'Nothing to pay: this question is charged to your prepaid balance.',
+  bad_proof: 'Send the paymentHash and preimage your node returned for this question\'s payments.',
+  wrong_coin: 'Pay in the coin GET /api/config names.',
+  no_webhook: 'Set a webhook first: PUT /api/webhook { url }.',
+  paused: 'Try again in a minute.',
+  slow_down: 'Wait a minute, then try again.',
+  self_serve_limit: 'Use the key you made today, or try again tomorrow.',
+  self_serve_full: 'Try again tomorrow, or ask the Blitz team for a key.',
+  self_serve_off: 'Ask the Blitz team for a key.',
+  ai_offline: 'Try again in a minute.',
+  chain_unreachable: 'Try again in a minute.',
+  server_error: 'Try again; if it keeps happening, tell the Blitz team the time and the call.',
+};
+
+export const apiError = (status: number, error: string, message: string): ApiError => {
+  const fix = ERROR_FIX[error];
+  return { error, message, retry: retryHintFor(status), ...(fix ? { fix } : {}) };
+};

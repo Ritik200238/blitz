@@ -38,7 +38,7 @@ describe('GET /api/worker/tasks: who may see it', () => {
     getDb().prepare("UPDATE workers SET blocked = 1, blocked_reason = 'Stopped for now.' WHERE id = ?").run(w.id);
     const res = await tasksRes(w.token);
     expect(res.status).toBe(403);
-    expect((await res.json()) as object).toEqual({ error: 'blocked', message: 'Stopped for now.' });
+    expect((await res.json()) as object).toMatchObject({ error: 'blocked', message: 'Stopped for now.' });
   });
   it('503 while the app is paused, and works again after', async () => {
     const w = await readyWorker(app);

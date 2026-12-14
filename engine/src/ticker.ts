@@ -5,6 +5,7 @@
 // that a slow chain node (coins) cannot hold up opening pay lines or finishing payments.
 // A step that throws is logged and simply runs again on the next turn.
 import { workStep } from './flows/work.ts';
+import { jobStep } from './flows/job-life.ts';
 import { verifyHubPeers } from './fiber/peers.ts';
 import { coinsStep, payLineStep } from './flows/onboarding.ts';
 import { paymentsStep } from './flows/payout.ts';
@@ -148,6 +149,7 @@ const engineTicker = createTicker(
     { name: 'webhooks', everyMs: 2_000, step: async () => void (await deliverStep()) },
     // Written work: approve what nobody reviewed in a day, close rewrites nobody sent, end finished tasks (flows/work.ts).
     { name: 'work', everyMs: 60_000, step: async () => void workStep() },
+    { name: 'jobs', everyMs: 30_000, step: async () => void jobStep() },
     // Delete photos we no longer need to keep (accounts/photos.ts). Needs no node.
     { name: 'photos', everyMs: 10 * 60_000, step: async () => void deleteOldPhotos() },
   ],

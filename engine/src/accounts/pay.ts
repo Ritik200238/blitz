@@ -15,6 +15,9 @@ export interface PassedAnswer {
   price: number;
   /** Set to pay from our server whatever the task kind (a screen-out fee on an AI's question). */
   payer?: 'server';
+  /** A job's extra (a check-in's pay, a bonus, an expense): charged to the job it belongs to, which holds it,
+   *  whatever state the job is in by now (flows/jobs.ts payItem). */
+  chargeTaskId?: string;
 }
 
 export interface CreatedPayment {
@@ -55,10 +58,10 @@ export function createPayment(a: PassedAnswer): CreatedPayment {
   );
   // Only a question still running is charged: once it closed, its hold was let go, and the AI has its result.
   // An answer that passes after that is still paid to the worker, by our server, at our cost.
-  const charge = prepaid && (task.state === 'open' || task.state === 'answered');
+  const charge = prepaid && (a.chargeTaskId !== undefined || task.state === 'open' || task.state === 'answered');
   if (prepaid && !charge) logEvent('prepaid.late_answer', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, taskState: task.state });
   // The price, plus our fee on it: a prepaid key has no payment of its own for Fiber to take the fee from (flows/fee.ts).
-  if (charge) chargeForPayment({ aiClientId: task!.ai_client_id!, taskId: a.taskId, paymentId, amount: a.price + (task!.fee ?? 0), coin: task!.coin });
+  if (charge) chargeForPayment({ aiClientId: task!.ai_client_id!, taskId: a.chargeTaskId ?? a.taskId, paymentId, amount: a.price + (task!.fee ?? 0), coin: task!.coin });
   logEvent('payment.created', { workerId: a.workerId, taskId: a.taskId, paymentId }, { amount: a.price, payer, state, ...(prepaid ? { prepaid: true } : {}) });
   return { paymentId, state };
 }

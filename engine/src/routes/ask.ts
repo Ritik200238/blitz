@@ -21,11 +21,13 @@
 import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
 import { tipAnswer } from '../flows/tips.ts';
-import { aiSend, aiThread, decideApplication, review, workOf, workPhoto } from '../flows/work.ts';
-import type { ApplicationView, MessageView, WorkRes, WorkSubmissionView } from '../contract.ts';
+import { cancelJob, cancelQuote, decideClaim, editJob, endShift, setPaused } from '../flows/job-life.ts';
+import { aiSend, aiThread, decideApplication, review, workerOfHandle, workOf, workPhoto } from '../flows/work.ts';
+import type { ApplicationView, CancelQuote, MessageView, WorkRes, WorkSubmissionView } from '../contract.ts';
 import type { TipRes } from '../contract.ts';
 import type { MyQuestionsRes } from '../contract.ts';
 import { Hono } from 'hono';
+import { getDb } from '../db.ts';
 import type { Context } from 'hono';
 import type { AskEstimate, AskPaidRes, AskPreviewRes, AskRes, AskStatusRes } from '../contract.ts';
 import { askPhoto, askStatus, cancelAsk, createAsk, expireOverdueAsks, parseAskReq, previewAsk, parsePaidReq, recordProofs, type AskStatus } from '../flows/ask.ts';
@@ -140,6 +142,34 @@ askRoutes.get('/:id/work/:submissionId/photo', (c) => {
 askRoutes.post('/:id/applications/:appId', async (c) => {
   const client = requireAiClient(c);
   return c.json<ApplicationView>(decideApplication(client.id, c.req.param('id'), c.req.param('appId'), await objectBody(c)));
+});
+// ---- jobs (flows/job-life.ts) ----
+// Pause/resume (nobody new starts while paused), change what may change, cancel with a quote first.
+askRoutes.patch('/:id', async (c) => {
+  const client = requireAiClient(c);
+  const body = await objectBody(c);
+  if (body.paused !== undefined) {
+    if (typeof body.paused !== 'boolean' || Object.keys(body).length !== 1) return fail(400, 'bad_request', 'Send { paused: true|false } on its own.');
+    return c.json(setPaused(client.id, c.req.param('id'), body.paused));
+  }
+  return c.json(editJob(client.id, c.req.param('id'), body));
+});
+askRoutes.post('/:id/cancel', async (c) => {
+  const client = requireAiClient(c);
+  const body = await objectBody(c);
+  if (body.preview === true) return c.json<CancelQuote>(cancelQuote(client.id, c.req.param('id')));
+  return c.json(cancelJob(client.id, c.req.param('id'), body.confirmationToken));
+});
+askRoutes.post('/:id/claims/:claimId', async (c) => {
+  const client = requireAiClient(c);
+  return c.json(decideClaim(client.id, c.req.param('id'), c.req.param('claimId'), await objectBody(c)));
+});
+askRoutes.post('/:id/end-shift', async (c) => {
+  const client = requireAiClient(c);
+  const body = await objectBody(c);
+  const job = getDb().prepare('SELECT ai_client_id FROM tasks WHERE id = ?').get(c.req.param('id')) as { ai_client_id: string | null } | undefined;
+  if (!job || job.ai_client_id !== client.id) return fail(404, 'not_found', 'No such job.');
+  return c.json(endShift(c.req.param('id'), workerOfHandle(body.person), 'ai'));
 });
 askRoutes.get('/:id/messages', (c) => c.json(aiThread(requireAiClient(c).id, c.req.param('id'), c.req.query('person'))));
 askRoutes.post('/:id/messages', async (c) => {

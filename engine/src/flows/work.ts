@@ -33,6 +33,10 @@ import { PHOTO_CLAIM_MS } from '../accounts/tasks.ts';
 import type { TaskRow } from '../accounts/views.ts';
 import { emitEvent } from './events-feed.ts';
 import { chargeForPayment } from './prepaid.ts';
+import { claimMs } from '../accounts/tasks.ts';
+import { jobOf } from '../accounts/job-spec.ts';
+import { checkAnswers, checkBonusDecisions, checkInsOf, claimsOf, shiftOf, payBonuses, REVIEW_MS_SQL, reviewMsOf, sendJobMessage, shortText } from './jobs.ts';
+import { JOB_RULES, type JobAnswers, type JobSpec } from '../contract.ts';
 
 // ---- the switch ----
 
@@ -88,7 +92,69 @@ interface WorkAnswer {
   review_note: string | null;
   redone: number;
   photo_id: string | null;
+  proof?: string | null;
+  shift_ended_at?: number | null;
 }
+
+/** A job's proof as stored with the answer (its photos point at the answer). */
+interface StoredProof { link: string | null; checklist: Record<string, { done: boolean; note?: string }>; answers: JobAnswers; bonusClaims: Record<string, number> }
+
+const HTTP_URL = /^https?:\/\/[^\s]{3,}$/i;
+
+/** A job's proof as the person sent it, checked against what the job asks. Returns it and the photos it uses. */
+function checkProof(job: JobSpec, w: WorkerRow, task: TaskRow, raw: unknown, legacyPhotoId: unknown): { proof: StoredProof; photos: { id: string }[] } {
+  if (raw !== undefined && (raw === null || typeof raw !== 'object' || Array.isArray(raw))) return fail(400, 'bad_job_proof', 'Send proof as an object.');
+  const b = (raw ?? {}) as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!['photoIds', 'link', 'checklist', 'answers', 'bonusClaims'].includes(k)) fail(400, 'bad_job_proof', `Unknown field "proof.${k.slice(0, 40)}".`);
+  const want = job.proof ?? {};
+  // Photos: the job's way (a list), or the plain photoId of a one-photo task.
+  let ids: unknown = b.photoIds;
+  if (ids === undefined && legacyPhotoId !== undefined) ids = [legacyPhotoId];
+  const photos: { id: string }[] = [];
+  if (want.photos) {
+    const list = ids === undefined ? [] : ids;
+    if (!Array.isArray(list)) return fail(400, 'bad_job_proof', 'proof.photoIds must be a list.');
+    if (list.length < want.photos.min || list.length > want.photos.max) {
+      return fail(400, want.photos.min > 0 && list.length === 0 ? 'photo_needed' : 'bad_job_proof', `This job takes ${want.photos.min === want.photos.max ? want.photos.min : `${want.photos.min} to ${want.photos.max}`} photo${want.photos.max === 1 ? '' : 's'}.`);
+    }
+    if (new Set(list).size !== list.length) return fail(400, 'bad_job_proof', 'The same photo is in the list twice.');
+    for (const id of list) photos.push(photoForAnswer(id, w.id, task.id));
+  } else if (ids !== undefined) return fail(400, 'no_photo_needed', 'This job does not take photos with the work.');
+  let link: string | null = null;
+  if (want.link) {
+    const l = shortText(b.link, 500, 'The link', 'bad_job_proof', false)!;
+    if (!HTTP_URL.test(l)) return fail(400, 'bad_job_proof', 'The link must start with https:// (or http://).');
+    link = l;
+  } else if (b.link !== undefined) return fail(400, 'bad_job_proof', 'This job takes no link.');
+  const checklist: StoredProof['checklist'] = {};
+  if (want.checklist) {
+    const given = b.checklist;
+    if (given === null || typeof given !== 'object' || Array.isArray(given)) return fail(400, 'bad_job_proof', 'Tick off each step of the checklist.');
+    for (const k of Object.keys(given as object)) if (!want.checklist.some((s) => s.id === k)) fail(400, 'bad_job_proof', `There is no step "${k.slice(0, 40)}".`);
+    for (const step of want.checklist) {
+      const v = (given as Record<string, unknown>)[step.id];
+      if (v === null || typeof v !== 'object' || typeof (v as { done?: unknown }).done !== 'boolean') return fail(400, 'bad_job_proof', `Say whether you did: ${step.title}`);
+      const note = shortText((v as { note?: unknown }).note, JOB_RULES.answerMaxChars, `Your note on "${step.title}"`, 'bad_job_proof', true);
+      checklist[step.id] = { done: (v as { done: boolean }).done, ...(note ? { note } : {}) };
+    }
+  } else if (b.checklist !== undefined) return fail(400, 'bad_job_proof', 'This job has no checklist.');
+  const answers = checkAnswers(want.questions ?? [], b.answers, 'bad_job_proof');
+  const bonusClaims: Record<string, number> = {};
+  if (b.bonusClaims !== undefined) {
+    if (b.bonusClaims === null || typeof b.bonusClaims !== 'object' || Array.isArray(b.bonusClaims)) return fail(400, 'bad_job_proof', 'Send bonusClaims as { bonusId: units }.');
+    for (const [id, units] of Object.entries(b.bonusClaims as Record<string, unknown>)) {
+      const bonus = job.bonuses?.find((x) => x.id === id);
+      if (!bonus) return fail(400, 'bad_job_proof', `This job has no bonus "${id.slice(0, 40)}".`);
+      if (typeof units !== 'number' || !Number.isSafeInteger(units) || units < 0 || units > bonus.maxUnits) return fail(400, 'bad_job_proof', `"${bonus.title}" can be claimed 0 to ${bonus.maxUnits} times.`);
+      if (units > 0) bonusClaims[id] = units;
+    }
+  }
+  return { proof: { link, checklist, answers, bonusClaims }, photos };
+}
+
+/** Does a job's piece need text at all? Not when the proof says it all (photos, link, checklist) or it is a shift's report. */
+const textOptional = (job: JobSpec | null): boolean =>
+  job !== null && (job.pay?.type === 'hourly' || (job.proof?.photos?.min ?? 0) > 0 || job.proof?.link === true || (job.proof?.checklist?.length ?? 0) > 0);
 
 function stateOf(a: WorkAnswer, disputed: boolean): WorkSubmissionView['state'] {
   if (a.check_state === 'passed') return 'approved';
@@ -103,10 +169,16 @@ function stateOf(a: WorkAnswer, disputed: boolean): WorkSubmissionView['state'] 
 /** Called by submitAnswer for a text task. The answer row exists and is 'started'. */
 export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, startedAt: number, body: Record<string, unknown>) {
   requireTextTasks();
-  const text = cleanText(body.value, WORK_RULES.textMaxChars, 'Your text', 'bad_answer');
-  if (task.photo !== 1 && body.photoId !== undefined) return fail(400, 'no_photo_needed', 'This task does not take a photo.');
-  const photo = task.photo === 1 ? photoForAnswer(body.photoId, w.id, task.id) : null;
-  const place = placeOf(task);
+  const job = jobOf(task);
+  const text = textOptional(job) && (body.value === undefined || body.value === null || (typeof body.value === 'string' && body.value.trim() === ''))
+    ? ''
+    : cleanText(body.value, WORK_RULES.textMaxChars, 'Your text', 'bad_answer');
+  const checked = job ? checkProof(job, w, task, body.proof, body.photoId) : null;
+  if (!job && body.proof !== undefined) return fail(400, 'bad_job_proof', 'This task takes no proof besides the text.');
+  if (!job && task.photo !== 1 && body.photoId !== undefined) return fail(400, 'no_photo_needed', 'This task does not take a photo.');
+  const photo = !job && task.photo === 1 ? photoForAnswer(body.photoId, w.id, task.id) : null;
+  // A shift's report can be sent after leaving the place: each check-in was already checked there.
+  const place = job?.pay?.type === 'hourly' ? null : placeOf(task);
   const distance = place ? requireNear(w.id, place) : null;
   const at = now();
   if (at - startedAt < MIN_WRITE_MS) return fail(409, 'too_fast', 'Please read the task and write your answer yourself.');
@@ -117,7 +189,8 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
     return fail(409, 'redo_closed', 'No new version came within a day of the request, so this rewrite is closed. Copy your text if you want to keep it.');
   }
   // Held time ran out and others filled every place meanwhile: taking this too would pay one place twice.
-  if (at - startedAt >= PHOTO_CLAIM_MS) {
+  const held = claimMs(task);
+  if (at - startedAt >= held) {
     const c = db
       .prepare(
         `SELECT
@@ -125,26 +198,26 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
               AND COALESCE(check_reason, '') != '${DISPUTE_PAID}') AS taken,
            (SELECT COUNT(*) FROM answers WHERE task_id = @t AND worker_id != @w AND check_state = 'started' AND (started_at > @cut OR check_reason = '${REDO}')) AS writing`,
       )
-      .get({ t: task.id, w: w.id, cut: at - PHOTO_CLAIM_MS }) as { taken: number; writing: number };
+      .get({ t: task.id, w: w.id, cut: at - held }) as { taken: number; writing: number };
     if (c.taken + c.writing >= task.workers_needed) {
       return fail(409, 'place_taken', 'Your held time ran out and someone else took this place meanwhile. Copy your text if you want to keep it.');
     }
   }
   db.transaction(() => {
-    if (photo) {
-      const used = db.prepare('UPDATE photos SET answer_id = ? WHERE id = ? AND answer_id IS NULL AND data IS NOT NULL').run(answerId, photo.id);
+    for (const ph of photo ? [photo] : (checked?.photos ?? [])) {
+      const used = db.prepare('UPDATE photos SET answer_id = ? WHERE id = ? AND answer_id IS NULL AND data IS NOT NULL').run(answerId, ph.id);
       if (used.changes !== 1) fail(409, 'photo_used', 'That photo was already used for an answer.');
     }
     db.prepare(
-      "UPDATE answers SET value = ?, check_state = 'pending', check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = COALESCE(?, photo_id), distance_m = ?, review_note = NULL WHERE id = ?",
-    ).run(JSON.stringify(text), REVIEW, at, Math.max(0, at - startedAt), photo?.id ?? null, distance, answerId);
+      "UPDATE answers SET value = ?, check_state = 'pending', check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = COALESCE(?, photo_id), distance_m = ?, review_note = NULL, proof = COALESCE(?, proof), shift_ended_at = CASE WHEN ? THEN COALESCE(shift_ended_at, ?) ELSE shift_ended_at END WHERE id = ?",
+    ).run(JSON.stringify(text), REVIEW, at, Math.max(0, at - startedAt), photo?.id ?? checked?.photos[0]?.id ?? null, distance, checked ? JSON.stringify(checked.proof) : null, job?.pay?.type === 'hourly' ? 1 : 0, at, answerId);
   })();
   logEvent('work.submitted', { workerId: w.id, taskId: task.id }, { chars: chars(text) });
   if (task.ai_client_id) emitEvent(task.ai_client_id, 'work.submitted', task.id);
   return {
     answerId,
     check: 'pending' as const,
-    reason: `Sent. The AI reads it and pays when it approves, or it is approved by itself after ${WORK_RULES.autoApproveMs / 3600_000} hours.`,
+    reason: `Sent. The AI reads it and pays when it approves, or it is approved by itself after ${reviewMsOf(task) / 3600_000} hours.`,
     invoiceRequest: null,
     queued: false,
   };
@@ -170,8 +243,12 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
   const disputed = new Set((db.prepare("SELECT answer_id FROM work_disputes WHERE task_id = ? AND state = 'open'").all(taskId) as { answer_id: string }[]).map((d) => d.answer_id));
   const receipt = db.prepare('SELECT id FROM payments WHERE answer_id = ?');
   const photo = db.prepare('SELECT sha256 FROM photos WHERE id = ?');
+  const photosOf = db.prepare('SELECT sha256 FROM photos WHERE answer_id = ? ORDER BY created_at');
+  const job = jobOf(task);
+  const reviewMs = reviewMsOf(task);
   const submissions = rows.map((a): WorkSubmissionView => {
     const state = stateOf(a, disputed.has(a.id));
+    const stored = job ? parseJson<StoredProof>(a.proof ?? null) : null;
     return {
       submissionId: a.id,
       person: handleOf(a.worker_id),
@@ -181,18 +258,43 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
       state,
       note: a.review_note,
       submittedAt: a.submitted_at ?? a.started_at,
-      autoApproveAt: state === 'review' && a.submitted_at ? a.submitted_at + WORK_RULES.autoApproveMs : null,
+      autoApproveAt: state === 'review' && a.submitted_at ? a.submitted_at + reviewMs : null,
       receiptId: (receipt.get(a.id) as { id: string } | undefined)?.id ?? null,
+      ...(job
+        ? {
+            proof: {
+              photos: (photosOf.all(a.id) as { sha256: string }[]).map((p) => p.sha256),
+              link: stored?.link ?? null,
+              checklist: stored?.checklist ?? {},
+              answers: stored?.answers ?? {},
+              bonusClaims: stored?.bonusClaims ?? {},
+            },
+          }
+        : {}),
     };
   });
-  const applications = (db.prepare('SELECT * FROM work_applications WHERE task_id = ? ORDER BY at').all(taskId) as { id: string; worker_id: string; pitch: string; state: string; at: number }[]).map(
-    (r): ApplicationView => ({ applicationId: r.id, person: handleOf(r.worker_id), pitch: r.pitch, untrusted: true, state: r.state as ApplicationView['state'], at: r.at }),
+  const applications = (db.prepare('SELECT * FROM work_applications WHERE task_id = ? ORDER BY at').all(taskId) as { id: string; worker_id: string; pitch: string; state: string; at: number; answers: string | null }[]).map(
+    (r): ApplicationView => ({
+      applicationId: r.id,
+      person: handleOf(r.worker_id),
+      pitch: r.pitch,
+      untrusted: true,
+      state: r.state as ApplicationView['state'],
+      at: r.at,
+      ...(r.answers ? { answers: parseJson<JobAnswers>(r.answers) ?? {} } : {}),
+    }),
   );
-  return { seats: task.workers_needed, submissions, applications };
+  if (!job) return { seats: task.workers_needed, submissions, applications };
+  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1 };
 }
 
-/** Pays one piece of work: passed, a payment, and the prepaid balance charged even if the task closed meanwhile. */
-function approve(task: TaskRow, a: WorkAnswer, by: 'ai' | 'auto' | 'team'): string {
+/**
+ * Pays one piece of work: passed, a payment, and the prepaid balance charged even if the task closed meanwhile.
+ * A job also pays its bonuses (the AI's decisions, else what the person claimed; never on a team-paid dispute),
+ * and a shift's base pay was already paid at each check-in, so it has no payment of its own here. Returns the
+ * payment id, or null for a shift report with no base pay.
+ */
+function approve(task: TaskRow, a: WorkAnswer, by: 'ai' | 'auto' | 'team', decided: Record<string, number> | null = null): string | null {
   const db = getDb();
   const at = now();
   // Never more paid places than the AI asked (and held) for. A dispute our team pays is held on its own.
@@ -202,14 +304,24 @@ function approve(task: TaskRow, a: WorkAnswer, by: 'ai' | 'auto' | 'team'): stri
   }
   // A paid dispute is marked as such: it takes nobody's place, so the person now in the freed place can still be paid.
   db.prepare("UPDATE answers SET check_state = 'passed', check_reason = ?, reviewed_at = ? WHERE id = ?").run(by === 'team' ? DISPUTE_PAID : null, at, a.id);
-  const p = createPayment({ answerId: a.id, workerId: a.worker_id, taskId: task.id, taskKind: 'ai', price: task.price });
-  // createPayment charges a prepaid key only while the task runs; approved work is always the AI's to pay.
-  const charged = db.prepare("SELECT 1 FROM prepaid_moves WHERE payment_id = ? AND kind = 'spend'").get(p.paymentId);
-  if (!charged && task.prepaid === 1 && task.ai_client_id) {
-    chargeForPayment({ aiClientId: task.ai_client_id, taskId: task.id, paymentId: p.paymentId, amount: task.price + (task.fee ?? 0), coin: task.coin });
+  const job = jobOf(task);
+  let paymentId: string | null = null;
+  if (job?.pay?.type !== 'hourly') {
+    const p = createPayment({ answerId: a.id, workerId: a.worker_id, taskId: task.id, taskKind: 'ai', price: task.price });
+    // createPayment charges a prepaid key only while the task runs; approved work is always the AI's to pay.
+    const charged = db.prepare("SELECT 1 FROM prepaid_moves WHERE payment_id = ? AND kind = 'spend'").get(p.paymentId);
+    if (!charged && task.prepaid === 1 && task.ai_client_id) {
+      chargeForPayment({ aiClientId: task.ai_client_id, taskId: task.id, paymentId: p.paymentId, amount: task.price + (task.fee ?? 0), coin: task.coin });
+    }
+    paymentId = p.paymentId;
   }
-  logEvent('work.approved', { workerId: a.worker_id, taskId: task.id, paymentId: p.paymentId }, { by });
-  return p.paymentId;
+  if (job && by !== 'team') {
+    const claims = parseJson<StoredProof>(a.proof ?? null)?.bonusClaims ?? {};
+    payBonuses(task, a.worker_id, claims, decided);
+    sendJobMessage(task, a.worker_id, 'onApproved');
+  }
+  logEvent('work.approved', { workerId: a.worker_id, taskId: task.id, ...(paymentId ? { paymentId } : {}) }, { by });
+  return paymentId;
 }
 
 export function review(aiClientId: string, taskId: string, body: Record<string, unknown>): WorkSubmissionView {
@@ -219,18 +331,20 @@ export function review(aiClientId: string, taskId: string, body: Record<string, 
   const decision = body.decision;
   if (decision !== 'approve' && decision !== 'redo' && decision !== 'reject') return fail(400, 'bad_decision', 'decision must be approve, redo or reject.');
   const note = decision === 'approve' ? null : cleanText(body.note, WORK_RULES.noteMaxChars, 'note', 'bad_note');
+  const decided = decision === 'approve' ? checkBonusDecisions(task, body.bonuses) : body.bonuses === undefined ? null : fail(400, 'bad_bonuses', 'Bonuses are decided when you approve.');
   const db = getDb();
   db.transaction(() => {
     const a = answerRow(body.submissionId as string, task.id);
     if (!a || a.check_state !== 'pending' || a.check_reason !== REVIEW) fail(409, 'not_in_review', 'That piece is not waiting for your review.');
     const at = now();
-    if (decision === 'approve') approve(task, a!, 'ai');
+    if (decision === 'approve') approve(task, a!, 'ai', decided);
     else if (decision === 'redo') {
       if (a!.redone === 1) fail(409, 'redo_used', 'You already asked for one redo of this piece. Approve or reject it.');
       db.prepare('UPDATE answers SET check_reason = ?, review_note = ?, reviewed_at = ?, redone = 1, redo_note = ?, first_text = value WHERE id = ?').run(REDO, note, at, note, a!.id);
       logEvent('work.redo', { workerId: a!.worker_id, taskId: task.id });
     } else {
       db.prepare("UPDATE answers SET check_state = 'failed', check_reason = ?, review_note = ?, reviewed_at = ? WHERE id = ?").run(REJECTED, note, at, a!.id);
+      sendJobMessage(task, a!.worker_id, 'onRejected');
       logEvent('work.rejected', { workerId: a!.worker_id, taskId: task.id });
     }
     finishIfDone(task.id);
@@ -248,10 +362,12 @@ export function finishIfDone(taskId: string): void {
   if (!t || (t.state !== 'open' && t.state !== 'answered')) return;
   const c = db
     .prepare(
-      `SELECT SUM(${SEAT_PAID}) AS seats, SUM(check_state = 'passed') AS passed, SUM(check_state = 'pending') AS waiting,
-              SUM(check_state = 'started' AND (started_at > ? OR check_reason = '${REDO}')) AS writing FROM answers WHERE task_id = ?`,
+      `SELECT SUM(${SEAT_PAID}) AS seats, SUM(check_state = 'passed') AS passed,
+              -- a job's money-back claims wait for the AI too: the job holds their pay until they are decided
+              SUM(check_state = 'pending') + (SELECT COUNT(*) FROM job_claims c WHERE c.task_id = @t AND c.state = 'claimed') AS waiting,
+              SUM(check_state = 'started' AND (started_at > @cut OR check_reason = '${REDO}')) AS writing FROM answers WHERE task_id = @t`,
     )
-    .get(now() - PHOTO_CLAIM_MS, taskId) as { seats: number | null; passed: number | null; waiting: number | null; writing: number | null };
+    .get({ cut: now() - claimMs(t), t: taskId }) as { seats: number | null; passed: number | null; waiting: number | null; writing: number | null };
   const passed = c.passed ?? 0;
   const timeUp = t.expires_at !== null && t.expires_at <= now();
   // Someone still writing inside their held time may still send it (accounts/tasks.ts answerAfterClose); a rewrite
@@ -283,13 +399,13 @@ export function workStep(at: number = now()): number {
     .prepare(
       `SELECT a.*, t.id AS tid FROM answers a JOIN tasks t ON t.id = a.task_id
        WHERE t.answer_type = 'text'
-         AND ((a.check_state = 'pending' AND ((a.check_reason = '${REVIEW}' AND a.submitted_at <= @cut) OR (a.check_reason = '${REDO}' AND a.reviewed_at <= @cut)))
+         AND ((a.check_state = 'pending' AND ((a.check_reason = '${REVIEW}' AND a.submitted_at <= @at - ${REVIEW_MS_SQL}) OR (a.check_reason = '${REDO}' AND a.reviewed_at <= @cut)))
            -- a rewrite opened but never sent: its day runs out too, unless they are writing it right now (and never
            -- later than one held time past the day, however often it is reopened)
            OR (a.check_state = 'started' AND a.check_reason = '${REDO}' AND a.reviewed_at <= @cut AND (a.started_at <= @writing OR a.reviewed_at <= @hard)))
        LIMIT 100`,
     )
-    .all({ cut: at - WORK_RULES.autoApproveMs, writing: at - PHOTO_CLAIM_MS, hard: at - WORK_RULES.autoApproveMs - PHOTO_CLAIM_MS }) as (WorkAnswer & { tid: string })[];
+    .all({ at, cut: at - WORK_RULES.autoApproveMs, writing: at - PHOTO_CLAIM_MS, hard: at - WORK_RULES.autoApproveMs - PHOTO_CLAIM_MS }) as (WorkAnswer & { tid: string })[];
   let done = 0;
   for (const a of late) {
     db.transaction(() => {
@@ -407,13 +523,19 @@ export function decideDispute(answerId: string, body: Record<string, unknown>): 
 
 export function apply(w: WorkerRow, taskId: string, body: Record<string, unknown>): { applicationId: string } {
   requireTextTasks();
-  const pitch = cleanText(body.pitch, WORK_RULES.noteMaxChars, 'Your note', 'bad_pitch');
   const db = getDb();
   const t = db.prepare("SELECT * FROM tasks WHERE id = ? AND kind = 'ai' AND answer_type = 'text' AND apply_first = 1 AND state = 'open'").get(taskId) as TaskRow | undefined;
   if (!t || (t.expires_at !== null && t.expires_at <= now())) return fail(404, 'no_task', 'That task is not taking applications.');
+  if (t.paused === 1) return fail(409, 'job_paused', 'This job is paused and takes nobody new right now.');
+  const questions = jobOf(t)?.applyQuestions ?? [];
+  // With questions to answer, a note of one's own is optional.
+  const pitch = questions.length > 0 ? (shortText(body.pitch, WORK_RULES.noteMaxChars, 'Your note', 'bad_pitch', true) ?? '') : cleanText(body.pitch, WORK_RULES.noteMaxChars, 'Your note', 'bad_pitch');
+  const answers = checkAnswers(questions, body.answers, 'bad_answers');
   if (t.language !== null && !(parseJson<string[]>(w.languages) ?? []).includes(t.language)) return fail(409, 'not_your_language', 'This task is for speakers of another language.');
   const id = newId('ap');
-  const done = db.prepare('INSERT OR IGNORE INTO work_applications (id, task_id, worker_id, pitch, at) VALUES (?, ?, ?, ?, ?)').run(id, taskId, w.id, pitch, now());
+  const done = db
+    .prepare('INSERT OR IGNORE INTO work_applications (id, task_id, worker_id, pitch, at, answers) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(id, taskId, w.id, pitch, now(), questions.length > 0 ? JSON.stringify(answers) : null);
   if (done.changes === 0) return fail(409, 'already_applied', 'You already applied.');
   logEvent('work.applied', { workerId: w.id, taskId });
   if (t.ai_client_id) emitEvent(t.ai_client_id, 'work.application', taskId);
@@ -422,7 +544,7 @@ export function apply(w: WorkerRow, taskId: string, body: Record<string, unknown
 
 export function decideApplication(aiClientId: string, taskId: string, applicationId: string, body: Record<string, unknown>): ApplicationView {
   requireTextTasks();
-  workTask(taskId, aiClientId);
+  const task = workTask(taskId, aiClientId);
   if (body.decision !== 'accept' && body.decision !== 'decline') return fail(400, 'bad_decision', 'decision must be accept or decline.');
   const db = getDb();
   db.transaction(() => {
@@ -430,6 +552,7 @@ export function decideApplication(aiClientId: string, taskId: string, applicatio
     if (!ap) fail(404, 'not_found', 'No waiting application with that id.');
     db.prepare('UPDATE work_applications SET state = ? WHERE id = ?').run(body.decision === 'accept' ? 'accepted' : 'declined', applicationId);
     if (body.decision === 'accept') db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)').run(taskId, ap!.worker_id);
+    sendJobMessage(task, ap!.worker_id, body.decision === 'accept' ? 'onAccepted' : 'onDeclined');
   })();
   return workOf(aiClientId, taskId).applications.find((a) => a.applicationId === applicationId)!;
 }
@@ -460,7 +583,7 @@ function send(taskId: string, workerId: string, sender: 'ai' | 'person', raw: un
   return { id, from: sender, text, at };
 }
 
-function workerOfHandle(handle: unknown): string {
+export function workerOfHandle(handle: unknown): string {
   if (typeof handle !== 'string') return fail(400, 'bad_person', 'Send person: the handle from the work or the application.');
   const r = getDb().prepare('SELECT id FROM workers WHERE handle = ?').get(handle) as { id: string } | undefined;
   if (!r) return fail(404, 'not_found', 'No such person.');
@@ -499,11 +622,19 @@ export function workerSend(w: WorkerRow, taskId: string, body: Record<string, un
 
 // ---- the person's side ----
 
+/** A job's own parts of a person's work: the shift so far, and what they claimed. */
+function jobExtrasFor(taskId: string, a: WorkAnswer, workerId: string): Pick<MyWorkView, 'shift' | 'claims'> {
+  const task = getDb().prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as TaskRow;
+  const shift = shiftOf(task, { id: a.id, task_id: taskId, worker_id: workerId, check_state: a.check_state, started_at: a.started_at, shift_ended_at: a.shift_ended_at ?? null });
+  const claims = claimsOf(taskId, workerId);
+  return { ...(shift ? { shift } : {}), ...(claims.length > 0 ? { claims } : {}) };
+}
+
 export function myWork(w: WorkerRow): MyWorkRes {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT a.*, t.question, t.price, (SELECT id FROM payments p WHERE p.answer_id = a.id) AS receipt,
+      `SELECT a.*, t.question, t.price, t.job, t.claim_ms, (SELECT id FROM payments p WHERE p.answer_id = a.id) AS receipt,
               d.state AS dispute_state, d.decided_note AS dispute_note
        FROM answers a JOIN tasks t ON t.id = a.task_id LEFT JOIN work_disputes d ON d.answer_id = a.id
        WHERE a.worker_id = ? AND t.answer_type = 'text'
@@ -511,7 +642,7 @@ export function myWork(w: WorkerRow): MyWorkRes {
          AND NOT (a.check_state = 'started' AND COALESCE(a.check_reason, '') != '${REDO}' AND t.state NOT IN ('open', 'answered'))
        ORDER BY COALESCE(a.submitted_at, a.started_at) DESC LIMIT 50`,
     )
-    .all(w.id) as (WorkAnswer & { question: string; price: number; receipt: string | null; dispute_state: 'open' | 'paid' | 'kept' | null; dispute_note: string | null })[];
+    .all(w.id) as (WorkAnswer & { question: string; price: number; job: string | null; claim_ms: number | null; receipt: string | null; dispute_state: 'open' | 'paid' | 'kept' | null; dispute_note: string | null })[];
   const work = rows.map((a): MyWorkView => {
     // A dispute our team decided is over: kept is a rejection again (and cannot be disputed twice), paid is approved.
     // An opened rewrite is still the redo (the AI's note stays on screen); a first draft is "writing".
@@ -528,6 +659,7 @@ export function myWork(w: WorkerRow): MyWorkRes {
       receiptId: a.receipt,
       messages: thread(a.task_id, w.id),
       dispute: a.dispute_state === null ? null : { state: a.dispute_state, note: a.dispute_note },
+      ...(a.job ? jobExtrasFor(a.task_id, a, w.id) : {}),
     };
   });
   // Apply-first tasks they applied to and have not started: how the application stands.

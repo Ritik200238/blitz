@@ -12,6 +12,8 @@
 //    (with a little room for a phone's clock). The file time comes from the page, so it is a weak check.
 //  - Photos are deleted PHOTO_RULES.keepDays after they were paid, and soon after they can no longer be paid.
 //    The fingerprints stay, so a deleted photo still cannot be sent again.
+import { jobOf, slotsOf } from './job-spec.ts';
+import type { JobSpec } from '../contract.ts';
 import jpeg from 'jpeg-js';
 import { PHOTO_RULES } from '../contract.ts';
 import { getDb, now } from '../db.ts';
@@ -172,6 +174,15 @@ export interface SavedPhoto {
   bytes: number;
 }
 
+/** How many more photos than a plain photo task a job may take from one person: its proof photos, one per
+ *  check-in and some receipts, each with a retake. 0 when the job takes none. */
+function jobPhotoRoom(job: JobSpec): number {
+  const proof = job.proof?.photos?.max ?? 0;
+  const shift = job.pay?.type === 'hourly' ? slotsOf(job.pay) : 0;
+  const receipts = job.expensesMax ? 10 : 0;
+  return 2 * (proof + shift + receipts);
+}
+
 /**
  * Stores a photo for this worker's answer to this task. The worker must have opened the task. Refuses a
  * photo used before (by anyone), and one whose file time is older than the moment the task was opened.
@@ -179,17 +190,21 @@ export interface SavedPhoto {
 export function savePhoto(w: WorkerRow, taskId: string, body: Uint8Array, takenAt: number | null): SavedPhoto {
   const db = getDb();
   const at = now();
-  const task = db.prepare('SELECT id, kind, photo, state, expires_at FROM tasks WHERE id = ?').get(taskId) as PhotoTaskRow | undefined;
+  const task = db.prepare('SELECT id, kind, photo, state, expires_at, job FROM tasks WHERE id = ?').get(taskId) as (PhotoTaskRow & { job: string | null }) | undefined;
   if (!task || task.kind === 'test') return fail(404, 'no_task', 'That task does not exist.');
-  if (task.photo !== 1) return fail(409, 'no_photo_needed', 'This task does not take a photo.');
-  if (task.state !== 'open' || (task.expires_at !== null && task.expires_at <= at)) return fail(409, 'task_closed', 'That task is no longer open.');
+  const job = jobOf(task);
+  const jobPhotos = job ? jobPhotoRoom(job) : 0;
+  if (task.photo !== 1 && jobPhotos === 0) return fail(409, 'no_photo_needed', 'This task does not take a photo.');
+  // A job keeps taking check-in and receipt photos from people already on it after it stops taking new people.
+  const open = task.state === 'open' || (job !== null && task.state === 'answered');
+  if (!open || (job === null && task.expires_at !== null && task.expires_at <= at)) return fail(409, 'task_closed', 'That task is no longer open.');
   const mine = db.prepare("SELECT started_at, check_state FROM answers WHERE task_id = ? AND worker_id = ?").get(taskId, w.id) as
     | { started_at: number; check_state: string }
     | undefined;
   if (!mine) return fail(409, 'not_started', 'Please open the task first.');
   if (mine.check_state !== 'started') return fail(409, 'already_answered', 'You already answered this task.');
   const tries = db.prepare('SELECT COUNT(*) AS n FROM photos WHERE task_id = ? AND worker_id = ?').get(taskId, w.id) as { n: number };
-  if (tries.n >= MAX_UPLOADS_PER_TASK) return fail(429, 'too_many_photos', 'That is enough tries for one task. Please send the answer with the last photo, or skip the task.');
+  if (tries.n >= MAX_UPLOADS_PER_TASK + jobPhotos) return fail(429, 'too_many_photos', 'That is enough tries for one task. Please send the answer with the last photo, or skip the task.');
 
   if (body.byteLength === 0) return fail(400, 'no_photo', 'No photo came through. Please try again.');
   if (body.byteLength > PHOTO_RULES.maxBytes) return fail(400, 'photo_too_big', 'That photo is too big. Please take it again.');

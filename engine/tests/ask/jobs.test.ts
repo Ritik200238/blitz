@@ -273,6 +273,11 @@ describe('money paid back', () => {
     expect((await aiJson('POST', `/ask/${t}/claims/${claimId}`, ai, { decision: 'approve', amount: 200_000_000, reason: 'The coffee is on you' })).status).toBe(200);
     expect(payments().map((p) => p.amount)).toEqual([200_000_000]);
     expect((await aiJson('POST', `/ask/${t}/claims/${claimId}`, ai, { decision: 'approve' })).status).toBe(404);
+    // The work sent afterwards lists no photo: the receipt belongs to its claim, never to the proof of the work.
+    at(3 * MIN);
+    goOnline(w);
+    expect((await wPost(w, `/tasks/${t}/answer`, { value: 'Delivered the parcel to the front desk.' })).status).toBe(200);
+    expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.submissions[0].proof.photos).toEqual([]);
   });
 });
 

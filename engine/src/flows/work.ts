@@ -243,7 +243,14 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
   const disputed = new Set((db.prepare("SELECT answer_id FROM work_disputes WHERE task_id = ? AND state = 'open'").all(taskId) as { answer_id: string }[]).map((d) => d.answer_id));
   const receipt = db.prepare('SELECT id FROM payments WHERE answer_id = ?');
   const photo = db.prepare('SELECT sha256 FROM photos WHERE id = ?');
-  const photosOf = db.prepare('SELECT sha256 FROM photos WHERE answer_id = ? ORDER BY created_at');
+  // The photos sent with the work: a check-in's photo or a receipt hangs on the same answer but is listed with
+  // its check-in or claim, never as proof of the work.
+  const photosOf = db.prepare(
+    `SELECT sha256 FROM photos p WHERE p.answer_id = ?
+       AND NOT EXISTS (SELECT 1 FROM job_claims c WHERE c.photo_id = p.id)
+       AND NOT EXISTS (SELECT 1 FROM job_checkins k WHERE k.photo_id = p.id)
+     ORDER BY p.created_at`,
+  );
   const job = jobOf(task);
   const reviewMs = reviewMsOf(task);
   const submissions = rows.map((a): WorkSubmissionView => {

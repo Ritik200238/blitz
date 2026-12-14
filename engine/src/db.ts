@@ -131,6 +131,34 @@ function upgrade(d: Database.Database): void {
   d.exec(`CREATE TABLE IF NOT EXISTS work_disputes (
     answer_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, why TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'open', decided_note TEXT, at INTEGER NOT NULL, decided_at INTEGER)`);
+  // Jobs (flows/jobs.ts). job: the JobSpec as JSON. claim_ms: how long a start holds a place (null: the usual).
+  // hold_total: everything the job can pay, fees included, held from the prepaid balance (null: worked out from the
+  // price, as for a question). paused: hidden from new people. A paid extra (a tip, a check-in's pay, a bonus, an
+  // expense) is its own small settled task: item says which, parent_task_id names the job or question it is for.
+  add('tasks', 'job', 'TEXT');
+  add('tasks', 'claim_ms', 'INTEGER');
+  add('tasks', 'hold_total', 'INTEGER');
+  add('tasks', 'paused', 'INTEGER NOT NULL DEFAULT 0');
+  add('tasks', 'parent_task_id', 'TEXT');
+  add('tasks', 'item', 'TEXT');
+  d.exec('CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_task_id) WHERE parent_task_id IS NOT NULL');
+  // A job's proof besides the text (link, checklist, answers, bonus claims) as JSON; its photos point at the answer.
+  add('answers', 'proof', 'TEXT');
+  // A shift ended early, by the person or the AI: no more check-ins.
+  add('answers', 'shift_ended_at', 'INTEGER');
+  add('work_applications', 'answers', 'TEXT');
+  d.exec(`CREATE TABLE IF NOT EXISTS job_checkins (
+    id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, answer_id TEXT NOT NULL, slot INTEGER NOT NULL,
+    photo_id TEXT, note TEXT, distance_m INTEGER, amount INTEGER NOT NULL, payment_id TEXT, at INTEGER NOT NULL,
+    UNIQUE (answer_id, slot))`);
+  d.exec('CREATE INDEX IF NOT EXISTS job_checkins_task ON job_checkins(task_id, at)');
+  d.exec(`CREATE TABLE IF NOT EXISTS job_claims (
+    id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, kind TEXT NOT NULL, bonus_id TEXT,
+    claimed INTEGER NOT NULL, note TEXT, photo_id TEXT, state TEXT NOT NULL DEFAULT 'claimed', approved INTEGER,
+    reason TEXT, payment_id TEXT, at INTEGER NOT NULL, decided_at INTEGER)`);
+  d.exec('CREATE INDEX IF NOT EXISTS job_claims_task ON job_claims(task_id, state)');
+  d.exec(`CREATE TABLE IF NOT EXISTS job_cancel_quotes (
+    token TEXT PRIMARY KEY, task_id TEXT NOT NULL, ai_client_id TEXT NOT NULL, returned INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
   fillMissingFees(d);
 }
 

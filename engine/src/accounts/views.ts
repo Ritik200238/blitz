@@ -5,6 +5,7 @@
 // Safety: a TaskView never carries `kind` (only whether an AI asked, which is false for hidden checks and our
 // own tasks alike), the AI's guess or a known answer. That is why right
 // answers live in their own table and why this file never reads it.
+import { jobViewOf } from './job-spec.ts';
 import {
   COINS,
   type CoinId,
@@ -82,6 +83,13 @@ export interface TaskRow {
   answers_wanted: number | null;
   confidence: number | null;
   confidence_reached: number | null;
+  /** A job (accounts/job-spec.ts); null on everything else. */
+  job?: string | null;
+  claim_ms?: number | null;
+  hold_total?: number | null;
+  paused?: number;
+  parent_task_id?: string | null;
+  item?: string | null;
 }
 
 /** A worker's languages as stored (JSON list); anything unknown is dropped. */
@@ -156,6 +164,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     applyFirst: t.apply_first === 1,
     applied: false,
     picked: false,
+    job: jobViewOf(t),
   };
 }
 

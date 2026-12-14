@@ -59,12 +59,12 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
     .get(aiClientId, PAY.id) as { balance: number };
   const running = db
     .prepare(
-      `SELECT t.price + t.fee AS price, t.workers_needed, t.max_workers, t.answer_type,
+      `SELECT t.price + t.fee AS price, t.workers_needed, t.max_workers, t.answer_type, t.hold_total,
               COALESCE((SELECT SUM(m.amount) FROM prepaid_moves m LEFT JOIN payments p ON p.id = m.payment_id LEFT JOIN answers a ON a.id = p.answer_id
                         WHERE m.task_id = t.id AND m.kind = 'spend' AND COALESCE(a.check_reason, '') != 'dispute_paid'), 0) AS spent
        FROM tasks t WHERE t.ai_client_id = ? AND t.kind = 'ai' AND t.prepaid = 1 AND t.coin = ? AND t.state IN ('open', 'answered')`,
     )
-    .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; answer_type: string; spent: number }[];
+    .all(aiClientId, PAY.id) as { price: number; workers_needed: number; max_workers: number | null; answer_type: string; hold_total: number | null; spent: number }[];
   // A rejected piece of written work keeps its pay held while it can still be disputed (WORK_RULES.disputeWindowMs)
   // and, once disputed, until our team decides (flows/work.ts): a paid dispute is then always covered. While the
   // task still runs this can hold one price more than needed (when someone took the freed place): too much held is
@@ -78,13 +78,14 @@ export function prepaidBalance(aiClientId: string): PrepaidBalance {
          AND (d.state = 'open' OR (d.answer_id IS NULL AND a.reviewed_at > ?))`,
     )
     .get(aiClientId, PAY.id, now() - WORK_RULES.disputeWindowMs) as { disputed: number };
-  const held = disputed + running.reduce((sum, t) => sum + Math.max(0, questionHold(t.price, t.workers_needed, t.max_workers, t.answer_type) - t.spent), 0);
+  // A job stores what it holds (everything it can pay: check-ins, bonuses, expenses); its extras are charged to it.
+  const held = disputed + running.reduce((sum, t) => sum + Math.max(0, (t.hold_total ?? questionHold(t.price, t.workers_needed, t.max_workers, t.answer_type)) - t.spent), 0);
   return { coin: PAY.id, balance, held, available: Math.max(0, balance - held) };
 }
 
 /** Refuses a question the balance cannot cover. Called inside the ask transaction. */
-export function requireBalanceFor(aiClientId: string, price: number, workersNeeded: number, maxWorkers: number | null, answerType: string): void {
-  const need = questionHold(price, workersNeeded, maxWorkers, answerType);
+export function requireBalanceFor(aiClientId: string, price: number, workersNeeded: number, maxWorkers: number | null, answerType: string, holdTotal: number | null = null): void {
+  const need = holdTotal ?? questionHold(price, workersNeeded, maxWorkers, answerType);
   const { available } = prepaidBalance(aiClientId);
   if (available < need) {
     fail(

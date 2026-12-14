@@ -70,6 +70,7 @@ describe('GET /api/worker/tasks: what is in it', () => {
       applyFirst: false,
       applied: false,
       picked: false,
+      job: null,
       workersNeeded: 1,
       fromAi: false,
       language: null,

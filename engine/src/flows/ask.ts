@@ -28,6 +28,7 @@ import {
   type LastHop,
   type NearPlace,
   type Offer,
+  type JobSpec,
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -46,6 +47,7 @@ import { finishIfDone, requireTextTasks } from './work.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
 import { feesPaid, grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
+import { basePay, claimMsOf, mostCostPerPerson, mostPerPerson, parseJobSpec } from '../accounts/job-spec.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Limits (our choice). Small on purpose: a task is one short question a person answers in seconds.
@@ -70,7 +72,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst']);
+const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst', 'job']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -172,6 +174,8 @@ export interface AskInput {
   only: string[] | null;
   /** Written work: people apply first and the AI picks who writes. */
   applyFirst: boolean;
+  /** Written work with more to it (accounts/job-spec.ts). null: plain written work, or not written work. */
+  job: JobSpec | null;
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -353,7 +357,24 @@ export function parseAskReq(body: unknown): AskInput {
     if (workers > only.length) fail(400, 'bad_only', `workers: ${workers} needs at least ${workers} people in only.`);
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst, dryRun: b.dryRun === true };
+  // A job: written work with application questions, proof rules, pay by the hour, bonuses and the rest.
+  let job: JobSpec | null = null;
+  let jobApply = applyFirst;
+  let jobPhoto = photo;
+  if (b.job !== undefined) {
+    if (!isText) fail(400, 'bad_job', 'job is for written work (answerType text).');
+    if (typeof maxPrice === 'number' && Number.isSafeInteger(maxPrice) && maxPrice > 0) {
+      job = parseJobSpec(b.job, { price: maxPrice, payMost: payLineMost(), near: near !== null, applyFirst, only: only !== null });
+      // Application questions mean people apply first.
+      if (job.applyQuestions) jobApply = true;
+      // photo: true on a job is one photo as proof, said the job's way.
+      if (photo && !job.proof?.photos) job.proof = { ...(job.proof ?? {}), photos: { min: 1, max: 1 } };
+      // A job that needs photos to be sent, or check-ins at a place, is a photo task: the photo price and trust level apply.
+      jobPhoto = (job.proof?.photos?.min ?? 0) > 0 || (job.pay?.type === 'hourly' && near !== null) || photo;
+    }
+  }
+
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo: jobPhoto, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst: jobApply, dryRun: b.dryRun === true, job };
 }
 
 /** How long a free test key's "buy until sure" question waits for people by default (createAsk): as on /ai. */
@@ -399,9 +420,11 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
     // Written work: the AI sets the pay, from our least up to WORK_RULES.maxTimesMinimum times it.
     const least = priceFor('text', input.photo);
     if (input.maxPrice < least) refusePrice(input);
-    // Never more than one pay line can carry: such a task could never be offered to anyone.
-    const most = Math.min(least * WORK_RULES.maxTimesMinimum, payLineMost());
-    if (input.maxPrice > most) fail(400, 'bad_max_price', `A written task pays at most ${most} units of ${PAY.symbol} per person.`);
+    // Never more than one pay line can carry: such a task could never be offered to anyone. A job paid by the hour
+    // pays each stretch on its own, so its hourly pay may be more (job-spec.ts keeps each stretch within a line).
+    const hourly = input.job?.pay?.type === 'hourly';
+    const most = hourly ? least * WORK_RULES.maxTimesMinimum : Math.min(least * WORK_RULES.maxTimesMinimum, payLineMost());
+    if (input.maxPrice > most) fail(400, 'bad_max_price', `A written task pays at most ${most} units of ${PAY.symbol} per person${hourly ? ' per hour' : ''}.`);
     return { price: input.maxPrice, fee: feeFor(input.maxPrice), workers: input.workers, maxWorkers: input.workers, confidence: false };
   }
   const price = priceFor(input.answerType, input.photo);
@@ -427,10 +450,30 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
   return { price, fee, workers, maxWorkers, confidence: true };
 }
 
+/** What a job holds from the balance: everything every place can be paid, our fee on each payment included. */
+export const jobHold = (price: number, workers: number, job: JobSpec): number => workers * mostCostPerPerson(price, job, feeFor);
+
 /** dryRun: what the question would cost and how long it usually takes. Nothing is stored. */
 export function previewAsk(input: AskInput, demoAi = false): AskPreviewRes {
   const plan = planAsk(input);
   const each = plan.price + plan.fee;
+  if (input.job) {
+    // A job holds everything it can pay; the least is its base pay for every place (bonuses and expenses unused).
+    const held = jobHold(plan.price, input.workers, input.job);
+    const base = basePay(plan.price, input.job);
+    return {
+      dryRun: true,
+      coin: PAY.id,
+      price: plan.price,
+      fee: plan.fee,
+      minWorkers: plan.workers,
+      maxWorkers: plan.maxWorkers,
+      minCost: input.workers * (base + feeFor(base)),
+      maxCost: held,
+      estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null, demoAi }),
+      job: { mostPerPerson: mostPerPerson(plan.price, input.job), held },
+    };
+  }
   return {
     dryRun: true,
     coin: PAY.id,
@@ -488,7 +531,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   if (input.answerType === 'text' && !prepaid) fail(409, 'not_prepaid', 'Written tasks are paid from a prepaid balance (the pay is held while you review). Use a prepaid key.');
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
-  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null, input.answerType);
+  const hold = input.job ? jobHold(price, input.workers, input.job) : null;
+  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null, input.answerType, hold);
   db
     .prepare(
       `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m, need_confidence, max_workers, answers_wanted, idempotency_key, fee)
@@ -520,6 +564,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       fee,
     );
   if (input.applyFirst) db.prepare('UPDATE tasks SET apply_first = 1 WHERE id = ?').run(id);
+  if (input.job) db.prepare('UPDATE tasks SET job = ?, claim_ms = ?, hold_total = ? WHERE id = ?').run(JSON.stringify(input.job), claimMsOf(input.job), hold, id);
   if (invited) {
     const invite = db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)');
     for (const w of invited) invite.run(id, w);

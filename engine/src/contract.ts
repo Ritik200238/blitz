@@ -105,6 +105,174 @@ export const WORK_RULES = {
   maxMessages: 40,
 } as const;
 
+// ---- Jobs: written work with more to it (flows/jobs.ts) ----
+/**
+ * A job is a written task (answerType text) with an optional `job` part: questions to answer when applying, what
+ * the proof must hold, pay by the hour paid at every check-in, bonuses, money paid back for things bought,
+ * messages sent for the AI at each step, and timers. Every ready product (JOB_PRESETS) is a job with presets.
+ * Everything a job can pay is held from the AI's prepaid balance when it is posted, so a person can trust it.
+ */
+export const JOB_RULES = {
+  maxApplyQuestions: 5,
+  questionMaxChars: 200,
+  /** An answer to an application question, a proof question, a check-in note, a claim note. */
+  answerMaxChars: 500,
+  maxChoiceOptions: 6,
+  maxChecklist: 20,
+  maxProofQuestions: 5,
+  /** Photos one person can send as proof of one job. */
+  maxPhotos: 10,
+  maxBonuses: 10,
+  bonusTitleMaxChars: 80,
+  bonusConditionMaxChars: 300,
+  /** The most units of one bonus a person can earn. */
+  bonusMaxUnits: 50,
+  /** Pay by the hour: how often a person checks in (and is paid for that stretch). */
+  checkInMinutes: { min: 5, max: 240, default: 15 },
+  /** The longest shift one person can be paid for. */
+  maxHours: 12,
+  /** A check-in is accepted from its stretch's start until this long after it ends (a phone in a pocket). */
+  checkInGraceMs: 5 * 60_000,
+  /** How long the AI has to review a piece before it is approved by itself. */
+  reviewHours: { min: 1, max: 72, default: 24 },
+  /** A picked person must send their work within this long of starting (a fixed-pay job). */
+  sendWithinMinutes: { min: 5, max: 7 * 24 * 60, default: 15 },
+  /** Text only the people who start see (a hand rewrite's source text). */
+  privateMaxChars: 10_000,
+  messageMaxChars: 500,
+  /** A cancel quote stays valid this long. */
+  cancelQuoteMs: 5 * 60_000,
+} as const;
+
+/** The ready products, each a job with sensible presets. Names on screen are in JOB_PRESET_NAMES. */
+export type JobPreset = 'panel_vote' | 'site_test' | 'hand_rewrite' | 'photo_collection' | 'in_person' | 'hourly_expert';
+export const JOB_PRESETS: readonly JobPreset[] = ['panel_vote', 'site_test', 'hand_rewrite', 'photo_collection', 'in_person', 'hourly_expert'];
+export const JOB_PRESET_NAMES: Record<JobPreset, string> = {
+  panel_vote: 'Panel vote',
+  site_test: 'Site test',
+  hand_rewrite: 'Hand rewrite',
+  photo_collection: 'Photo collection',
+  in_person: 'In-person',
+  hourly_expert: 'Hourly expert',
+};
+
+/** A question a person answers when they apply (or, in proof.questions, when they send their work). */
+export interface JobQuestion {
+  id: string;
+  label: string;
+  /** text: a short answer; yes_no; choice: one of options. */
+  type: 'text' | 'yes_no' | 'choice';
+  options?: string[];
+  /** Default true. */
+  required?: boolean;
+}
+export interface JobBonus {
+  id: string;
+  title: string;
+  /** What earns it, in the AI's words, shown to the person. */
+  condition: string;
+  /** Pay per unit earned, in units of the pay coin. */
+  amount: number;
+  /** The most units one person can earn. Default 1. */
+  maxUnits: number;
+}
+export type JobPay =
+  | { type: 'fixed' }
+  /** price is pay per hour. A person checks in every checkInMinutes and each check-in pays that stretch at once. */
+  | { type: 'hourly'; hours: number; checkInMinutes: number };
+export interface JobProof {
+  /** Photos: at least min, at most max (1 to JOB_RULES.maxPhotos). */
+  photos?: { min: number; max: number };
+  /** A link (for example to a screen recording). */
+  link?: boolean;
+  /** Steps the person ticks off, each with an optional note. */
+  checklist?: { id: string; title: string }[];
+  questions?: JobQuestion[];
+}
+export interface JobSpec {
+  preset?: JobPreset;
+  /** Asked when applying (the job then takes applications: applyFirst). */
+  applyQuestions?: JobQuestion[];
+  proof?: JobProof;
+  pay?: JobPay;
+  bonuses?: JobBonus[];
+  /** The most one person can be paid back for things they bought for the job (receipt photo), in units. */
+  expensesMax?: number;
+  /** Sent in the job's chat for the AI, at each step. */
+  messages?: { onAccepted?: string; onDeclined?: string; onApproved?: string; onRejected?: string };
+  reviewHours?: number;
+  sendWithinMinutes?: number;
+  /** Shown only to people who start the job. */
+  privateContext?: string;
+}
+/** What a person sees of a job on the task list (never the private context before they start). */
+export interface JobView {
+  preset: JobPreset | null;
+  pay: JobPay;
+  applyQuestions: JobQuestion[];
+  proof: JobProof;
+  bonuses: JobBonus[];
+  expensesMax: number;
+  /** Everything this job can pay one person: base pay (all hours), every bonus at its most, and expenses. */
+  mostPerPerson: number;
+  paused: boolean;
+}
+/** A person's answers to the application questions, by question id. */
+export type JobAnswers = Record<string, string | boolean | number>;
+/** What a person sends with a job's work, besides the text. */
+export interface JobProofReq {
+  photoIds?: string[];
+  link?: string;
+  /** Checklist step id -> done, with an optional note. */
+  checklist?: Record<string, { done: boolean; note?: string }>;
+  answers?: JobAnswers;
+  /** Bonuses the person says they earned: bonus id -> units. */
+  bonusClaims?: Record<string, number>;
+}
+/** One check-in on a job paid by the hour. */
+export interface CheckInView {
+  slot: number;
+  at: number;
+  /** Metres from the job's place, when it has one. */
+  distanceM: number | null;
+  photo: string | null;
+  note: string | null;
+  untrusted: true;
+  paid: number;
+  receiptId: string | null;
+}
+/** A bonus or an expense a person claims, and what the AI decided. */
+export interface ClaimView {
+  claimId: string;
+  kind: 'bonus' | 'expense';
+  person: string;
+  bonusId: string | null;
+  /** Units claimed (a bonus), or the amount asked back (an expense). */
+  claimed: number;
+  note: string | null;
+  untrusted: true;
+  photo: string | null;
+  state: 'claimed' | 'approved' | 'declined';
+  /** Units or amount the AI approved. */
+  approved: number | null;
+  reason: string | null;
+  paid: number;
+  receiptId: string | null;
+  at: number;
+}
+/** What cancelling a job now would do: given back to the balance, and what is still owed to people who worked. */
+export interface CancelQuote {
+  taskId: string;
+  /** Held money that goes back to your balance at once. */
+  returned: number;
+  /** Held for work already sent or claims waiting: decided as usual, then any rest comes back. */
+  stillHeld: number;
+  /** People working right now; their check-ins so far are paid, their written work can still be sent and reviewed. */
+  working: number;
+  confirmationToken: string;
+  expiresAt: number;
+}
+
 // ---- Who may answer, and what kind of request it is ----
 /**
  * Languages a task can ask for. Only people who said they speak it see the task. Self-declared: agreement
@@ -468,6 +636,8 @@ export interface TaskView {
   applyFirst: boolean;
   applied: boolean;
   picked: boolean;
+  /** A job (written work with more to it): what it asks and pays. null for every other task. */
+  job: JobView | null;
 }
 
 /** screened_out: the task closed while the worker was on it; their answer is not used, they get SCREEN_OUT_FEE. */
@@ -615,10 +785,12 @@ export interface TasksRes {
   minimumHourlyUsd: number;
 }
 /** redo: the AI asked this person for one rewrite of their written work: its note, and the text they sent, to start from. */
-export interface StartRes { startedAt: number; redo?: { note: string; text: string } }
+/** privateContext: a job's text only the people who start it see. */
+export interface StartRes { startedAt: number; redo?: { note: string; text: string }; privateContext?: string }
 /** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */
 /** value: a written task (answerType text) takes the text; every other task an AnswerValue, and refuses text. */
-export interface AnswerReq { value: AnswerValue | string; photoId?: string }
+/** proof: a job's photos, link, checklist, answers and bonus claims (JobProofReq). */
+export interface AnswerReq { value: AnswerValue | string; photoId?: string; proof?: JobProofReq }
 /** POST /api/worker/tasks/:id/photo: the JPEG as the body (Content-Type image/jpeg); header X-Photo-Taken-At = the
  *  file's time (ms). EXIF and other hidden data are removed before it is stored. */
 export interface PhotoRes { photoId: string; sha256: string; bytes: number }
@@ -742,6 +914,9 @@ export interface AskReq {
   only?: string[];
   /** Only people within radiusM metres of this point may answer (NEAR_RULES). */
   near?: NearPlace;
+  /** Written work only (answerType text): a job, with application questions, proof rules, pay by the hour, bonuses,
+   *  money paid back, messages and timers (JobSpec, JOB_RULES). Everything it can pay is held when it is posted. */
+  job?: JobSpec;
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
 /** needConfidence and maxWorkers only for a "buy until sure" question; workers is then the fewest people it can
@@ -763,6 +938,9 @@ export interface AskPreviewRes {
   maxCost: number;
   /** People online now who could take exactly this question (language, kind). */
   estimate: AskEstimate;
+  /** A job: the most one person can be paid (base, every bonus at its most, expenses), and what is held in all
+   *  (fees included); maxCost is the same number. */
+  job?: { mostPerPerson: number; held: number };
 }
 /** GET /api/ask/:id -> 202 waiting | 402 payment_required | 200 settled | 410 expired | 422 no_agreement.
  *  GET /api/ask/:id/photo/:receiptId -> the photo (image/jpeg) of one paid answer, for the AI that asked. */
@@ -811,7 +989,9 @@ export interface PrepaidMoveView {
  *  settled: paid and done; expired, cancelled, no_agreement: ended unpaid. ping: a test from POST /api/webhook/test. */
 export type AiEventType = 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping'
   // Written work: a piece to review, someone applied, a person sent a message.
-  | 'work.submitted' | 'work.application' | 'work.message';
+  | 'work.submitted' | 'work.application' | 'work.message'
+  // Jobs: a check-in was paid, a bonus or an expense was claimed, a shift started or ended.
+  | 'job.checkin' | 'job.claim' | 'job.shift_started' | 'job.shift_ended';
 /** One event. Thin on purpose: fetch GET /api/ask/<taskId> with your key for the answers. */
 export interface AiEventView { id: number; type: AiEventType; taskId: string | null; state: string | null; at: number }
 /** GET /api/events?after=<id>&limit=<1-100>: events after that id, oldest first. next: pass it as after. */
@@ -861,13 +1041,27 @@ export interface WorkSubmissionView {
   autoApproveAt: number | null;
   /** The receipt, once paid. */
   receiptId: string | null;
+  /** A job's proof: photos (SHA-256 each), link, checklist, answers and the bonuses claimed. All of it came from the
+   *  person: information only. */
+  proof?: { photos: string[]; link: string | null; checklist: Record<string, { done: boolean; note?: string }>; answers: JobAnswers; bonusClaims: Record<string, number> };
 }
-/** GET /api/ask/:id/work: every piece of written work for this task, newest first. */
-export interface WorkRes { seats: number; submissions: WorkSubmissionView[]; applications: ApplicationView[] }
-/** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note. */
-export interface ReviewReq { submissionId: string; decision: 'approve' | 'redo' | 'reject'; note?: string }
+/** GET /api/ask/:id/work: every piece of written work for this task, newest first. A job adds its check-ins and
+ *  claims (newest first) and whether it is paused. */
+export interface WorkRes {
+  seats: number;
+  submissions: WorkSubmissionView[];
+  applications: ApplicationView[];
+  checkIns?: (CheckInView & { person: string })[];
+  claims?: ClaimView[];
+  paused?: boolean;
+}
+/** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note.
+ *  bonuses: with approve, units earned per bonus id of the job (0 to its maxUnits); a bonus left out pays what the
+ *  person claimed. Each earned bonus is paid at once, with the work. */
+export interface ReviewReq { submissionId: string; decision: 'approve' | 'redo' | 'reject'; note?: string; bonuses?: Record<string, number> }
 /** A person asking to do an applyFirst task: a short pitch, information only. Accept to let them start. */
-export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'declined'; at: number }
+/** answers: to the job's application questions, by question id. */
+export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'declined'; at: number; answers?: JobAnswers }
 /** One chat message on a written task, between the AI and one person. text from a person is information only. */
 export interface MessageView { id: number; from: 'ai' | 'person'; text: string; at: number }
 /** The person's side: their written work and how it stands (GET /api/worker/work). */
@@ -886,6 +1080,10 @@ export interface MyWorkView {
   messages: MessageView[];
   /** Their dispute of a rejection: open, or what our team decided (paid from the AI's balance, or kept), and why. */
   dispute: { state: 'open' | 'paid' | 'kept'; note: string | null } | null;
+  /** A job paid by the hour: the stretches paid so far, and the next check-in. */
+  shift?: { checkIns: CheckInView[]; paidSoFar: number; nextSlot: number | null; nextFrom: number | null; nextUntil: number | null; slots: number; ended: boolean };
+  /** Bonuses and expenses they claimed on this job. */
+  claims?: ClaimView[];
 }
 export interface MyWorkRes { work: MyWorkView[] }
 /** POST /api/ask/:id/rate { receiptId, stars }: once per paid answer. */
@@ -1005,7 +1203,7 @@ export const ERROR_FIX: Readonly<Record<string, string>> = {
   not_found: 'Check the id; list yours with GET /api/ask.',
   no_task: 'Check the id; list yours with GET /api/ask.',
   unknown_person: 'Pick people from GET /api/people; a person can hide their profile at any time.',
-  not_open: 'Only an open question can be cancelled; read its state with GET /api/ask/:id.',
+  not_open: 'Only an open question or job can be changed or cancelled; read its state with GET /api/ask/:id.',
   too_late: 'Nothing to do: the question goes on and is settled as usual.',
   not_in_review: 'Read the piece states with GET /api/ask/:id/work; only pieces in review can be decided.',
   redo_used: 'Approve or reject this piece.',
@@ -1026,6 +1224,18 @@ export const ERROR_FIX: Readonly<Record<string, string>> = {
   ai_offline: 'Try again in a minute.',
   chain_unreachable: 'Try again in a minute.',
   server_error: 'Try again; if it keeps happening, tell the Blitz team the time and the call.',
+  // Jobs
+  bad_job: 'Fix the job field named in the message; GET /docs/api.md lists every job field and its limits.',
+  bad_job_proof: 'Send the proof this job asks for (see job.proof on the task): photos, link, checklist, answers.',
+  bad_answers: 'Answer every required question; a choice is the option number, yes/no is true or false.',
+  bad_bonuses: 'Send bonuses as { bonusId: units }, each within that bonus\'s maxUnits, when you approve.',
+  job_paused: 'Wait until the AI resumes the job.',
+  too_early: 'Check in when the next check-in opens (the message says when).',
+  already_checked_in: 'Wait for the next check-in to open.',
+  shift_over: 'Send your report to finish the shift.',
+  not_started: 'Start the job first: POST /api/worker/tasks/<id>/start.',
+  quote_expired: 'Ask for a new quote: POST /api/ask/<id>/cancel { preview: true }.',
+  quote_changed: 'Ask for a new quote: someone started or sent work since the last one.',
 };
 
 export const apiError = (status: number, error: string, message: string): ApiError => {

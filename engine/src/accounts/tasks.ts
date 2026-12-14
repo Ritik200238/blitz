@@ -1,6 +1,7 @@
 // The worker's task list, starting a task, and answering it.
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
+import { jobOf } from './job-spec.ts';
 import { COINS, CONFIDENCE_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
@@ -31,9 +32,11 @@ export const START_CLAIM_MS = 5 * 60_000;
 /** A photo task may mean walking somewhere, so its place is held longer. (our choice) */
 export const PHOTO_CLAIM_MS = 15 * 60_000;
 /** Written work takes minutes to write: its place is held as long as a photo task's. */
-export const claimMs = (t: { photo: number; answer_type?: string }) => (t.photo === 1 || t.answer_type === 'text' ? PHOTO_CLAIM_MS : START_CLAIM_MS);
-/** The oldest start time that still holds a place, per task row `t`, in SQL (@cutoff, @photoCutoff). */
-const CUTOFF = "(CASE WHEN t.photo = 1 OR t.answer_type = 'text' THEN @photoCutoff ELSE @cutoff END)";
+/** A job sets its own (a shift lasts its hours; a fixed-pay job its send-within time). */
+export const claimMs = (t: { photo: number; answer_type?: string; claim_ms?: number | null }) =>
+  t.claim_ms ?? (t.photo === 1 || t.answer_type === 'text' ? PHOTO_CLAIM_MS : START_CLAIM_MS);
+/** The oldest start time that still holds a place, per task row `t`, in SQL (@now, @photoMs, @startMs). */
+const CUTOFF = "(@now - COALESCE(t.claim_ms, CASE WHEN t.photo = 1 OR t.answer_type = 'text' THEN @photoMs ELSE @startMs END))";
 
 export const BLOCKED_MESSAGE =
   'Too many of your answers to tasks with a known right answer were wrong, so new tasks are stopped for this wallet. Money you already earned is still yours.';
@@ -149,7 +152,7 @@ export function listTasks(w: WorkerRow): TasksRes {
   requireCanWork(w);
   const db = getDb();
   const at = now();
-  const mine = { w: w.id, now: at, cutoff: at - START_CLAIM_MS, photoCutoff: at - PHOTO_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)), text: textTasksOn() && w.is_demo !== 1 ? 1 : 0 };
+  const mine = { w: w.id, now: at, startMs: START_CLAIM_MS, photoMs: PHOTO_CLAIM_MS, coin: PAY.id, langs: JSON.stringify(workerLanguages(w)), text: textTasksOn() && w.is_demo !== 1 ? 1 : 0 };
 
   // Normal tasks: open, not expired, not answered by me. Test questions are never listed.
   const real = (
@@ -172,6 +175,8 @@ export function listTasks(w: WorkerRow): TasksRes {
            AND ${speaks(w)}
            AND ${INVITED}
            AND (t.answer_type != 'text' OR @text = 1)
+           -- a paused job takes nobody new; whoever is on it (or rewriting) still sees it
+           AND (COALESCE(t.paused, 0) = 0 OR EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w))
            -- the AI declined my application: the task is not for me
            AND NOT EXISTS (SELECT 1 FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w AND ap.state = 'declined')
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started'
@@ -270,6 +275,12 @@ function loadOpenTask(taskId: string): TaskRow {
   return t;
 }
 
+/** A job's private text, for the person who has just started it (and only them). */
+const privateOf = (task: TaskRow): { privateContext?: string } => {
+  const p = jobOf(task)?.privateContext;
+  return p ? { privateContext: p } : {};
+};
+
 const myAnswer = (taskId: string, workerId: string) =>
   getDb().prepare('SELECT * FROM answers WHERE task_id = ? AND worker_id = ?').get(taskId, workerId) as AnswerRow | undefined;
 
@@ -298,6 +309,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   if (task.coin !== PAY.id) return fail(409, 'task_closed', 'This task has closed.');
   if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
   if (!isInvitedOrOpen(task.id, w.id)) return fail(409, 'not_for_you', 'This question was sent to other people.');
+  if (task.paused === 1 && !myAnswer(task.id, w.id)) return fail(409, 'job_paused', 'This job is paused and takes nobody new right now.');
   if (task.answer_type === 'text') {
     requireTextTasks();
     if (w.is_demo === 1) return fail(409, 'not_for_demo', 'Written work is for people.');
@@ -332,7 +344,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
     // Same edge as the SQL below (started_at > cutoff), so at any moment exactly one worker can hold a single-worker task.
     const stillMine = mine != null && mine.started_at > at - claimMs(task);
     // Starting again while my place is still held changes nothing: the clock keeps running from the first start.
-    if (stillMine) return { startedAt: mine.started_at };
+    if (stillMine) return { startedAt: mine.started_at, ...privateOf(task) };
 
     // Hidden checks and standing questions are for everyone: nobody holds a place on them.
     if (task.kind !== 'golden' && task.standing !== 1) {
@@ -352,7 +364,7 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
     } else {
       db.prepare("INSERT INTO answers (id, task_id, worker_id, check_state, started_at) VALUES (?, ?, ?, 'started', ?)").run(newId('a'), task.id, w.id, at);
     }
-    return { startedAt: at };
+    return { startedAt: at, ...privateOf(task) };
   })();
 }
 

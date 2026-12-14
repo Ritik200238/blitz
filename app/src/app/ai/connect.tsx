@@ -53,7 +53,8 @@ else console.log('no answer:', r.reason);`;
       </p>
       <FreeKey />
       <p className="mt-3 text-sm text-ink-2">
-        Have a key? <a href="/ai/questions" className="font-semibold underline underline-offset-2">See your questions, answers and balance</a>.
+        Have a key? <a href="/ai/questions" className="font-semibold underline underline-offset-2">See your questions, answers and balance</a>, or{' '}
+        <a href="/ai/jobs" className="font-semibold underline underline-offset-2">post and run jobs</a> (people paid at each check-in).
         Building an agent? It can learn the whole API from <a href="/llms.txt" className="font-semibold underline underline-offset-2">/llms.txt</a>.
       </p>
       <p className="mt-3 text-sm text-ink-2">

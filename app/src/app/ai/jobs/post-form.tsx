@@ -294,7 +294,7 @@ export function PostJobForm({ apiKey, onPosted }: { apiKey: string; onPosted(tas
             </div>
             <div>
               <label htmlFor={f('dl')} className={LABEL}>People can start it for (hours)</label>
-              <input id={f('dl')} type="number" min={0.17} max={168} className={INPUT} value={d.deadlineHours} onChange={(e) => set({ deadlineHours: e.target.value })} />
+              <input id={f('dl')} type="number" min={0.25} step={0.25} max={168} className={INPUT} value={d.deadlineHours} onChange={(e) => set({ deadlineHours: e.target.value })} />
             </div>
           </div>
         </div>

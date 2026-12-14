@@ -226,6 +226,13 @@ describe('paid while you work', () => {
     at(60 * MIN + JOB_RULES.checkInGraceMs + 1);
     expect(jobStep()).toBeGreaterThan(0);
     expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.submissions[0].state).toBe('review');
+    // Turned down, the report pays nothing more; the job still did work (a paid check-in), so it is done, not expired.
+    const piece = (await aiJson('GET', `/ask/${t}/work`, ai)).json.submissions[0];
+    expect((await aiJson('POST', `/ask/${t}/review`, ai, { submissionId: piece.submissionId, decision: 'reject', note: 'Too short' })).status).toBe(200);
+    at(60 * MIN + JOB_RULES.checkInGraceMs + 1 + 73 * 3600_000);
+    const { workStep } = await import('../../src/flows/work.ts');
+    workStep();
+    expect((getDb().prepare('SELECT state FROM tasks WHERE id = ?').get(t) as { state: string }).state).toBe('settled');
   });
   it('a shift keeps going after the AI cancels the job: still listed, reopens, checks in, paid', async () => {
     const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR }))).json.taskId as string;

@@ -378,7 +378,9 @@ export function finishIfDone(taskId: string): void {
   // Someone still writing inside their held time may still send it (accounts/tasks.ts answerAfterClose); a rewrite
   // the AI asked for stays open until it is sent or its day runs out (workStep).
   if ((c.seats ?? 0) >= t.workers_needed || (timeUp && (c.waiting ?? 0) === 0 && (c.writing ?? 0) === 0)) {
-    const state = passed > 0 ? 'settled' : 'expired';
+    // A job that paid people along the way (check-ins, money back) did its work even with no piece approved.
+    const extras = (db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE parent_task_id = ?').get(taskId) as { n: number }).n;
+    const state = passed > 0 || extras > 0 ? 'settled' : 'expired';
     db.prepare(`UPDATE tasks SET state = ?, settled_at = ? WHERE id = ? AND state IN ('open', 'answered')`).run(state, now(), taskId);
     logEvent(`work.${state}`, { taskId }, { passed });
   } else if (timeUp && t.state === 'open') {

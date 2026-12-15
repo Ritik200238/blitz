@@ -276,3 +276,26 @@ describe('prepaid keys', () => {
     expect(getDb().prepare("SELECT state FROM tasks WHERE kind = 'ai'").get()).toEqual({ state: 'cancelled' });
   });
 });
+
+describe('the balance report download', () => {
+  it('is a CSV of every change, newest first, for this key only, with formula-like text made plain', async () => {
+    const a = newClient('A');
+    setPrepaid(a.id, true);
+    grantBalance(a.id, 3, '=HYPERLINK("http://evil.example","click")');
+    grantBalance(a.id, 2, 'second, with a comma');
+    const b = newClient('B');
+    setPrepaid(b.id, true);
+    grantBalance(b.id, 9, 'other key');
+    const res = await call('GET', '/prepaid/report.csv', a.headers);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/csv');
+    expect(res.headers.get('content-disposition')).toMatch(/attachment; filename="blitz-balance-\d{4}-\d{2}-\d{2}\.csv"/);
+    const lines = (await res.text()).trim().split('\r\n');
+    expect(lines[0]).toBe('time_utc,kind,amount_units,coin,task_id,payment_id,note');
+    expect(lines).toHaveLength(3);
+    expect(lines.join('\n')).not.toContain('other key');
+    expect(lines.some((l) => l.endsWith(',"second, with a comma"'))).toBe(true);
+    expect(lines.some((l) => l.includes(`"'=HYPERLINK(""http://evil.example"",""click"")"`))).toBe(true);
+    expect((await call('GET', '/prepaid/report.csv', {})).status).toBe(401);
+  });
+});

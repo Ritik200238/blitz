@@ -1,5 +1,6 @@
 // Worker routes, mounted at /api/worker. Thin on purpose: each handler finds out who is calling,
 // reads the body, and hands over to ../accounts. All rules live there and in ../checks.
+import { fileReport } from '../flows/support.ts';
 import { addService, removeService, servicesOf, setPlace } from '../accounts/profile.ts';
 import { setListed } from '../accounts/people.ts';
 import { Hono } from 'hono';
@@ -48,6 +49,8 @@ workerRoutes.put('/languages', async (c) => {
 // Show or hide this person's anonymous profile in the people directory.
 workerRoutes.put('/listed', async (c) => c.json(setListed(requireWorker(c), await readJsonObject(c))));
 // What a person adds to their profile, by choice: where they are, and the services they offer (accounts/profile.ts).
+// A problem for our team (flows/support.ts).
+workerRoutes.post('/support', async (c) => c.json(fileReport({ workerId: requireWorker(c).id }, await readJsonObject(c)), 201));
 workerRoutes.put('/place', async (c) => c.json({ place: setPlace(requireWorker(c), await readJsonObject(c)) }));
 workerRoutes.post('/services', async (c) => c.json(addService(requireWorker(c), await readJsonObject(c)), 201));
 workerRoutes.delete('/services/:id', (c) => {

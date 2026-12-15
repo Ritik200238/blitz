@@ -2,9 +2,10 @@
 //
 //   GET  /api/prepaid          balance, held, free, recent top-ups          -> 200 PrepaidRes
 //   POST /api/prepaid/topup    { amount } in whole coins -> an invoice       -> 201 TopupRes
+//   GET  /api/prepaid/report.csv  every change to the balance, newest first  -> 200 text/csv
 //
 // Every call needs `Authorization: Bearer <api key>`. A key that pays with its own node gets 409 on top-up.
-import { prepaidMoves } from '../flows/my-questions.ts';
+import { movesCsv, prepaidMoves } from '../flows/my-questions.ts';
 import { Hono } from 'hono';
 import type { PrepaidRes, TopupRes } from '../contract.ts';
 import { UNITS_PER_COIN } from '../contract.ts';
@@ -31,6 +32,17 @@ prepaidRoutes.get('/', (c) => {
     topupMaxCoins: TOPUP_MAX_COINS,
     topups: recentTopups(client.id),
     moves: prepaidMoves(client.id),
+  });
+});
+
+// Every change to the balance as a CSV file, for the books.
+prepaidRoutes.get('/report.csv', (c) => {
+  const client = requireAiClient(c);
+  const day = new Date().toISOString().slice(0, 10);
+  return c.body(movesCsv(client.id), 200, {
+    'content-type': 'text/csv; charset=utf-8',
+    'content-disposition': `attachment; filename="blitz-balance-${day}.csv"`,
+    'cache-control': 'no-store',
   });
 });
 

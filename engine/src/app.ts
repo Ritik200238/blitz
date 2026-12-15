@@ -1,4 +1,5 @@
 // Builds the HTTP app. Tests import this and call app.request(...) without opening a port.
+import { supportRoutes } from './routes/support.ts';
 import { limitRoutes } from './routes/limits.ts';
 import { eventRoutes } from './routes/events.ts';
 import { peopleRoutes } from './routes/people.ts';
@@ -35,6 +36,7 @@ export function buildApp() {
   app.route('/ask', askRoutes);       // "ask a human"
   app.route('/prepaid', prepaidRoutes); // prepaid AI keys: balance and top-ups
   app.route('/limits', limitRoutes);    // an AI key's own spending limits
+  app.route('/support', supportRoutes);  // a problem for our team, from an AI key
   app.route('/ai-keys', aiKeyRoutes);
   app.route('/people', peopleRoutes);  // anonymous profiles an AI can choose from
   app.route('/', eventRoutes);          // /events, /webhook: what happened to a key's questions   // a free test key for an outside AI builder

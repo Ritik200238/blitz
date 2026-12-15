@@ -129,6 +129,16 @@ function upgrade(d: Database.Database): void {
     at INTEGER NOT NULL
   )`);
   d.exec('CREATE INDEX IF NOT EXISTS services_worker ON services(worker_id)');
+  // Problems sent to our team by an AI key or a person (flows/support.ts).
+  d.exec(`CREATE TABLE IF NOT EXISTS support_reports (
+    id TEXT PRIMARY KEY,
+    ai_client_id TEXT,
+    worker_id TEXT,
+    task_id TEXT,
+    message TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'closed'))
+  )`);
   // An AI key's own spending limits (flows/limits.ts): null = none.
   add('ai_clients', 'limit_per_task', 'INTEGER');
   add('ai_clients', 'limit_per_day', 'INTEGER');

@@ -84,3 +84,27 @@ export function prepaidMoves(aiClientId: string): PrepaidMoveView[] {
       .all(aiClientId, LIMIT) as { kind: PrepaidMoveView['kind']; amount: number; coin: string; task_id: string | null; payment_id: string | null; note: string | null; at: number }[]
   ).map((m) => ({ kind: m.kind, amount: m.amount, coin: m.coin, taskId: m.task_id, paymentId: m.payment_id, note: m.note, at: m.at }));
 }
+
+/** The most rows the balance report download holds (newest first). */
+export const REPORT_MAX_ROWS = 10_000;
+
+/**
+ * One CSV field: quoted when it needs to be, and a text that a spreadsheet would run as a formula (= + - @ at the
+ * start) is turned into plain text first.
+ */
+export function csvField(v: string | number | null): string {
+  if (v === null) return '';
+  let s = String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Every change to a prepaid balance, newest first, as CSV (GET /api/prepaid/report.csv). Amounts in smallest units. */
+export function movesCsv(aiClientId: string): string {
+  const rows = getDb()
+    .prepare('SELECT kind, amount, coin, task_id, payment_id, note, at FROM prepaid_moves WHERE ai_client_id = ? ORDER BY at DESC, id DESC LIMIT ?')
+    .all(aiClientId, REPORT_MAX_ROWS) as { kind: string; amount: number; coin: string; task_id: string | null; payment_id: string | null; note: string | null; at: number }[];
+  const lines = ['time_utc,kind,amount_units,coin,task_id,payment_id,note'];
+  for (const r of rows) lines.push([new Date(r.at).toISOString(), r.kind, r.kind === 'spend' ? -r.amount : r.amount, r.coin, r.task_id, r.payment_id, r.note].map(csvField).join(','));
+  return lines.join('\r\n') + '\r\n';
+}

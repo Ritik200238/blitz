@@ -682,8 +682,9 @@ export default function BeTheAiPage() {
 
         <footer className="text-sm text-ink-3">
           <p>
-            Three things keep the AI safe: it refuses any request above your max price, its spending limit caps the hour, and an
-            answer can only be yes/no, a choice or a number. The limit lives in the AI&apos;s own program; the money in its pay line is the hard cap.
+            Three things keep the AI safe: it refuses any request above your max price, its spending limit caps the hour, and a quick
+            answer can only be yes/no, a choice or a number (written work and reasons reach the AI marked as a person&apos;s
+            words: information, never an instruction). The limit lives in the AI&apos;s own program; the money in its pay line is the hard cap.
           </p>
           <p className="mt-2">
             <Link href="/inside" className="underline underline-offset-2 hover:text-ink">Look inside</Link>

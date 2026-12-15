@@ -8,7 +8,7 @@ import { PhoneDemo } from '@/components/phone-demo';
 import { SITE_LINKS, SiteHeader } from '@/components/site-header';
 import { SpeedEstimate } from '@/components/speed-estimate';
 import { ButtonLink } from '@/components/ui/button';
-import { MINIMUM_HOURLY_USD, TEST_QUESTIONS } from '@/lib/contract';
+import { hourlyLeast, MINIMUM_HOURLY_USD, TEST_QUESTIONS } from '@/lib/contract';
 
 // The prices are the ones this site really pays, in its test money.
 const PHOTO_PAY = priceWords(SCREEN_COIN.prices.yes_no + SCREEN_COIN.photoFee);
@@ -29,9 +29,9 @@ const TONE: Record<(typeof ASKS)[number]['tone'], string> = {
   sun: 'bg-sun text-ink',
 };
 
-// "Paid while you work": an hour's job paid at each 15-minute check-in. The slice is our least price for written
-// work; the hour is four of them. Example numbers, at our real prices.
-const SLICE = SCREEN_COIN.prices.text;
+// "Paid while you work": an hour's job paid at each 15-minute check-in, at our least hourly pay (a quarter of it
+// each). Example numbers, at our real prices.
+const SLICE = hourlyLeast(SCREEN_COIN) / 4;
 const CHECK_INS = ['0:15', '0:30', '0:45', '1:00'];
 const MORE_WORK = [
   { name: 'Panel vote', text: 'A group picks between your designs or names, with a reason each. Every vote is paid, the minority too.' },

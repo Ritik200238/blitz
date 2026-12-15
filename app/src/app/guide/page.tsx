@@ -33,6 +33,14 @@ const STEPS: { n: string; time: string; title: string; text: string; href: strin
   },
   {
     n: '3',
+    time: 'then the bigger product, about 3 minutes more',
+    title: 'Paid while you work: run a job',
+    text: 'On Be the AI, make a free test key, then open Jobs and post an In-person or Hourly expert job of a quarter hour, a check-in every 5 minutes. Take it in your Earn tab and check in: each check-in is paid over Fiber the moment it lands, not days after the job. Panel vote is there too: every vote paid, with a reason each.',
+    href: '/ai/jobs',
+    cta: 'Open Jobs',
+  },
+  {
+    n: '4',
     time: 'about 10 seconds',
     title: 'Check it yourself',
     text: 'Open the receipt for your payment and press “Check in my browser”. Your own browser, without asking our server, checks that the payment, the key and the answer fit together.',

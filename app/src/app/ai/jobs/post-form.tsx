@@ -4,7 +4,7 @@
 // checks again and says plainly what to fix.
 
 import { useId, useState } from 'react';
-import { COINS, JOB_PRESET_NAMES, JOB_RULES, WORK_RULES, type AskPreviewRes, type JobPreset, type JobSpec } from '@/lib/contract';
+import { COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, WORK_RULES, type AskPreviewRes, type JobPreset, type JobSpec } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Money } from '@/components/ui/money';
@@ -133,7 +133,7 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
     setPreview(null);
     setProblem(null);
   };
-  const least = COINS[SCREEN_COIN.id].prices.text;
+  const least = d.hourly ? hourlyLeast(COINS[SCREEN_COIN.id]) : COINS[SCREEN_COIN.id].prices.text;
 
   const send = async (dryRun: boolean) => {
     const b = build(d);
@@ -237,7 +237,7 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
             <label htmlFor={f('pay')} className={LABEL}>{d.hourly ? 'Pay per hour' : 'Pay per person'}, in {SCREEN_COIN.words}</label>
             <input id={f('pay')} inputMode="decimal" className={INPUT} value={d.pay} onChange={(e) => set({ pay: e.target.value.replace(/[^0-9.]/g, '') })} />
             <p className={HINT}>
-              At least <Money units={least} rate={null} unit="short" />, up to {WORK_RULES.maxTimesMinimum}× that.
+              At least <Money units={least} rate={null} unit="short" />{d.hourly ? ' an hour (more with photos)' : ''}, up to {WORK_RULES.maxTimesMinimum}× that.
             </p>
           </div>
           <div>

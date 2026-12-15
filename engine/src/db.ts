@@ -113,6 +113,28 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE INDEX IF NOT EXISTS ratings_worker ON ratings(worker_id)');
   // Asking chosen people only (AskReq.only): the people a question is shown to.
   d.exec('CREATE TABLE IF NOT EXISTS task_invites (task_id TEXT NOT NULL, worker_id TEXT NOT NULL, PRIMARY KEY (task_id, worker_id))');
+  // More webhook addresses for one AI key, each with an event filter, and each event's sends to them (events-feed.ts).
+  // The main address stays on ai_clients (webhook_url) with its sends on ai_events, as before.
+  add('ai_clients', 'webhook_types', 'TEXT');
+  d.exec(`CREATE TABLE IF NOT EXISTS webhooks (
+    id TEXT PRIMARY KEY,
+    ai_client_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    types TEXT,
+    created_at INTEGER NOT NULL
+  )`);
+  d.exec('CREATE INDEX IF NOT EXISTS webhooks_client ON webhooks(ai_client_id)');
+  d.exec(`CREATE TABLE IF NOT EXISTS webhook_sends (
+    event_id INTEGER NOT NULL,
+    webhook_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'delivered', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_try_at INTEGER,
+    last_error TEXT,
+    PRIMARY KEY (event_id, webhook_id)
+  )`);
+  d.exec("CREATE INDEX IF NOT EXISTS webhook_sends_due ON webhook_sends(next_try_at) WHERE state = 'pending'");
   // A person's ask for more time on a job (flows/more-time.ts). extended_ms: time added to their deadline so far
   // (started_at moves forward by it; the time they worked is still counted from their real start).
   d.exec(`CREATE TABLE IF NOT EXISTS time_asks (

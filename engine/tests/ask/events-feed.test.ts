@@ -108,7 +108,7 @@ describe('webhooks', () => {
     const { a, secret } = await withHook();
     const again = (await (await call('PUT', '/webhook', a.headers, { url: 'https://agent.example/other' })).json()) as { secret: string };
     expect(again.secret).not.toBe(secret);
-    expect(await (await call('GET', '/webhook', a.headers)).json()).toEqual({ url: 'https://agent.example/other' });
+    expect(await (await call('GET', '/webhook', a.headers)).json()).toEqual({ url: 'https://agent.example/other', types: null });
   });
 });
 
@@ -177,5 +177,66 @@ describe('the address', () => {
     } finally {
       process.env.NODE_ENV = before;
     }
+  });
+});
+
+describe('more webhook addresses', () => {
+  it('sends each event to every address that takes it, each signed with its own secret', async () => {
+    const a = newClient();
+    expect((await call('PUT', '/webhook', a.headers, { url: 'https://agent.example/main' })).status).toBe(200);
+    const add = async (body: object) => call('POST', '/webhooks', a.headers, body);
+    const all = await add({ url: 'https://agent.example/all' });
+    expect(all.status).toBe(201);
+    const allHook = (await all.json()) as { id: string; secret: string; types: null };
+    expect(allHook).toMatchObject({ types: null, main: false });
+    const only = (await (await add({ url: 'https://agent.example/settled', types: ['question.settled'] })).json()) as { id: string; secret: string };
+    expect((await add({ url: 'https://agent.example/all' })).status).toBe(409);
+    expect((await add({ url: 'https://agent.example/x', types: ['nope'] })).status).toBe(400);
+    expect((await add({ url: 'https://agent.example/x', types: [] })).status).toBe(400);
+    const list = (await (await call('GET', '/webhooks', a.headers)).json()) as { webhooks: { id: string }[] };
+    expect(list.webhooks.map((w) => w.id)).toEqual(['main', allHook.id, only.id]);
+
+    const t = (await ask(a, q)).json.taskId as string;
+    setTaskState(t, 'answered');
+    expect(await deliverStep()).toBe(2); // main and "all": "settled" does not take an answer
+    expect(sent.map((x) => x.url).sort()).toEqual(['https://agent.example/all', 'https://agent.example/main']);
+    const toAll = sent.find((x) => x.url.endsWith('/all'))!;
+    const [, ts, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(toAll.headers['blitz-signature']!)!;
+    expect(v1).toBe(createHmac('sha256', allHook.secret).update(`${ts}.${toAll.body}`).digest('hex'));
+    setTaskState(t, 'settled');
+    sent.length = 0;
+    expect(await deliverStep()).toBe(3);
+
+    // The delivery log shows every send; a failing address is retried and shown with its error.
+    answer = 500;
+    expect((await call('POST', '/webhook/test', a.headers)).status).toBe(202); // a ping goes to every address
+    expect(await deliverStep()).toBe(0);
+    const log = (await (await call('GET', '/webhooks/deliveries?limit=20', a.headers)).json()) as { deliveries: any[] };
+    expect(log.deliveries).toHaveLength(8);
+    expect(log.deliveries.slice(0, 3).every((d) => d.type === 'ping' && d.state === 'pending' && d.lastError === 'the address answered 500')).toBe(true);
+    expect(log.deliveries.filter((d) => d.state === 'delivered')).toHaveLength(5);
+    expect((await call('GET', '/webhooks/deliveries?limit=500', a.headers)).status).toBe(400);
+
+    // Removing an address stops its sends; another key cannot see or remove it.
+    const b = newClient('B');
+    expect((await call('DELETE', `/webhooks/${only.id}`, b.headers)).status).toBe(404);
+    expect((await (await call('GET', '/webhooks/deliveries', b.headers)).json()).deliveries).toEqual([]);
+    const left = (await (await call('DELETE', `/webhooks/${only.id}`, a.headers)).json()) as { webhooks: { id: string }[] };
+    expect(left.webhooks.map((w) => w.id)).toEqual(['main', allHook.id]);
+    expect(getDb().prepare('SELECT COUNT(*) AS n FROM webhook_sends WHERE webhook_id = ?').get(only.id)).toEqual({ n: 0 });
+  });
+
+  it('the main address can take only some events, and a key has at most a few more addresses', async () => {
+    const a = newClient();
+    const set = await call('PUT', '/webhook', a.headers, { url: 'https://agent.example/main', types: ['question.settled'] });
+    expect((await set.json()).types).toEqual(['question.settled']);
+    expect((await (await call('GET', '/webhook', a.headers)).json()).types).toEqual(['question.settled']);
+    const t = (await ask(a, q)).json.taskId as string;
+    setTaskState(t, 'answered');
+    expect(await deliverStep()).toBe(0);
+    setTaskState(t, 'settled');
+    expect(await deliverStep()).toBe(1);
+    for (let i = 0; i < 5; i++) expect((await call('POST', '/webhooks', a.headers, { url: `https://agent.example/h${i}` })).status).toBe(201);
+    expect((await (await call('POST', '/webhooks', a.headers, { url: 'https://agent.example/h9' })).json()).error).toBe('too_many_webhooks');
   });
 });

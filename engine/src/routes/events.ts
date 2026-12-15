@@ -4,12 +4,16 @@
 //   GET    /api/webhook                           the address events go to       -> 200 WebhookRes
 //   PUT    /api/webhook { url }                   set it; a new signing secret   -> 200 WebhookRes (secret shown once)
 //   DELETE /api/webhook                           stop sending                   -> 200 WebhookRes
-//   POST   /api/webhook/test                      send a "ping" event            -> 202 { id }
+//   POST   /api/webhook/test                      send a "ping" event to every address -> 202 { id }
+//   GET    /api/webhooks                          every address (main + extra)   -> 200 WebhooksRes
+//   POST   /api/webhooks { url, types? }          one more address; a filter     -> 201 AddWebhookRes (secret shown once)
+//   DELETE /api/webhooks/:id                      remove one                     -> 200 WebhooksRes
+//   GET    /api/webhooks/deliveries?limit=        the latest sends, newest first -> 200 DeliveriesRes
 //
 // Every call needs `Authorization: Bearer <api key>`.
 import { Hono } from 'hono';
-import type { AiEventsRes, WebhookRes } from '../contract.ts';
-import { checkWebhookUrl, clearWebhook, eventsAfter, ping, setWebhook, webhookOf } from '../flows/events-feed.ts';
+import { WEBHOOK_RULES, type AddWebhookRes, type AiEventsRes, type DeliveriesRes, type WebhookRes, type WebhooksRes } from '../contract.ts';
+import { addWebhook, checkTypes, checkWebhookUrl, clearWebhook, deliveriesOf, eventsAfter, ping, removeWebhook, setWebhook, webhookOf, webhooksOf, webhookTypesOf } from '../flows/events-feed.ts';
 import { fail, requireAiClient } from '../session.ts';
 
 export const eventRoutes = new Hono();
@@ -24,18 +28,28 @@ eventRoutes.get('/events', (c) => {
   return c.json<AiEventsRes>({ events, next: events.at(-1)?.id ?? after });
 });
 
-eventRoutes.get('/webhook', (c) => c.json<WebhookRes>({ url: webhookOf(requireAiClient(c).id) }));
+eventRoutes.get('/webhook', (c) => {
+  const id = requireAiClient(c).id;
+  return c.json<WebhookRes>({ url: webhookOf(id), types: webhookTypesOf(id) });
+});
 
-eventRoutes.put('/webhook', async (c) => {
-  const client = requireAiClient(c);
+async function jsonBody(c: { req: { json(): Promise<unknown> } }): Promise<Record<string, unknown>> {
   let body: unknown;
   try {
     body = await c.req.json();
   } catch {
     return fail(400, 'bad_json', 'The request body must be JSON.');
   }
-  const url = await checkWebhookUrl((body as { url?: unknown } | null)?.url);
-  return c.json<WebhookRes>({ url, secret: setWebhook(client.id, url) });
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fail(400, 'bad_json', 'The request body must be a JSON object.');
+  return body as Record<string, unknown>;
+}
+
+eventRoutes.put('/webhook', async (c) => {
+  const client = requireAiClient(c);
+  const body = await jsonBody(c);
+  const types = checkTypes(body.types);
+  const url = await checkWebhookUrl(body.url);
+  return c.json<WebhookRes>({ url, types, secret: setWebhook(client.id, url, types) });
 });
 
 eventRoutes.delete('/webhook', (c) => {
@@ -44,3 +58,23 @@ eventRoutes.delete('/webhook', (c) => {
 });
 
 eventRoutes.post('/webhook/test', (c) => c.json({ id: ping(requireAiClient(c).id) }, 202));
+
+eventRoutes.get('/webhooks', (c) => c.json<WebhooksRes>({ webhooks: webhooksOf(requireAiClient(c).id) }));
+eventRoutes.post('/webhooks', async (c) => {
+  const client = requireAiClient(c);
+  const body = await jsonBody(c);
+  const types = checkTypes(body.types);
+  const url = await checkWebhookUrl(body.url);
+  return c.json<AddWebhookRes>(addWebhook(client.id, url, types), 201);
+});
+eventRoutes.get('/webhooks/deliveries', (c) => {
+  const client = requireAiClient(c);
+  const limit = Number(c.req.query('limit') ?? 50);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > WEBHOOK_RULES.deliveriesMax) return fail(400, 'bad_limit', `limit must be 1 to ${WEBHOOK_RULES.deliveriesMax}.`);
+  return c.json<DeliveriesRes>({ deliveries: deliveriesOf(client.id, limit) });
+});
+eventRoutes.delete('/webhooks/:id', (c) => {
+  const client = requireAiClient(c);
+  removeWebhook(client.id, c.req.param('id'));
+  return c.json<WebhooksRes>({ webhooks: webhooksOf(client.id) });
+});

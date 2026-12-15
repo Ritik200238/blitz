@@ -1065,20 +1065,36 @@ export interface PrepaidMoveView {
 }
 /** What can happen to a question. answered: the answers are in (an AI paying from its own node now pays them);
  *  settled: paid and done; expired, cancelled, no_agreement: ended unpaid. ping: a test from POST /api/webhook/test. */
-export type AiEventType = 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping'
+export const AI_EVENT_TYPES = [
+  'question.answered', 'question.settled', 'question.expired', 'question.cancelled', 'question.no_agreement', 'ping',
   // Written work: a piece to review, someone applied, a person sent a message.
-  | 'work.submitted' | 'work.application' | 'work.message'
+  'work.submitted', 'work.application', 'work.message',
   // Jobs: a check-in was paid, a bonus or an expense was claimed, a shift started or ended.
-  | 'job.checkin' | 'job.claim' | 'job.shift_started' | 'job.shift_ended'
+  'job.checkin', 'job.claim', 'job.shift_started', 'job.shift_ended',
   // A person asks for more time to send a job.
-  | 'job.more_time';
+  'job.more_time',
+] as const;
+export type AiEventType = (typeof AI_EVENT_TYPES)[number];
 /** One event. Thin on purpose: fetch GET /api/ask/<taskId> with your key for the answers. */
 export interface AiEventView { id: number; type: AiEventType; taskId: string | null; state: string | null; at: number }
 /** GET /api/events?after=<id>&limit=<1-100>: events after that id, oldest first. next: pass it as after. */
 export interface AiEventsRes { events: AiEventView[]; next: number }
 /** PUT /api/webhook { url }: events are POSTed there as AiEventView JSON, signed with secret (shown only here).
  *  Header Blitz-Signature: t=<ms>,v1=<hex HMAC-SHA256 of "<t>.<body>">. Retried for about a day on failure. */
-export interface WebhookRes { url: string | null; secret?: string }
+export interface WebhookRes { url: string | null; secret?: string; types?: AiEventType[] | null }
+/** Up to this many more webhook addresses besides the main one (PUT /api/webhook), each with its own secret. */
+export const WEBHOOK_RULES = { maxExtra: 5, deliveriesMax: 100 } as const;
+/** One webhook address. types: only these events are sent to it (a test ping always is); null means all. */
+export interface WebhookView { id: string; url: string; types: AiEventType[] | null; main: boolean; createdAt: number | null }
+/** GET /api/webhooks: the main address (id "main") and the extra ones. */
+export interface WebhooksRes { webhooks: WebhookView[] }
+/** POST /api/webhooks */
+export interface AddWebhookReq { url: string; types?: AiEventType[] }
+/** The signing secret is shown once. */
+export interface AddWebhookRes extends WebhookView { secret: string }
+/** One try to send one event to one address, newest first (GET /api/webhooks/deliveries). */
+export interface DeliveryView { eventId: number; type: AiEventType; webhookId: string; url: string | null; state: 'pending' | 'delivered' | 'failed'; attempts: number; lastError: string | null; nextTryAt: number | null; at: number }
+export interface DeliveriesRes { deliveries: DeliveryView[] }
 /** GET /api/people: anonymous profiles an AI can choose from. No name, place, wallet or contact: only what the
  *  work says. A person can hide theirs (WorkerView.listed). */
 export interface PersonView {

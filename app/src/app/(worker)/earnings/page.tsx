@@ -12,6 +12,7 @@ import { OnChainBalance } from '@/components/on-chain-balance';
 import { RecoverLine } from '@/components/recover-line';
 import { WalletBackup } from '@/components/wallet-backup';
 import { PublicProfile } from '@/components/public-profile';
+import { TellUs } from '@/components/tell-us';
 import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
@@ -123,6 +124,8 @@ function Earnings() {
             </div>
           </Card>
         )}
+
+        <TellUs />
 
         <div className="pt-4">
           <h2 className="text-3xl font-extrabold">Receipts</h2>

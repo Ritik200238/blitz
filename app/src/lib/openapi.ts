@@ -166,6 +166,13 @@ export function openApi(origin: string): Obj {
         }),
       },
       '/api/prepaid': { get: op('Your prepaid balance: free and held', { responses: { 200: ok('{ balance, held, available }') } }) },
+      '/api/prepaid/report.csv': { get: op('Every change to your balance as CSV, newest first', { responses: { 200: { description: 'text/csv: time_utc, kind, amount_units, coin, task_id, payment_id, note', content: { 'text/csv': { schema: { type: 'string' } } } } } }) },
+      '/api/support': {
+        post: op('Tell our team about a problem with Blitz itself', {
+          requestBody: body({ type: 'object', required: ['message'], properties: { message: { type: 'string', maxLength: 2000 }, taskId: { type: 'string' } } }),
+          responses: { 201: ok('{ id, at }') },
+        }),
+      },
       '/api/limits': {
         get: op('Your own spending limits and what counts toward the 24-hour one', { responses: { 200: ok('{ perTask, perDay, usedToday }') } }),
         put: op('Set your own spending limits (smallest units; null removes one)', {

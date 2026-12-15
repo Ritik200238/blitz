@@ -40,6 +40,7 @@ const WHY: Record<string, string> = {
   unknown_field: 'That cannot change after posting: only places, context, deadline, messages and review time can.',
   bad_person: 'Use the person id shown with their piece, application or check-in.',
   blocked_person: 'You blocked one of these people: unblock them with mark_person, or leave them out.',
+  too_many_reports: 'That is enough reports for today: our team reads every one.',
   too_late: 'Their time already ran out, so the place may have gone to someone else: they can start again if it is still open.',
   bad_mark: 'mark is favourite, blocked or none.',
 };
@@ -526,6 +527,20 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
       const r = await work.markPerson(person, mark === 'none' ? null : mark);
       if (!r.ok) return fail(why(r));
       return ok(r.value.mark === null ? `${r.value.person} has no mark now.` : r.value.mark === 'favourite' ? `${r.value.person} is a favourite: ask them again with only: ["${r.value.person}"].` : `${r.value.person} is blocked from your tasks.`);
+    },
+  );
+
+  server.registerTool(
+    'report_problem',
+    {
+      title: 'Tell the Blitz team about a problem',
+      description: 'Something broken or unclear with Blitz itself (not a person\'s work: review that with written_work). Our team reads every report; a few a day per key.',
+      inputSchema: { message: z.string().trim().min(1).max(2000), taskId: z.string().min(1).max(64).optional() },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      const r = await work.reportProblem(a.message, a.taskId);
+      return r.ok ? ok(`Sent to our team (report ${r.value.id}).`) : fail(why(r));
     },
   );
 

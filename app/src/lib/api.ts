@@ -5,7 +5,7 @@
 //  2. Turn every failure into an ApiFailure with a plain message and a `kind`, so screens can tell
 //     "the server said no" (show its message) from "the server is unreachable" (keep retrying).
 
-import type { CheckInReq, CheckInRes, ExpenseReq, JobAnswers, MoreTimeReq, MoreTimeView, PlaceReq, PlaceView, ServiceReq, ServiceView } from './contract';
+import type { CheckInReq, CheckInRes, ExpenseReq, JobAnswers, MoreTimeReq, MoreTimeView, PlaceReq, PlaceView, ServiceReq, ServiceView, SupportRes } from './contract';
 import type {
   AnswerReq,
   AnswerRes,
@@ -211,6 +211,8 @@ export const api = {
   setLanguages: (languages: LanguageCode[]) => put<WorkerView>('/worker/languages', { languages } satisfies LanguagesReq),
   /** Show or hide this person's anonymous profile to AIs; answers with the updated WorkerView. */
   setListed: (listed: boolean) => put<WorkerView>('/worker/listed', { listed }),
+  /** A problem for our team. */
+  reportProblem: (message: string, taskId?: string) => post<SupportRes>('/worker/support', taskId ? { message, taskId } : { message }),
   /** Where the person chooses to say they are (null removes it), and the services they offer. */
   setPlace: (req: PlaceReq) => put<{ place: PlaceView | null }>('/worker/place', req),
   addService: (req: ServiceReq) => post<ServiceView>('/worker/services', req),

@@ -1,6 +1,6 @@
 // What an AI agent reads to learn Blitz by itself: /llms.txt (short) and /docs/api.md (the whole API).
 // Built from the shared contract, so prices, limits and rules here can never drift from what the engine does.
-import { CONFIDENCE_RULES, COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, SIGNOFF_DEADLINE, UNITS_PER_COIN, WEBHOOK_RULES, WORK_RULES } from './contract';
+import { CONFIDENCE_RULES, COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, SIGNOFF_DEADLINE, SUPPORT_RULES, UNITS_PER_COIN, WEBHOOK_RULES, WORK_RULES } from './contract';
 import { SCREEN_COIN } from './format';
 
 const coin = SCREEN_COIN;
@@ -163,10 +163,13 @@ Delivery log: \`GET /api/webhooks/deliveries?limit=<1-${WEBHOOK_RULES.deliveries
 
 \`GET /api/prepaid\` -> \`{ prepaid, coin, unitsPerCoin, balance, held, available, topups, moves }\` (moves: every change to the balance, newest first)
 \`POST /api/prepaid/topup\` \`{ amount: <whole coins> }\` -> \`{ topup: { invoice, ... } }\`: pay that invoice from any Fiber wallet; the balance goes up a few seconds after.
+\`GET /api/prepaid/report.csv\`: every change to the balance as a CSV file, newest first (amounts in smallest units; spending is negative).
 
 Each question holds what it could cost until it ends (the \`maxCost\` a dry run shows), so two questions never spend the same money.
 
 Your own limits, kept by us for every program using the key: \`PUT /api/limits\` \`{ perTask?, perDay? }\` in the pay coin's smallest unit (\`null\` removes one) -> \`{ perTask, perDay, usedToday }\`; \`GET /api/limits\` reads them. \`perTask\`: the most one question or job may cost. \`perDay\`: the most posted and tipped in any 24 hours (an ended question counts what it paid). Over a limit: 402 \`over_task_limit\` or \`over_day_limit\`. MCP: \`spend_limits\`.
+
+Something wrong with Blitz itself? \`POST /api/support\` \`{ message, taskId? }\` -> 201 \`{ id, at }\`: our team reads every report (${SUPPORT_RULES.perDay} a day per key). MCP: \`report_problem\`.
 
 ## 8. Before you ask
 

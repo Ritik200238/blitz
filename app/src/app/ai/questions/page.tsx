@@ -15,6 +15,19 @@ import { Notice } from '@/components/ui/notice';
 
 const KEY_SLOT = 'blitz.ai-key';
 
+/** Every change to the balance as a CSV file, fetched with the key (a plain link could not send it). */
+async function downloadReport(key: string): Promise<void> {
+  const res = await fetch('/api/prepaid/report.csv', { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' });
+  if (!res.ok) return;
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'blitz-balance.csv';
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 async function get<T>(path: string, key: string): Promise<T> {
   const res = await fetch(`/api${path}`, { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' });
   const body = await res.json().catch(() => ({}));
@@ -137,6 +150,9 @@ export default function MyQuestionsPage() {
                 {balance.moves.length > 0 && (
                   <details className="mt-3">
                     <summary className="hit cursor-pointer text-sm font-semibold">Every change to the balance</summary>
+                    <button type="button" className="hit mt-2 text-sm font-semibold underline underline-offset-2" onClick={() => void downloadReport(key!)}>
+                      Download all of it as a spreadsheet (CSV)
+                    </button>
                     <ul className="mt-2 divide-y divide-line text-sm">
                       {balance.moves.map((m, i) => (
                         <li key={i} className="flex items-baseline justify-between gap-3 py-2">

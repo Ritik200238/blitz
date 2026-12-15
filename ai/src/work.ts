@@ -450,6 +450,11 @@ export class WorkClient {
     );
   }
 
+  /** Tell our team about a problem (a few a day). */
+  reportProblem(message: string, taskId?: string): Promise<WorkResult<{ id: string }>> {
+    return this.result('POST', '/api/support', { message, ...(taskId ? { taskId } : {}) }, [201], (j) => (isId(j.id) ? { id: j.id } : null));
+  }
+
   /** Pay a person extra for an answer or a piece you liked, with an optional short note they see. */
   tip(taskId: string, receiptId: string, amount: number, note?: string): Promise<WorkResult<{ tipId: string; amount: number; fee: number }>> {
     return this.result('POST', `/${encodeURIComponent(taskId)}/tip`, { receiptId, amount, ...(note ? { note } : {}) }, [201], (j) =>

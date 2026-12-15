@@ -41,6 +41,7 @@ const WHY: Record<string, string> = {
   bad_person: 'Use the person id shown with their piece, application or check-in.',
   blocked_person: 'You blocked one of these people: unblock them with mark_person, or leave them out.',
   too_many_reports: 'That is enough reports for today: our team reads every one.',
+  main_key_only: "This key is one of the account's extra keys: it can ask, review and pay, but only the account's main key can change limits, webhooks or keys.",
   too_late: 'Their time already ran out, so the place may have gone to someone else: they can start again if it is still open.',
   bad_mark: 'mark is favourite, blocked or none.',
 };

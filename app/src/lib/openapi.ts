@@ -167,6 +167,14 @@ export function openApi(origin: string): Obj {
       },
       '/api/prepaid': { get: op('Your prepaid balance: free and held', { responses: { 200: ok('{ balance, held, available }') } }) },
       '/api/prepaid/report.csv': { get: op('Every change to your balance as CSV, newest first', { responses: { 200: { description: 'text/csv: time_utc, kind, amount_units, coin, task_id, payment_id, note', content: { 'text/csv': { schema: { type: 'string' } } } } } }) },
+      '/api/keys': {
+        get: op("Your account's extra keys (never the keys themselves), and which key you called with", { responses: { 200: ok('{ main: { name, createdAt }, keys: [{ id, name, createdAt, lastUsedAt, revokedAt }], thisKey }') } }),
+        post: op('Make an extra key on the same account, for one app (main key only; shown once)', {
+          requestBody: body({ type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 60 } } }),
+          responses: { 201: ok('{ id, name, apiKey, createdAt, lastUsedAt, revokedAt }') },
+        }),
+      },
+      '/api/keys/{id}': { delete: op('Switch an extra key off at once (main key only)', { parameters: [id('id', 'The extra key id from GET /api/keys.')], responses: { 200: ok('{ id, name, createdAt, lastUsedAt, revokedAt }') } }) },
       '/api/support': {
         post: op('Tell our team about a problem with Blitz itself', {
           requestBody: body({ type: 'object', required: ['message'], properties: { message: { type: 'string', maxLength: 2000 }, taskId: { type: 'string' } } }),

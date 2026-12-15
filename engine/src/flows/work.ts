@@ -35,6 +35,7 @@ import { emitEvent } from './events-feed.ts';
 import { chargeForPayment } from './prepaid.ts';
 import { claimMs } from '../accounts/tasks.ts';
 import { jobOf } from '../accounts/job-spec.ts';
+import { latestAsk, moreTimeOf } from './more-time.ts';
 import { checkAnswers, checkBonusDecisions, checkInsOf, claimsOf, shiftOf, payBonuses, REVIEW_MS_SQL, reviewMsOf, sendJobMessage, shortText } from './jobs.ts';
 import { JOB_RULES, type JobAnswers, type JobSpec } from '../contract.ts';
 
@@ -164,6 +165,10 @@ function stateOf(a: WorkAnswer, disputed: boolean): WorkSubmissionView['state'] 
   return disputed ? 'disputed' : 'rejected';
 }
 
+/** Time added to this piece's deadline by approved asks for more time: their start moved forward by that much. */
+const extendedMs = (answerId: string): number =>
+  (getDb().prepare('SELECT extended_ms FROM answers WHERE id = ?').get(answerId) as { extended_ms: number } | undefined)?.extended_ms ?? 0;
+
 // ---- a person submits ----
 
 /** Called by submitAnswer for a text task. The answer row exists and is 'started'. */
@@ -210,7 +215,7 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
     }
     db.prepare(
       "UPDATE answers SET value = ?, check_state = 'pending', check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = COALESCE(?, photo_id), distance_m = ?, review_note = NULL, proof = COALESCE(?, proof), shift_ended_at = CASE WHEN ? THEN COALESCE(shift_ended_at, ?) ELSE shift_ended_at END WHERE id = ?",
-    ).run(JSON.stringify(text), REVIEW, at, Math.max(0, at - startedAt), photo?.id ?? checked?.photos[0]?.id ?? null, distance, checked ? JSON.stringify(checked.proof) : null, job?.pay?.type === 'hourly' ? 1 : 0, at, answerId);
+    ).run(JSON.stringify(text), REVIEW, at, Math.max(0, at - startedAt + extendedMs(answerId)), photo?.id ?? checked?.photos[0]?.id ?? null, distance, checked ? JSON.stringify(checked.proof) : null, job?.pay?.type === 'hourly' ? 1 : 0, at, answerId);
   })();
   logEvent('work.submitted', { workerId: w.id, taskId: task.id }, { chars: chars(text) });
   if (task.ai_client_id) emitEvent(task.ai_client_id, 'work.submitted', task.id);
@@ -297,7 +302,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
       .prepare("SELECT worker_id, started_at FROM answers WHERE task_id = ? AND check_state = 'started' AND shift_ended_at IS NULL AND started_at > ? ORDER BY started_at")
       .all(taskId, now() - claimMs(task)) as { worker_id: string; started_at: number }[]
   ).map((r) => ({ person: handleOf(r.worker_id), startedAt: r.started_at, shift: job.pay?.type === 'hourly' }));
-  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1, working };
+  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1, working, moreTime: moreTimeOf(taskId) };
 }
 
 /**
@@ -650,11 +655,17 @@ export function workerSend(w: WorkerRow, taskId: string, body: Record<string, un
 // ---- the person's side ----
 
 /** A job's own parts of a person's work: the shift so far, and what they claimed. */
-function jobExtrasFor(taskId: string, a: WorkAnswer, workerId: string): Pick<MyWorkView, 'shift' | 'claims'> {
+function jobExtrasFor(taskId: string, a: WorkAnswer, workerId: string): Pick<MyWorkView, 'shift' | 'claims' | 'sendBy' | 'moreTime'> {
   const task = getDb().prepare('SELECT * FROM tasks WHERE id = ?').get(taskId) as TaskRow;
   const shift = shiftOf(task, { id: a.id, task_id: taskId, worker_id: workerId, check_state: a.check_state, started_at: a.started_at, shift_ended_at: a.shift_ended_at ?? null });
   const claims = claimsOf(taskId, workerId);
-  return { ...(shift ? { shift } : {}), ...(claims.length > 0 ? { claims } : {}) };
+  // A fixed-pay piece being written: its deadline, and their latest ask for more time.
+  const writing = !shift && a.check_state === 'started' && a.check_reason !== REDO;
+  return {
+    ...(shift ? { shift } : {}),
+    ...(claims.length > 0 ? { claims } : {}),
+    ...(writing ? { sendBy: a.started_at + claimMs(task), moreTime: latestAsk(a.id) } : {}),
+  };
 }
 
 export function myWork(w: WorkerRow): MyWorkRes {

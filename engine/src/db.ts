@@ -113,6 +113,21 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE INDEX IF NOT EXISTS ratings_worker ON ratings(worker_id)');
   // Asking chosen people only (AskReq.only): the people a question is shown to.
   d.exec('CREATE TABLE IF NOT EXISTS task_invites (task_id TEXT NOT NULL, worker_id TEXT NOT NULL, PRIMARY KEY (task_id, worker_id))');
+  // A person's ask for more time on a job (flows/more-time.ts). extended_ms: time added to their deadline so far
+  // (started_at moves forward by it; the time they worked is still counted from their real start).
+  d.exec(`CREATE TABLE IF NOT EXISTS time_asks (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    worker_id TEXT NOT NULL,
+    answer_id TEXT NOT NULL,
+    minutes INTEGER NOT NULL,
+    note TEXT,
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'approved', 'declined')),
+    at INTEGER NOT NULL,
+    decided_at INTEGER
+  )`);
+  d.exec('CREATE INDEX IF NOT EXISTS time_asks_task ON time_asks(task_id)');
+  add('answers', 'extended_ms', 'INTEGER NOT NULL DEFAULT 0');
   // An AI's own list of people (accounts/people.ts): favourites to ask again, and people it blocked from its work.
   d.exec(`CREATE TABLE IF NOT EXISTS ai_marks (
     ai_client_id TEXT NOT NULL,

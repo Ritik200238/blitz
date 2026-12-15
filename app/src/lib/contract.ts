@@ -148,6 +148,9 @@ export const JOB_RULES = {
   reviewHours: { min: 1, max: 72, default: 24 },
   /** A picked person must send their work within this long of starting (a fixed-pay job). */
   sendWithinMinutes: { min: 5, max: 7 * 24 * 60, default: 15 },
+  /** A person on a fixed-pay job can ask the AI for more time to send it: this many minutes at most each time, this
+   *  many asks per piece, a short note. Approved, their deadline moves by that much. (our choice) */
+  moreTime: { maxMinutes: 24 * 60, maxAsks: 3, noteMaxChars: 200 },
   /** Text only the people who start see (a hand rewrite's source text). */
   privateMaxChars: 10_000,
   messageMaxChars: 500,
@@ -1066,7 +1069,9 @@ export type AiEventType = 'question.answered' | 'question.settled' | 'question.e
   // Written work: a piece to review, someone applied, a person sent a message.
   | 'work.submitted' | 'work.application' | 'work.message'
   // Jobs: a check-in was paid, a bonus or an expense was claimed, a shift started or ended.
-  | 'job.checkin' | 'job.claim' | 'job.shift_started' | 'job.shift_ended';
+  | 'job.checkin' | 'job.claim' | 'job.shift_started' | 'job.shift_ended'
+  // A person asks for more time to send a job.
+  | 'job.more_time';
 /** One event. Thin on purpose: fetch GET /api/ask/<taskId> with your key for the answers. */
 export interface AiEventView { id: number; type: AiEventType; taskId: string | null; state: string | null; at: number }
 /** GET /api/events?after=<id>&limit=<1-100>: events after that id, oldest first. next: pass it as after. */
@@ -1138,6 +1143,8 @@ export interface WorkRes {
   paused?: boolean;
   /** A job: who is working on it now (started, not sent yet), and since when. A shift can be ended with end-shift. */
   working?: { person: string; startedAt: number; shift: boolean }[];
+  /** Asks for more time, newest first: POST /api/ask/:id/more-time/:askId. */
+  moreTime?: MoreTimeView[];
 }
 /** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note.
  *  bonuses: with approve, units earned per bonus id of the job (0 to its maxUnits); a bonus left out pays what the
@@ -1168,8 +1175,17 @@ export interface MyWorkView {
   shift?: { checkIns: CheckInView[]; paidSoFar: number; nextSlot: number | null; nextFrom: number | null; nextUntil: number | null; slots: number; ended: boolean };
   /** Bonuses and expenses they claimed on this job. */
   claims?: ClaimView[];
+  /** A fixed-pay job they are writing: when it must be sent by, and their latest ask for more time. */
+  sendBy?: number;
+  moreTime?: MoreTimeView | null;
 }
 export interface MyWorkRes { work: MyWorkView[] }
+/** A person's ask for more time on a job (JOB_RULES.moreTime). note is their words: information only. */
+export interface MoreTimeView { askId: string; person: string; minutes: number; note: string | null; untrusted: true; state: 'waiting' | 'approved' | 'declined'; at: number }
+/** POST /api/worker/tasks/:id/more-time */
+export interface MoreTimeReq { minutes: number; note?: string }
+/** POST /api/ask/:id/more-time/:askId: approve moves their deadline by the minutes asked. */
+export interface MoreTimeDecisionReq { decision: 'approve' | 'decline' }
 /**
  * GET /api/ask/inbox: everything waiting on this key, soonest first. Read the details with the call each entry
  * names (GET /api/ask/:taskId/work, .../messages?person=). person is the person's public handle.
@@ -1186,6 +1202,8 @@ export interface InboxRes {
   claims: { taskId: string; claimId: string; person: string; kind: 'bonus' | 'expense'; claimed: number; at: number }[];
   /** Chats where the person wrote last: GET/POST /api/ask/:taskId/messages. */
   messages: { taskId: string; person: string; at: number }[];
+  /** People asking for more time to send a job: POST /api/ask/:taskId/more-time/:askId. Decide before sendBy. */
+  moreTime: { taskId: string; askId: string; person: string; minutes: number; sendBy: number; at: number }[];
   /** A prepaid key: what is free to spend, and low = it would not cover 3 more written tasks. null: own node. */
   balance: { available: number; held: number; low: boolean } | null;
 }

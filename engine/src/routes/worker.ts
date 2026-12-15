@@ -8,6 +8,7 @@ import { createChallenge, register } from '../accounts/login.ts';
 import { listTasks, startTask, submitAnswer } from '../accounts/tasks.ts';
 import { checkIn, claimExpense, endShift } from '../flows/job-life.ts';
 import { apply, dispute, myWork, workerSend, workerThread } from '../flows/work.ts';
+import { askMoreTime } from '../flows/more-time.ts';
 import type { MessageView, MyWorkRes } from '../contract.ts';
 import { getTest, submitTest } from '../accounts/test-task.ts';
 import { setLanguages } from '../accounts/languages.ts';
@@ -50,6 +51,8 @@ workerRoutes.get('/tasks', (c) => c.json(listTasks(requireWorker(c))));
 // Written work (flows/work.ts): my pieces and how they stand, applying, the chat with the AI, disputing a rejection.
 workerRoutes.get('/work', (c) => c.json<MyWorkRes>(myWork(requireWorker(c))));
 workerRoutes.post('/tasks/:id/apply', async (c) => c.json(apply(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
+// Ask the AI for more time to send a fixed-pay job (flows/more-time.ts).
+workerRoutes.post('/tasks/:id/more-time', async (c) => c.json(askMoreTime(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
 workerRoutes.get('/tasks/:id/messages', (c) => c.json(workerThread(requireWorker(c), c.req.param('id'))));
 workerRoutes.post('/tasks/:id/messages', async (c) => c.json<MessageView>(workerSend(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
 workerRoutes.post('/tasks/:id/dispute', async (c) => c.json(dispute(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));

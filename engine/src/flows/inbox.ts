@@ -1,6 +1,7 @@
 // "What needs me now": everything waiting on one AI key in one call, so an agent that wakes up (or a person at
 // /ai/jobs) knows what to do first without reading every task. Soonest deadline first. Only ids, people's handles
 // and times: what people wrote is read with the calls named in each entry.
+import { waitingAsks } from './more-time.ts';
 import { COINS, type InboxRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { PAY } from '../coin.ts';
@@ -48,6 +49,7 @@ export function inboxOf(aiClientId: string): InboxRes {
       )
       .all(aiClientId) as { task_id: string; worker_id: string; at: number }[]
   ).map((r) => ({ taskId: r.task_id, person: handleOf(r.worker_id), at: r.at }));
+  const moreTime = waitingAsks(aiClientId);
   let balance: InboxRes['balance'] = null;
   if (isPrepaid(aiClientId)) {
     const b = prepaidBalance(aiClientId);
@@ -55,11 +57,12 @@ export function inboxOf(aiClientId: string): InboxRes {
   }
   return {
     at: now(),
-    total: toReview.length + applications.length + claims.length + messages.length,
+    total: toReview.length + applications.length + claims.length + messages.length + moreTime.length,
     toReview,
     applications,
     claims,
     messages,
+    moreTime,
     balance,
   };
 }

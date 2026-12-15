@@ -18,6 +18,7 @@
 // Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
 // The answer itself never passes through here: it travels locked inside each offer and only the
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
+import { decideMoreTime } from '../flows/more-time.ts';
 import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
 import { tipAnswer } from '../flows/tips.ts';
@@ -182,6 +183,10 @@ askRoutes.post('/:id/cancel', async (c) => {
 askRoutes.post('/:id/claims/:claimId', async (c) => {
   const client = requireAiClient(c);
   return c.json(decideClaim(client.id, c.req.param('id'), c.req.param('claimId'), await objectBody(c)));
+});
+askRoutes.post('/:id/more-time/:askId', async (c) => {
+  const client = requireAiClient(c);
+  return c.json(decideMoreTime(client.id, c.req.param('id'), c.req.param('askId'), await objectBody(c)));
 });
 askRoutes.post('/:id/end-shift', async (c) => {
   const client = requireAiClient(c);

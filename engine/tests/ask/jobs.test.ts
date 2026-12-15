@@ -396,3 +396,58 @@ describe('what needs me now (GET /api/ask/inbox)', () => {
     expect((await aiJson('GET', '/ask/inbox', ai)).json.balance).toMatchObject({ low: true });
   });
 });
+
+describe('asking for more time', () => {
+  const fixed = { sendWithinMinutes: 15 };
+  const askTime = (w: TestWorker, t: string, b: object) => wPost(w, `/tasks/${t}/more-time`, b);
+  const decide = (t: string, askId: string, decision: string) => aiJson('POST', `/ask/${t}/more-time/${askId}`, ai, { decision });
+
+  it('a person asks, the AI approves, the deadline moves and the time worked stays true', async () => {
+    const t = (await ask(ai, job(fixed))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await start(app, w, t);
+    at(10 * MIN);
+    expect((await askTime(w, t, { minutes: 2 })).status).toBe(400);
+    const asked = await askTime(w, t, { minutes: 30, note: 'The site is slow on my phone today.' });
+    expect(asked.status).toBe(201);
+    const view = await asked.json();
+    expect(view).toMatchObject({ minutes: 30, state: 'waiting', untrusted: true });
+    expect((await askTime(w, t, { minutes: 30 })).status).toBe(409);
+    // The AI sees it in what needs it now, with the time to decide by, and on the job.
+    const inbox = (await aiJson('GET', '/ask/inbox', ai)).json;
+    expect(inbox.moreTime).toEqual([expect.objectContaining({ taskId: t, askId: view.askId, minutes: 30, sendBy: 15 * MIN + T0 })]);
+    expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.moreTime[0]).toMatchObject({ askId: view.askId, note: 'The site is slow on my phone today.' });
+    const ok = await decide(t, view.askId, 'approve');
+    expect(ok.json).toMatchObject({ state: 'approved', sendBy: T0 + 45 * MIN });
+    expect((await decide(t, view.askId, 'approve')).status).toBe(404);
+    // The person sees the new deadline and the answer.
+    const mine = (await wGet(w, '/work')).work.find((x: any) => x.taskId === t);
+    expect(mine).toMatchObject({ sendBy: T0 + 45 * MIN, moreTime: { state: 'approved' } });
+    // Past the first 15 minutes, still theirs: sent at 40 minutes, counted as 40 minutes of work.
+    at(40 * MIN);
+    goOnline(w);
+    expect(await listTaskIds(app, w)).toContain(t);
+    expect((await wPost(w, `/tasks/${t}/answer`, { value: 'Checked every page; the cart total is wrong with two items.' })).status).toBe(200);
+    expect((getDb().prepare('SELECT duration_ms FROM answers WHERE task_id = ?').get(t) as { duration_ms: number }).duration_ms).toBe(40 * MIN);
+  });
+
+  it('refuses an ask once time ran out, a decision after it, and on a shift; a decline changes nothing', async () => {
+    const t = (await ask(ai, job(fixed))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await start(app, w, t);
+    at(5 * MIN);
+    const a1 = (await (await askTime(w, t, { minutes: 20 })).json()).askId as string;
+    expect((await decide(t, a1, 'decline')).json).toMatchObject({ state: 'declined', sendBy: null });
+    const a2 = (await (await askTime(w, t, { minutes: 20 })).json()).askId as string;
+    at(16 * MIN);
+    expect((await decide(t, a2, 'approve')).json).toMatchObject({ error: 'too_late' });
+    expect((await askTime(w, t, { minutes: 20 })).status).toBe(409);
+    // The waiting ask past its time is no longer in what needs the AI.
+    expect((await aiJson('GET', '/ask/inbox', ai)).json.moreTime).toEqual([]);
+
+    const shiftJob = (await ask(ai, job({ pay: { type: 'hourly', hours: 1, checkInMinutes: 15 } }, { maxPrice: hourlyLeast(COINS.ckb) }))).json.taskId as string;
+    const w2 = await readyWorker(app, { payLine: 'ready' });
+    await start(app, w2, shiftJob);
+    expect((await (await askTime(w2, shiftJob, { minutes: 20 })).json()).error).toBe('is_hourly');
+  });
+});

@@ -16,6 +16,7 @@ import { call, KEY_SLOT, problemText } from './http';
 import { PostJobForm } from './post-form';
 import { ManageJob } from './manage';
 import { SpendLimits } from './spend-limits';
+import { BookService } from './book-service';
 
 const CARD = 'rounded-card border-2 border-ink bg-card p-5 shadow-[5px_5px_0_var(--ink)]';
 
@@ -188,6 +189,22 @@ export default function JobsPage() {
                 />
               </div>
             )}
+          </section>
+        )}
+
+        {key && balance?.prepaid && (
+          <section className={CARD} aria-labelledby="book">
+            <h2 id="book" className="text-2xl font-extrabold">
+              Book a person&apos;s service
+            </h2>
+            <p className="mt-1 text-sm text-ink-2">People can offer work at their own rate. Booking posts a job only they can take.</p>
+            <BookService
+              apiKey={key}
+              onBooked={(id) => {
+                setOpenId(id);
+                void load(key);
+              }}
+            />
           </section>
         )}
 

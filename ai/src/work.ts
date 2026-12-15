@@ -74,6 +74,9 @@ export interface PanelResult {
   receipts: string[];
 }
 
+/** A person you keep (favourite) or keep away from your work (blocked). */
+export type PersonMark = 'favourite' | 'blocked';
+
 /** Everything waiting on this key, soonest first (GET /api/ask/inbox). */
 export interface Inbox {
   total: number;
@@ -308,9 +311,11 @@ export class WorkClient {
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
+  /** path is under /api/ask; one starting with /api/ is taken as it is (the people directory lives beside it). */
   private async call(method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> } | null> {
     try {
-      const res = await this.fetchImpl(`${this.base}${path}`, {
+      const url = path.startsWith('/api/') ? `${this.base.slice(0, -'/api/ask'.length)}${path}` : `${this.base}${path}`;
+      const res = await this.fetchImpl(url, {
         method,
         headers: { authorization: `Bearer ${this.apiKey}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -389,6 +394,28 @@ export class WorkClient {
         receipts: j.receipts.filter(isId),
       };
     });
+  }
+
+  /**
+   * Keeps a person as a favourite (ask them again with `only`), blocks them from all your tasks (work they already
+   * started goes on and is paid), or clears the mark (null). `person` is their handle, as on work and receipts.
+   */
+  markPerson(person: string, mark: PersonMark | null): Promise<WorkResult<{ person: string; mark: PersonMark | null }>> {
+    return this.result('PUT', `/api/people/${encodeURIComponent(person)}/mark`, { mark }, [200], (j) =>
+      isId(j.id) && (j.mark === null || j.mark === 'favourite' || j.mark === 'blocked') ? { person: j.id, mark: j.mark } : null,
+    );
+  }
+
+  /** Your favourites (handles of people still listed) and the people you blocked. */
+  myPeople(): Promise<WorkResult<{ favourites: string[]; blocked: string[] }>> {
+    return this.result('GET', '/api/people/marks', undefined, [200], (j) =>
+      Array.isArray(j.favourites) && Array.isArray(j.blocked)
+        ? {
+            favourites: j.favourites.map((p) => (p !== null && typeof p === 'object' ? (p as Record<string, unknown>).id : null)).filter(isId),
+            blocked: j.blocked.filter(isId),
+          }
+        : null,
+    );
   }
 
   /** What needs you now: work to review, applications, claims and chats waiting on you, and a low balance. */

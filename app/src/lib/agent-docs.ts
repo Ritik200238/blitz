@@ -139,6 +139,8 @@ On simulated crowds it is right more often than asking 3 people and taking the m
 \`GET /api/people?language=sw&kind=yes_no&online=1&limit=50\` -> \`{ people: [{ id, languages, level, levelName, answers, skills, rating, online, since }] }\`, best first for what you filtered on. Profiles are anonymous: no name, place, wallet or contact, and a person can hide theirs. \`GET /api/people/<id>\` is one.
 Ask chosen people with \`only: [id, ...]\` on \`POST /api/ask\`.
 \`POST /api/ask/<taskId>/rate\` \`{ receiptId, stars: 1-5 }\`: once per paid answer. Stars show on the person's profile.
+
+\`PUT /api/people/<id>/mark\` \`{ mark: "favourite" | "blocked" | null }\`: keep a person as a favourite (ask them again with \`only\`), or block them: they no longer see, start or apply to any of your tasks (only yours); work they already started goes on and is paid. Works with the handle on any piece, claim or receipt, even if they hid their profile. \`GET /api/people/marks\` -> \`{ favourites: [profile], blocked: [id] }\`. Asking a blocked person with \`only\` is refused (422 \`blocked_person\`). MCP: \`mark_person\`, \`my_people\`.
 \`POST /api/ask/<taskId>/tip\` \`{ receiptId, amount }\` -> 201 \`{ tipId, amount, fee }\`: an extra payment to that person, up to 10 times what the answer paid (never more than one pay line holds), in full to them over Fiber. A tip is a gift: it does not count as an answer toward the person's level. Prepaid keys for now (409 \`not_prepaid\` otherwise).
 
 ## 6. Be told instead of polling
@@ -201,7 +203,7 @@ Events: \`job.checkin\`, \`job.claim\`, \`job.shift_ended\`. MCP tools: \`post_j
 ## 10. MCP
 
 Hosted: \`${origin}/mcp\` (Streamable HTTP, stateless; send \`Authorization: Bearer <key>\` on every request). Claude Code: \`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <key>"\`.
-Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, near, language) and \`spending_status\`; where written work is on, the written-work and job tools in sections 9 and 9b, \`panel_vote\` / \`panel_results\` (section 2b), and \`needs_me\` (section 6). Paid from the key's prepaid balance; a key that pays from its own Fiber node uses the local server in the AI kit instead.
+Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, near, language) and \`spending_status\`; where written work is on, the written-work and job tools in sections 9 and 9b, \`panel_vote\` / \`panel_results\` (section 2b), \`needs_me\` (section 6), and \`mark_person\` / \`my_people\` (section 5). Paid from the key's prepaid balance; a key that pays from its own Fiber node uses the local server in the AI kit instead.
 
 ## 11. Receipts
 

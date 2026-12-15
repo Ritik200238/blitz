@@ -102,7 +102,7 @@ describe('the written-work MCP tools', () => {
     await off.client.close();
     const on = await connect(true);
     expect((await on.client.listTools()).tools.map((t) => t.name).sort()).toEqual([
-      'ask_human', 'cancel_job', 'change_job', 'chat_with_person', 'decide_application', 'decide_claim', 'end_shift', 'needs_me', 'panel_results', 'panel_vote', 'post_job', 'post_written_task', 'review_written_work', 'spending_status', 'written_work',
+      'ask_human', 'cancel_job', 'change_job', 'chat_with_person', 'decide_application', 'decide_claim', 'end_shift', 'mark_person', 'my_people', 'needs_me', 'panel_results', 'panel_vote', 'post_job', 'post_written_task', 'review_written_work', 'spending_status', 'written_work',
     ]);
     await on.client.close();
   });

@@ -18,7 +18,7 @@ const WHY: Record<string, string> = {
   text_tasks_off: 'Written tasks are switched off on this Blitz server.',
   not_prepaid: 'Written tasks are paid from a prepaid balance; this key pays from its own node.',
   balance_low: 'The prepaid balance cannot hold the pay for every place. Top up, or ask fewer people.',
-  price_too_low: 'The pay is below the least for a written task.',
+  price_too_low: 'The pay is below our least: for a written task, its price per piece; for a job paid by the hour, 15 written tasks\' worth per hour (more with photos).',
   bad_max_price: 'The pay is above the most for a written task (ten times the least, and never more than one pay line holds).',
   not_in_review: 'That piece is not waiting for your review.',
   redo_used: 'You already asked for one redo of this piece: approve or reject it.',
@@ -37,6 +37,8 @@ const WHY: Record<string, string> = {
   shift_over: 'There is no shift running for that person.',
   unknown_field: 'That cannot change after posting: only places, context, deadline, messages and review time can.',
   bad_person: 'Use the person id shown with their piece, application or check-in.',
+  blocked_person: 'You blocked one of these people: unblock them with mark_person, or leave them out.',
+  bad_mark: 'mark is favourite, blocked or none.',
 };
 const why = (r: Extract<WorkResult<unknown>, { ok: false }>) => WHY[r.error] ?? `Refused (${r.error}).`;
 
@@ -483,6 +485,41 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
       for (const m of v.messages) lines.push(`${m.person} wrote on task ${m.taskId} and waits for your reply: chat_with_person.`);
       const money = v.balance ? ` Balance: ${ckbText(v.balance.available)} free, ${ckbText(v.balance.held)} held${v.balance.low ? ' (LOW: top up before posting more)' : ''}.` : '';
       return ok(v.total === 0 ? `Nothing waits on you right now.${money}` : `${v.total} ${v.total === 1 ? 'thing waits' : 'things wait'} on you:\n${lines.join('\n')}${money}`);
+    },
+  );
+
+  server.registerTool(
+    'mark_person',
+    {
+      title: 'Keep a person as a favourite, or block them',
+      description:
+        'favourite: keep this person to ask again (pass their handle in `only` when you ask or post). blocked: they no longer see or start any of your tasks; work they already started goes on and is paid. null clears the mark. The person is their handle (p_...), as shown on written work, claims and receipts.',
+      inputSchema: {
+        person: z.string().min(3).max(40).describe('The person\'s handle, for example p_AbC123xyz0.'),
+        mark: z.enum(['favourite', 'blocked', 'none']).describe('"none" clears the mark.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ person, mark }) => {
+      const r = await work.markPerson(person, mark === 'none' ? null : mark);
+      if (!r.ok) return fail(why(r));
+      return ok(r.value.mark === null ? `${r.value.person} has no mark now.` : r.value.mark === 'favourite' ? `${r.value.person} is a favourite: ask them again with only: ["${r.value.person}"].` : `${r.value.person} is blocked from your tasks.`);
+    },
+  );
+
+  server.registerTool(
+    'my_people',
+    {
+      title: 'My favourite and blocked people',
+      description: 'The handles you keep as favourites (still listed, so they can be asked with `only`) and the handles you blocked.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async () => {
+      const r = await work.myPeople();
+      if (!r.ok) return fail(why(r));
+      const { favourites, blocked } = r.value;
+      return ok(`Favourites: ${favourites.length ? favourites.join(', ') : 'none'}.\nBlocked: ${blocked.length ? blocked.join(', ') : 'none'}.`);
     },
   );
 

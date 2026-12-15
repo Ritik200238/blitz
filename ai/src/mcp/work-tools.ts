@@ -445,7 +445,7 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
     'cancel_job',
     {
       title: 'Cancel a job (see the quote first)',
-      description: 'Without confirmationToken: shows what cancelling would return to your balance and what stays held for people already working (they keep what they can earn). Nothing changes. With the token from that quote (within 5 minutes): cancels.',
+      description: 'On a repeating job this cancels one run only (stop the series with change_job stopRepeating). Without confirmationToken: shows what cancelling would return to your balance and what stays held for people already working (they keep what they can earn). Nothing changes. With the token from that quote (within 5 minutes): cancels.',
       inputSchema: { taskId: z.string().min(1).max(64), confirmationToken: z.string().min(10).max(64).optional() },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

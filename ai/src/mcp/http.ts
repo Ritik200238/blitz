@@ -5,7 +5,8 @@
 //
 // Apps that add a server by its address only, with no way to send a header (NOT VERIFIED for each app), can use
 // https://<site>/mcp/k/<api key>. The key is then part of an address, which may end up in an app's or a proxy's
-// logs: make a key just for that app (POST /api/ai-keys), so it can be revoked on its own. We never log addresses.
+// logs: give that app its own extra key on the account (POST /api/keys), so it can be switched off on its own. This
+// process never logs addresses; a host or proxy in front of it may (Vercel and nginx keep request paths).
 //
 // Streamable HTTP, stateless: every POST /mcp carries the key, and gets its own MCP server instance built on
 // createAskHuman({ apiKey }) with no Fiber node (prepaid: our hub pays the people, the balance is charged).
@@ -120,7 +121,7 @@ const server = createServer(async (req, res) => {
   const fromHeader = /^Bearer\s+(\S+)$/i.exec(auth)?.[1];
   if (fromHeader && inPath && fromHeader !== inPath) return jsonError(res, 400, 'Two different keys: send the key in the header or in the address, not both.');
   const apiKey = fromHeader ?? inPath;
-  if (!apiKey) return jsonError(res, 401, 'Send your Blitz API key: Authorization: Bearer <key>, or use the address /mcp/k/<key>. A free test key: POST /api/ai-keys.', { 'www-authenticate': 'Bearer' });
+  if (!apiKey) return jsonError(res, 401, 'Send your Blitz API key: Authorization: Bearer <key>, or use the address /mcp/k/<key> (best with an extra key made for that app: POST /api/keys). A free test key: POST /api/ai-keys.', { 'www-authenticate': 'Bearer' });
   let body: unknown;
   try {
     body = await readBody(req);

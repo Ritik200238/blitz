@@ -144,6 +144,9 @@ export interface Application {
   at: number;
   /** Their answers to the job's application questions (their words). */
   answers?: Record<string, string | boolean | number>;
+  /** What Blitz's records say about them (not their words): level, paid answers, written pieces approved, stars, and
+   *  whether you keep them as a favourite. */
+  profile?: { levelName: string; paidAnswers: number; writtenApproved: number; rating: { stars: number; count: number } | null; favourite: boolean };
 }
 export interface WorkView {
   seats: number;
@@ -331,6 +334,21 @@ function toApplication(raw: unknown): Application | null {
     state: r.state as Application['state'],
     at: r.at,
     ...(isObj(r.answers) ? { answers: toAnswers(r.answers) } : {}),
+    ...(toProfile(r.profile) ? { profile: toProfile(r.profile)! } : {}),
+  };
+}
+
+function toProfile(raw: unknown): Application['profile'] | null {
+  if (!isObj(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.levelName !== 'string' || !isNum(p.paidAnswers) || !isNum(p.writtenApproved) || typeof p.favourite !== 'boolean') return null;
+  const r = isObj(p.rating) ? (p.rating as Record<string, unknown>) : null;
+  return {
+    levelName: p.levelName.slice(0, 40),
+    paidAnswers: p.paidAnswers,
+    writtenApproved: p.writtenApproved,
+    rating: r && isNum(r.stars) && isNum(r.count) ? { stars: r.stars, count: r.count } : null,
+    favourite: p.favourite,
   };
 }
 

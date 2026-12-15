@@ -178,6 +178,13 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
                       </span>
                       <PersonMark apiKey={apiKey} person={a.person} />
                     </p>
+                    {a.profile && (
+                      <p className="mt-1 text-sm text-ink-2">
+                        Our records: {a.profile.levelName} · {a.profile.paidAnswers} paid answers · {a.profile.writtenApproved} written pieces approved
+                        {a.profile.rating ? ` · ${a.profile.rating.stars} stars from ${a.profile.rating.count}` : ' · no stars yet'}
+                        {a.profile.favourite ? ' · one of your favourites' : ''}
+                      </p>
+                    )}
                     {a.answers && Object.keys(a.answers).length > 0 && (
                       <dl className="mt-2 space-y-1 text-sm">
                         {job.applyQuestions.map((q) =>

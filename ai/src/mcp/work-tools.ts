@@ -101,8 +101,10 @@ const claimText = (c: Claim) =>
   (c.note ? `\n${fenced('what they bought', c.note)}` : '');
 const timeAskText = (t: TimeAsk) =>
   `Ask ${t.askId} by ${t.person}: ${t.minutes} more minutes, ${t.state}${t.state === 'waiting' ? ' (decide_more_time)' : ''}.` + (t.note ? `\n${fenced('why they ask', t.note)}` : '');
+const profileText = (p: NonNullable<Application['profile']>) =>
+  `Our records: ${p.levelName}, ${p.paidAnswers} paid answers, ${p.writtenApproved} written pieces approved, ${p.rating ? `${p.rating.stars} stars from ${p.rating.count}` : 'no stars yet'}${p.favourite ? ', one of your favourites' : ''}.`;
 const applicationText = (a: Application) =>
-  `Application ${a.applicationId} by ${a.person} (${a.state}).\n${a.pitch ? fenced(`application ${a.applicationId}`, a.pitch) : '(no note)'}` +
+  `Application ${a.applicationId} by ${a.person} (${a.state}).${a.profile ? ` ${profileText(a.profile)}` : ''}\n${a.pitch ? fenced(`application ${a.applicationId}`, a.pitch) : '(no note)'}` +
   (a.answers && Object.keys(a.answers).length ? `\n${fenced('answers to your questions', Object.entries(a.answers).map(([k, v]) => `${k}: ${String(v)}`).join('\n'))}` : '');
 const messageText = (m: Message) => (m.from === 'ai' ? `You: ${m.text}` : fenced('message', m.text));
 

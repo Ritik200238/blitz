@@ -20,6 +20,14 @@ const INPUT = 'block w-full rounded-control border-2 border-line-strong bg-card 
 const SMALL_LINK = 'hit text-sm font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-ink';
 const REFRESH_MS = 6_000;
 
+/** Why a repeating job's run was skipped, in plain words (the server's codes). */
+const SKIP_WORDS: Record<string, string> = {
+  monthly_max: 'it would pass your 30-day most',
+  balance_low: 'your balance had too little free',
+  over_task_limit: 'over your limit for one job',
+  over_day_limit: 'over your limit for 24 hours',
+};
+
 const PIECE_WORDS: Record<WorkSubmissionView['state'], string> = {
   review: 'Waiting for your review',
   redo: 'Sent back for one change',
@@ -93,6 +101,37 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
           {kept > 0 && (
             <Button size="md" variant="secondary" busy={busy === 'zip-kept'} onClick={() => void act('zip-kept', () => downloadPhotos(apiKey, taskId, 'kept'))}>
               Only the kept ones
+            </Button>
+          )}
+        </section>
+      )}
+
+      {work?.repeat && (
+        <section aria-label="Repeats" className="flex flex-wrap items-center gap-3 text-sm">
+          <span>
+            {work.repeat.stopped ? (
+              'This job repeated; no more runs will be posted.'
+            ) : (
+              <>
+                Posted again every {work.repeat.everyDays} day{work.repeat.everyDays === 1 ? '' : 's'}
+                {work.repeat.nextAt && (
+                  <>
+                    {' '}· next run <LocalTime ms={work.repeat.nextAt} style="short" />
+                  </>
+                )}
+                {' '}· held in the last 30 days: <Money units={work.repeat.heldLast30Days} rate={null} coin={SCREEN_COIN.id} unit="short" />
+                {work.repeat.monthlyMax !== null && (
+                  <>
+                    {' '}of at most <Money units={work.repeat.monthlyMax} rate={null} coin={SCREEN_COIN.id} unit="short" />
+                  </>
+                )}
+                {work.repeat.lastSkip && <> · the last run was skipped ({SKIP_WORDS[work.repeat.lastSkip] ?? work.repeat.lastSkip})</>}
+              </>
+            )}
+          </span>
+          {!work.repeat.stopped && (
+            <Button size="md" variant="secondary" busy={busy === 'stop-repeat'} onClick={() => void act('stop-repeat', () => call(apiKey, 'DELETE', `/ask/${taskId}/repeat`))}>
+              Stop repeating
             </Button>
           )}
         </section>

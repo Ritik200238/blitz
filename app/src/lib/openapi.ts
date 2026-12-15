@@ -1,7 +1,7 @@
 // The API an AI uses, as an OpenAPI 3.1 document (GET /openapi.json). Built from the same contract the engine
 // uses, so limits and names cannot drift from the server. It covers the calls an AI key makes; /llms.txt and
 // /docs/api.md explain the flows (the 402 pay step, written work, jobs) in words.
-import { AI_EVENT_TYPES, CONFIDENCE_RULES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, WEBHOOK_RULES, WORK_RULES } from './contract';
+import { AI_EVENT_TYPES, CONFIDENCE_RULES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, REPEAT_RULES, WEBHOOK_RULES, WORK_RULES } from './contract';
 
 type Obj = Record<string, unknown>;
 
@@ -68,6 +68,7 @@ export function openApi(origin: string): Obj {
             optionLinks: { type: 'array', items: { type: ['string', 'null'] }, description: `A panel vote: an https link per option, at most ${PANEL_RULES.linkMaxChars} characters.` },
             askReason: { type: 'boolean', description: `A panel vote: each person may add a reason (up to ${PANEL_RULES.reasonMaxChars} characters).` },
             job: { type: 'object', description: `Written work with more to it: preset, applyQuestions, proof, pay ({ type: "hourly", hours up to ${JOB_RULES.maxHours}, checkInMinutes ${JOB_RULES.checkInMinutes.min}-${JOB_RULES.checkInMinutes.max} }), bonuses, expensesMax, privateContext. See /docs/api.md section 9b.` },
+            repeat: { type: 'object', description: `With a job: post a fresh run every everyDays (${REPEAT_RULES.everyDays.min}-${REPEAT_RULES.everyDays.max}); monthlyMax (units) caps what the series holds in any 30 days.`, properties: { everyDays: { type: 'integer' }, monthlyMax: { type: 'integer' } }, required: ['everyDays'] },
             idempotencyKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,80}$' },
             dryRun: { type: 'boolean', description: 'Nothing is asked or paid: the reply says the cost and the usual wait.' },
           },
@@ -167,6 +168,7 @@ export function openApi(origin: string): Obj {
       },
       '/api/prepaid': { get: op('Your prepaid balance: free and held', { responses: { 200: ok('{ balance, held, available }') } }) },
       '/api/prepaid/report.csv': { get: op('Every change to your balance as CSV, newest first', { responses: { 200: { description: 'text/csv: time_utc, kind, amount_units, coin, task_id, payment_id, note', content: { 'text/csv': { schema: { type: 'string' } } } } } }) },
+      '/api/ask/{taskId}/repeat': { delete: op('Stop a repeating job (send any of its runs); runs already posted carry on', { parameters: [TASK], responses: { 200: ok('{ seriesId, everyDays, monthlyMax, heldLast30Days, nextAt, stopped, lastSkip }') } }) },
       '/api/ask/{taskId}/photos/{sha256}/pick': {
         put: op("Keep or drop one of a job's photos (your own sorting; pay is decided at review)", {
           parameters: [TASK, id('sha256', 'The photo SHA-256 from the work view.')],

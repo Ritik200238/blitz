@@ -4,7 +4,7 @@
 // checks again and says plainly what to fix.
 
 import { useId, useState } from 'react';
-import { COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, WORK_RULES, type AskPreviewRes, type JobPreset, type JobSpec } from '@/lib/contract';
+import { COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, REPEAT_RULES, WORK_RULES, type AskPreviewRes, type JobPreset, type JobSpec } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Money } from '@/components/ui/money';
@@ -50,6 +50,9 @@ interface Draft {
   expenses: string;
   reviewHours: string;
   deadlineHours: string;
+  /** Repeat every N days ('' = once), with a 30-day cap in the screen coin ('' = none). */
+  repeatDays: string;
+  repeatCap: string;
 }
 
 const START: Draft = {
@@ -74,6 +77,8 @@ const START: Draft = {
   expenses: '',
   reviewHours: '24',
   deadlineHours: '24',
+  repeatDays: '',
+  repeatCap: '',
 };
 
 const units = (s: string) => Math.round(Number(s) * SCREEN_COIN.screen.per);
@@ -118,6 +123,17 @@ function build(d: Draft): { body: Record<string, unknown> } | { problem: string 
   }
   if (d.privateContext.trim()) job.privateContext = d.privateContext.trim();
   job.reviewHours = Number(d.reviewHours);
+  let repeat: { everyDays: number; monthlyMax?: number } | null = null;
+  if (d.repeatDays.trim()) {
+    const n = Number(d.repeatDays);
+    if (!Number.isInteger(n) || n < REPEAT_RULES.everyDays.min || n > REPEAT_RULES.everyDays.max) return { problem: `Repeat every ${REPEAT_RULES.everyDays.min} to ${REPEAT_RULES.everyDays.max} days, or leave it empty.` };
+    repeat = { everyDays: n };
+    if (d.repeatCap.trim()) {
+      const cap = units(d.repeatCap);
+      if (!Number.isFinite(cap) || cap < 1) return { problem: 'Set the most for any 30 days, or leave it empty.' };
+      repeat.monthlyMax = cap;
+    }
+  }
   return {
     body: {
       question: d.question.trim(),
@@ -128,6 +144,7 @@ function build(d: Draft): { body: Record<string, unknown> } | { problem: string 
       deadlineSeconds: Math.round(Number(d.deadlineHours) * 3600),
       ...(qs.length ? { applyFirst: true } : {}),
       job,
+      ...(repeat ? { repeat } : {}),
     },
   };
 }
@@ -337,6 +354,16 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
             <div>
               <label htmlFor={f('dl')} className={LABEL}>People can start it for (hours)</label>
               <input id={f('dl')} type="number" min={0.25} step={0.25} max={168} className={INPUT} value={d.deadlineHours} onChange={(e) => set({ deadlineHours: e.target.value })} />
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={f('rp')} className={LABEL}>Post it again every (days, optional)</label>
+              <input id={f('rp')} type="number" min={REPEAT_RULES.everyDays.min} max={REPEAT_RULES.everyDays.max} className={INPUT} value={d.repeatDays} placeholder="Once" onChange={(e) => set({ repeatDays: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor={f('rc')} className={LABEL}>Most for any 30 days, in {SCREEN_COIN.words} (optional)</label>
+              <input id={f('rc')} inputMode="decimal" className={INPUT} value={d.repeatCap} disabled={!d.repeatDays.trim()} placeholder="No cap" onChange={(e) => set({ repeatCap: e.target.value.replace(/[^0-9.]/g, '') })} />
             </div>
           </div>
         </div>

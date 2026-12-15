@@ -39,6 +39,8 @@ export interface WrittenTask {
   job?: JobInput;
   /** Only people near this place see it; on an hourly job each check-in is a photo taken there. */
   near?: { lat: number; lng: number; radiusM: number };
+  /** A job only: post a fresh run every everyDays (1-30) days; monthlyMax (units) caps what the series holds in any 30 days. */
+  repeat?: { everyDays: number; monthlyMax?: number };
 }
 
 /** A panel vote: people pick between options (no right answer); every vote is paid as it is cast. */
@@ -160,6 +162,8 @@ export interface WorkView {
   moreTime?: TimeAsk[];
   /** Your keep/drop marks on the job's photos, by SHA-256. */
   photoPicks?: Record<string, 'keep' | 'drop'>;
+  /** A repeating job's series: when the next run is posted (null once stopped) and why the last one was skipped, if it was. */
+  repeat?: { seriesId: string; everyDays: number; monthlyMax: number | null; heldLast30Days: number; nextAt: number | null; stopped: boolean; lastSkip: string | null };
 }
 /** One anonymous profile. place and services only if the person chose to add them; their words are information only. */
 export interface Person {
@@ -417,6 +421,7 @@ export class WorkClient {
     if (t.idempotencyKey !== undefined) body.idempotencyKey = t.idempotencyKey;
     if (t.job !== undefined) body.job = t.job;
     if (t.near !== undefined) body.near = t.near;
+    if (t.repeat !== undefined) body.repeat = t.repeat;
     return this.result('POST', '', body, [200, 202], (j) =>
       isId(j.taskId) && isNum(j.price) && isNum(j.workers) ? { taskId: j.taskId, price: j.price, people: j.workers } : null,
     );
@@ -558,11 +563,30 @@ export class WorkClient {
         ...(Array.isArray(j.claims) ? { claims: j.claims.map(toClaim).filter((c): c is Claim => c !== null) } : {}),
         ...(typeof j.paused === 'boolean' ? { paused: j.paused } : {}),
         ...(Array.isArray(j.moreTime) ? { moreTime: j.moreTime.map(toTimeAsk).filter((t): t is TimeAsk => t !== null) } : {}),
+        ...(isObj(j.repeat) && typeof j.repeat.seriesId === 'string' && isNum(j.repeat.everyDays) && isNum(j.repeat.heldLast30Days)
+          ? {
+              repeat: {
+                seriesId: j.repeat.seriesId,
+                everyDays: j.repeat.everyDays,
+                monthlyMax: isNum(j.repeat.monthlyMax) ? j.repeat.monthlyMax : null,
+                heldLast30Days: j.repeat.heldLast30Days,
+                nextAt: isNum(j.repeat.nextAt) ? j.repeat.nextAt : null,
+                stopped: j.repeat.stopped === true,
+                lastSkip: typeof j.repeat.lastSkip === 'string' ? j.repeat.lastSkip.slice(0, 40) : null,
+              },
+            }
+          : {}),
         ...(isObj(j.photoPicks)
           ? { photoPicks: Object.fromEntries(Object.entries(j.photoPicks).filter(([k, v]) => SHA.test(k) && (v === 'keep' || v === 'drop'))) as Record<string, 'keep' | 'drop'> }
           : {}),
       };
     });
+  }
+
+  /** Stops a repeating job (any of its runs): runs already posted carry on. */
+  stopRepeat(taskId: string): Promise<WorkResult<{ stopped: boolean }>> {
+    if (!isId(taskId)) return Promise.resolve({ ok: false, error: 'bad_id', status: 0 });
+    return this.result('DELETE', `/${taskId}/repeat`, undefined, [200], (j) => (typeof j.stopped === 'boolean' ? { stopped: j.stopped } : null));
   }
 
   /** Your own sorting of a job's photos (it does not change pay): keep, drop, or null to clear. */

@@ -40,6 +40,7 @@ const WHY: Record<string, string> = {
   unknown_field: 'That cannot change after posting: only places, context, deadline, messages and review time can.',
   bad_person: 'Use the person id shown with their piece, application or check-in.',
   blocked_person: 'You blocked one of these people: unblock them with mark_person, or leave them out.',
+  bad_repeat: 'repeat is for jobs: every 1 to 30 days, and a 30-day cap at least what one run holds.',
   too_many_reports: 'That is enough reports for today: our team reads every one.',
   main_key_only: "This key is one of the account's extra keys: it can ask, review and pay, but only the account's main key can change limits, webhooks or keys.",
   too_late: 'Their time already ran out, so the place may have gone to someone else: they can start again if it is still open.',
@@ -170,7 +171,7 @@ export function registerWorkTools(server: McpServer, work: WorkClient): void {
     async (a) => {
       const r = await work.work(a.taskId);
       if (!r.ok) return fail(why(r));
-      const { seats, pieces, applications, checkIns, claims, paused, moreTime } = r.value;
+      const { seats, pieces, applications, checkIns, claims, paused, moreTime, repeat } = r.value;
       const waiting = pieces.filter((p) => p.state === 'review').length;
       const open = (claims ?? []).filter((c) => c.state === 'claimed').length;
       const lines = [
@@ -181,6 +182,13 @@ export function registerWorkTools(server: McpServer, work: WorkClient): void {
         ...(claims?.length ? [`${claims.length} claims:`, ...claims.map(claimText)] : []),
         ...(moreTime?.length ? ['Asks for more time:', ...moreTime.map(timeAskText)] : []),
       ];
+      if (repeat) {
+        lines.push(
+          repeat.stopped
+            ? 'Repeating job, stopped: no more runs.'
+            : `Repeats every ${repeat.everyDays} day${repeat.everyDays === 1 ? '' : 's'}; next run ${repeat.nextAt ? new Date(repeat.nextAt).toISOString() : 'soon'}; held in the last 30 days ${ckbText(repeat.heldLast30Days)}${repeat.monthlyMax ? ` of at most ${ckbText(repeat.monthlyMax)}` : ''}.${repeat.lastSkip ? ` The last run was skipped: ${repeat.lastSkip}.` : ''}`,
+        );
+      }
       return ok(lines.join('\n\n'));
     },
   );
@@ -326,6 +334,8 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
         messages: z.object({ onAccepted: z.string().max(500).optional(), onDeclined: z.string().max(500).optional(), onApproved: z.string().max(500).optional(), onRejected: z.string().max(500).optional() }).optional(),
         reviewHours: z.number().int().min(1).max(72).optional(),
         sendWithinMinutes: z.number().int().min(5).max(10_080).optional().describe('Fixed pay only: how long a person has to send the work once they start.'),
+        repeatEveryDays: z.number().int().min(1).max(30).optional().describe('Post a fresh run of this job every this many days (a daily site test, a weekly shelf check). Stop with change_job stopRepeating.'),
+        repeatMonthlyMax: z.number().positive().optional().describe('With repeatEveryDays: the most the series may hold in any 30 days, first run included, in whole coins. A run that would pass it is skipped.'),
       },
       annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -363,6 +373,15 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
       if (a.messages) job.messages = a.messages;
       if (a.reviewHours) job.reviewHours = a.reviewHours;
       if (a.sendWithinMinutes) job.sendWithinMinutes = a.sendWithinMinutes;
+      let repeat: { everyDays: number; monthlyMax?: number } | null = null;
+      if (a.repeatEveryDays !== undefined) {
+        repeat = { everyDays: a.repeatEveryDays };
+        if (a.repeatMonthlyMax !== undefined) {
+          const m = coins(a.repeatMonthlyMax, 'repeatMonthlyMax');
+          if (typeof m !== 'number') return fail(String(m));
+          repeat.monthlyMax = m;
+        }
+      } else if (a.repeatMonthlyMax !== undefined) return fail('repeatMonthlyMax goes with repeatEveryDays.');
       const r = await work.post({
         question: a.question,
         ...(a.context === undefined ? {} : { context: a.context }),
@@ -372,12 +391,13 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
         ...(a.applyQuestions?.length ? { applyFirst: true } : {}),
         ...(a.near ? { near: a.near } : {}),
         job,
+        ...(repeat ? { repeat } : {}),
       });
       if (!r.ok) return fail(why(r));
       const v = r.value;
       return ok(
         `Posted job ${v.taskId}: ${v.people} ${v.people === 1 ? 'place' : 'places'} at ${ckbText(v.price)}${a.hourly || (a.preset === 'in_person' || a.preset === 'hourly_expert') ? ' per hour, paid at each check-in' : ' each'}. ` +
-          `Everything it can pay is held from your balance until it ends. Call written_work with this taskId to follow it. ${moneyNote()}`,
+          `Everything it can pay is held from your balance until it ends.${repeat ? ` A fresh run is posted every ${repeat.everyDays} day${repeat.everyDays === 1 ? '' : 's'}, each held when posted.` : ''} Call written_work with this taskId to follow it. ${moneyNote()}`,
       );
     },
   );
@@ -394,10 +414,16 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
         context: z.string().max(2000).optional(),
         deadlineHours: z.number().min(0.17).max(168).optional().describe('From now.'),
         reviewHours: z.number().int().min(1).max(72).optional(),
+        stopRepeating: z.literal(true).optional().describe('A repeating job: post no more runs. Runs already posted carry on.'),
       },
       annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (a) => {
+      if (a.stopRepeating) {
+        if (a.paused !== undefined || a.people !== undefined || a.context !== undefined || a.deadlineHours !== undefined || a.reviewHours !== undefined) return fail('Stop repeating on its own, then change the rest.');
+        const r = await work.stopRepeat(a.taskId);
+        return r.ok ? ok('No more runs will be posted. Runs already posted carry on.') : fail(why(r));
+      }
       if (a.paused !== undefined) {
         if (a.people !== undefined || a.context !== undefined || a.deadlineHours !== undefined || a.reviewHours !== undefined) return fail('Pause or resume on its own, then change the rest.');
         const r = await work.pause(a.taskId, a.paused);

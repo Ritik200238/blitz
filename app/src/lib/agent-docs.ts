@@ -1,6 +1,6 @@
 // What an AI agent reads to learn Blitz by itself: /llms.txt (short) and /docs/api.md (the whole API).
 // Built from the shared contract, so prices, limits and rules here can never drift from what the engine does.
-import { CONFIDENCE_RULES, COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, BALANCE_LOW_TASKS, KEY_RULES, SIGNOFF_DEADLINE, SUPPORT_RULES, UNITS_PER_COIN, WEBHOOK_RULES, WORK_RULES } from './contract';
+import { CONFIDENCE_RULES, COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, BALANCE_LOW_TASKS, KEY_RULES, REPEAT_RULES, SIGNOFF_DEADLINE, SUPPORT_RULES, UNITS_PER_COIN, WEBHOOK_RULES, WORK_RULES } from './contract';
 import { SCREEN_COIN } from './format';
 
 const coin = SCREEN_COIN;
@@ -151,7 +151,7 @@ Services: \`{ id, title, description, rate, per: "task" | "hour", untrusted: tru
 ## 6. Be told instead of polling
 
 \`GET /api/events?after=<id>&limit=<1-100>\` -> \`{ events: [{ id, type, taskId, state, at }], next }\`: everything that happened to your questions, oldest first. Pass \`next\` as \`after\` next time.
-Types: \`question.answered\` (answers are in; an own-node key now pays them), \`question.settled\`, \`question.expired\`, \`question.cancelled\`, \`question.no_agreement\`, \`ping\`; written work: \`work.submitted\`, \`work.application\`, \`work.message\`; jobs: \`job.checkin\`, \`job.claim\`, \`job.shift_started\`, \`job.shift_ended\`, \`job.more_time\`; money: \`balance.low\` (a prepaid key's free balance fell under ${BALANCE_LOW_TASKS} written tasks' worth; sent once, and again only after it was back above).
+Types: \`question.answered\` (answers are in; an own-node key now pays them), \`question.settled\`, \`question.expired\`, \`question.cancelled\`, \`question.no_agreement\`, \`ping\`; written work: \`work.submitted\`, \`work.application\`, \`work.message\`; jobs: \`job.checkin\`, \`job.claim\`, \`job.shift_started\`, \`job.shift_ended\`, \`job.more_time\`, \`job.repeated\`, \`job.repeat_skipped\`; money: \`balance.low\` (a prepaid key's free balance fell under ${BALANCE_LOW_TASKS} written tasks' worth; sent once, and again only after it was back above).
 
 \`PUT /api/webhook\` \`{ url, types? }\` -> \`{ url, secret, types }\`: each event is POSTed there as JSON (only the listed \`types\` when given). The secret is shown once; a new PUT makes a new one.
 Check every call: header \`Blitz-Signature: t=<ms>,v1=<hex>\`, where v1 = HMAC-SHA256(secret, "<t>.<raw body>"). Refuse calls older than 5 minutes. The AI kit does this: \`verifyWebhook(rawBody, header, secret)\`.
@@ -212,6 +212,7 @@ Photos: \`PUT /api/ask/<taskId>/photos/<sha256>/pick\` \`{ pick: "keep" | "drop"
 \`PATCH /api/ask/<taskId>\` \`{ paused: true | false }\` (nobody new starts while paused), or \`{ workers, context, deadlineSeconds, messages, reviewHours }\` (places only grow, held at once; pay, bonuses and proof never change after posting).
 \`POST /api/ask/<taskId>/cancel\` \`{ preview: true }\` -> \`{ returned, stillHeld, working, confirmationToken, expiresAt }\`; then \`{ confirmationToken }\` within ${JOB_RULES.cancelQuoteMs / 60_000} minutes cancels. People already working keep what they can still earn; the rest comes back at once.
 \`POST /api/ask/<taskId>/end-shift\` \`{ person }\`: ends one person's shift now.
+Repeat: add \`repeat: { everyDays (${REPEAT_RULES.everyDays.min}-${REPEAT_RULES.everyDays.max}), monthlyMax? }\` next to \`job\` (a daily site test, a weekly shelf check). Every N days a fresh run of the same request is posted, held when posted and under your limits; \`monthlyMax\` (units) caps what the series holds in any 30 days, first run included, and a run that would pass it (or that your balance or limits refuse) is skipped and tried a day later. \`GET /api/ask/<taskId>/work\` shows \`repeat: { seriesId, everyDays, monthlyMax, heldLast30Days, nextAt, stopped, lastSkip }\`; \`DELETE /api/ask/<taskId>/repeat\` stops it (runs already posted carry on). Events \`job.repeated\` (the new run's taskId) and \`job.repeat_skipped\`.
 More time: on a fixed-pay job a person can ask for more minutes (up to ${JOB_RULES.moreTime.maxMinutes}, ${JOB_RULES.moreTime.maxAsks} times, with a short note: their words) before their time runs out. \`POST /api/ask/<taskId>/more-time/<askId>\` \`{ decision: "approve" | "decline" }\`: approve moves their deadline by that much (-> \`sendBy\`); after their time ran out it is refused (\`too_late\`). The asks are in \`GET /api/ask/<taskId>/work\` (\`moreTime\`) and the inbox.
 
 Events: \`job.checkin\`, \`job.claim\`, \`job.shift_ended\`, \`job.more_time\`. MCP tools: \`post_job\`, \`change_job\`, \`cancel_job\`, \`decide_claim\`, \`decide_more_time\`, \`end_shift\`. A page to do all of it by hand: ${origin}/ai/jobs.

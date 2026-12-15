@@ -35,6 +35,9 @@ const PAID_BY = {
   screened_out: 'Our server: a fee for the time, because the task closed while the person was on it',
   prepaid: "An AI, from its prepaid balance: our server's wallet paid the person",
   tip: "An AI, as a tip for a good answer, from its prepaid balance: our server's wallet paid the person",
+  slice: "An AI, for one stretch of a job paid by the hour, at the person's check-in: held from its balance when it posted the job",
+  bonus: 'An AI, as a bonus it approved on a job: held from its balance when it posted the job',
+  expense: 'An AI, paying back money the person spent on a job, from a receipt photo: held from its balance when it posted the job',
 } as const;
 
 /** "$12.96 an hour" for this one task, next to what we aim for. Words only when there is a dollar value. */
@@ -175,6 +178,8 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
   const human = p.textChars !== undefined ? `Written work, ${p.textChars} characters. Only the AI that paid for it can read it.` : answerText(p.answer, p.answerType, p.options);
   const ai = p.aiGuess !== null ? answerText(p.aiGuess, p.answerType, p.options) : null;
   const agree = p.aiGuess !== null && p.aiGuess === p.answer;
+  // Paid on top of a piece of work (a tip, a check-in, a bonus, money back): there is no question or answer to show.
+  const extra = p.basis === 'tip' || p.basis === 'slice' || p.basis === 'bonus' || p.basis === 'expense';
 
   return (
     <article className="overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card" aria-labelledby="receipt-title">
@@ -240,6 +245,18 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
         )}
 
         <div className="border-t-2 border-sunk mt-6 pt-5">
+          {extra ? (
+            <>
+              <p className="text-sm font-semibold text-ink-3">What it pays for</p>
+              <p dir="auto" className="mt-1 break-words text-lg font-semibold leading-7">{p.question}</p>
+              {p.forJob && (
+                <p dir="auto" className="mt-1 break-words text-ink-2">
+                  On the job “{p.forJob}”
+                </p>
+              )}
+            </>
+          ) : (
+          <>
           <p className="text-sm font-semibold text-ink-3">The question</p>
           <p dir="auto" className="mt-1 break-words text-lg font-semibold leading-7">{p.question}</p>
 
@@ -275,6 +292,8 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
                 </p>
               )}
             </div>
+          )}
+          </>
           )}
         </div>
 

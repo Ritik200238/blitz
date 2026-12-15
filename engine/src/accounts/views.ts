@@ -206,6 +206,9 @@ interface PaymentJoinRow {
   confidence_reached: number | null;
   confidence_steps: string | null;
   skill_used: number | null;
+  /** An extra on a job: slice | bonus | expense (tasks.item), and the job's own question. */
+  item: string | null;
+  for_job: string | null;
 }
 
 const PAYMENT_JOIN = `
@@ -218,7 +221,8 @@ const PAYMENT_JOIN = `
          p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
          t.question, t.answer_type, t.options, t.ai_guess,
          t.need_confidence, t.max_workers, t.confidence, t.confidence_reached, t.confidence_steps, a.skill_used,
-         a.value, a.check_reason, a.duration_ms, t.kind AS task_kind, t.prepaid AS task_prepaid,
+         a.value, a.check_reason, a.duration_ms, t.kind AS task_kind, t.prepaid AS task_prepaid, t.item,
+         (SELECT j.question FROM tasks j WHERE j.id = t.parent_task_id) AS for_job,
          EXISTS (SELECT 1 FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS charged,
          w.is_demo
   FROM payments p
@@ -272,7 +276,9 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
     isDemoWorker: r.is_demo === 1,
     basis:
       r.task_kind === 'tip'
-        ? 'tip'
+        ? r.item === 'slice' || r.item === 'bonus' || r.item === 'expense'
+          ? r.item
+          : 'tip'
         : r.check_reason === SCREENED_OUT
         ? 'screened_out'
         : r.payer !== 'ai' && r.task_kind === 'ai'
@@ -288,6 +294,7 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
       const sure = sureView(r);
       return sure && { ...sure, skill: r.skill_used };
     })(),
+    ...(r.item !== null && r.for_job !== null ? { forJob: r.for_job } : {}),
   };
 }
 

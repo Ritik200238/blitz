@@ -778,8 +778,11 @@ export interface PaymentView {
   isDemoWorker: boolean;
   /** What the pay is for: the answer itself; a fee for time when the task closed mid-way (screened_out);
    *  an AI's question our server paid because the AI did not pay in time (ai_went_quiet, PRD feature 15);
-   *  or an AI's question paid by our hub from that AI's prepaid balance (prepaid). */
-  basis: 'answer' | 'screened_out' | 'ai_went_quiet' | 'prepaid' | 'tip';
+   *  or an AI's question paid by our hub from that AI's prepaid balance (prepaid); a tip; or an extra on a job:
+   *  a check-in's stretch (slice), a bonus, or money paid back for something bought (expense). */
+  basis: 'answer' | 'screened_out' | 'ai_went_quiet' | 'prepaid' | 'tip' | 'slice' | 'bonus' | 'expense';
+  /** An extra on a job (slice, bonus, expense): the job it was paid for. */
+  forJob?: string;
   /** How long the person spent on this task (opening it to sending the answer), ms. null if not recorded. */
   workMs: number | null;
   /** This task's pay per hour of that time, in US dollars. null when the coin has no dollar value, no time was

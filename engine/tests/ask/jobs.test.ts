@@ -9,6 +9,7 @@ import { COINS, hourlyLeast, JOB_RULES } from '../../src/contract.ts';
 import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { setTextTasksForTests } from '../../src/flows/work.ts';
 import { jobStep } from '../../src/flows/job-life.ts';
+import { paymentView } from '../../src/accounts/views.ts';
 import { auth, goOnline, listTaskIds, readyWorker, start, type TestWorker } from '../accounts/helpers.ts';
 import { app, ask, call, newClient, type Client } from './helpers.ts';
 
@@ -230,7 +231,10 @@ describe('paid while you work', () => {
     expect((await (await wPost(w, `/tasks/${t}/checkin`, { note: 'ok' })).json()).error).toBe('bad_note');
     const first = await wPost(w, `/tasks/${t}/checkin`, { note: 'Read the brief, made the test plan.' });
     expect(first.status).toBe(201);
-    expect(await first.json()).toMatchObject({ checkIn: { slot: 0, paid: slice, untrusted: true, receiptId: expect.any(String) } });
+    const firstBody = await first.json();
+    expect(firstBody).toMatchObject({ checkIn: { slot: 0, paid: slice, untrusted: true, receiptId: expect.any(String) } });
+    // Its receipt says what it is and which job it was for: not an answer, not a tip.
+    expect(paymentView(firstBody.checkIn.receiptId)).toMatchObject({ basis: 'slice', forJob: expect.stringContaining('recipe site'), amount: slice });
     expect((await (await wPost(w, `/tasks/${t}/checkin`, { note: 'Read the brief, made the test plan.' })).json()).error).toBe('already_checked_in');
     expect(payments()).toHaveLength(1);
     // Charged to the job, which held it.

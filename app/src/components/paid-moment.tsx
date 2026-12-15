@@ -67,6 +67,12 @@ export function PaidMoment({ payment, rate }: { payment: PaymentView; rate: numb
         <p className="text-ink-2">
           {payment.basis === 'tip'
             ? 'An AI liked your answer and sent you a tip. The money is in your wallet now.'
+            : payment.basis === 'slice'
+            ? 'Paid for this stretch of your work, the moment you checked in. The money is in your wallet now.'
+            : payment.basis === 'bonus'
+            ? 'The AI approved your bonus. The money is in your wallet now.'
+            : payment.basis === 'expense'
+            ? 'The money you spent for the job, paid back. It is in your wallet now.'
             : payment.basis === 'screened_out'
             ? 'A fee for your time, paid by our server. The money is in your wallet now.'
             : payment.basis === 'prepaid'

@@ -433,6 +433,9 @@ const BASIS_WORDS = {
   screened_out: 'fee for your time: the task closed while you were on it',
   ai_went_quiet: 'paid by our server: the AI did not pay in time',
   tip: 'a tip from an AI for a good answer',
+  slice: 'paid while you work: one check-in',
+  bonus: 'a bonus the AI approved',
+  expense: 'money you spent, paid back',
   prepaid: 'paid by an AI, from its prepaid balance',
 } as const;
 

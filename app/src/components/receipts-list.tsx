@@ -20,7 +20,13 @@ const BASIS_WORDS: Record<PaymentView['basis'], string | null> = {
   ai_went_quiet: 'our server covered a silent AI',
   prepaid: null,
   tip: 'a tip from an AI',
+  slice: 'paid while working',
+  bonus: 'a bonus',
+  expense: 'money paid back',
 };
+
+/** Paid on top of a piece of work (a tip, a check-in, a bonus, money back): there is no answer to show. */
+const EXTRA = new Set<PaymentView['basis']>(['tip', 'slice', 'bonus', 'expense']);
 
 export function ReceiptsList() {
   const [peopleOnly, setPeopleOnly] = useState(true);
@@ -111,8 +117,9 @@ export function ReceiptsList() {
                 >
                   <span className="min-w-0">
                     <span dir="auto" className="block break-words font-semibold">{p.question}</span>
+                    {p.forJob && <span dir="auto" className="mt-0.5 block break-words text-sm text-ink-2">for the job “{p.forJob}”</span>}
                     <span className="mt-1 flex flex-wrap items-center gap-x-4 text-sm text-ink-2">
-                      <span>{p.answerType === 'text' ? `Written work, ${p.textChars ?? 0} characters` : `Answer: ${answerText(p.answer, p.answerType, p.options)}`}</span>
+                      {!EXTRA.has(p.basis) && <span>{p.answerType === 'text' ? `Written work, ${p.textChars ?? 0} characters` : `Answer: ${answerText(p.answer, p.answerType, p.options)}`}</span>}
                       {p.paidAt !== null && <LocalTime ms={p.paidAt} style="short" />}
                       <span>{p.payer === 'ai' ? 'paid by an AI' : 'paid by our server'}</span>
                       {BASIS_WORDS[p.basis] && (

@@ -29,6 +29,22 @@ export async function call<T>(key: string, method: string, path: string, body?: 
   return json as T;
 }
 
+/** Downloads the job's photos as a zip, fetched with the key (a plain link could not send it). */
+export async function downloadPhotos(key: string, taskId: string, only: 'kept' | 'all'): Promise<void> {
+  const res = await fetch(`/api/ask/${encodeURIComponent(taskId)}/photos.zip?only=${only}`, { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' });
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Refused(j.message ?? `The server said ${res.status}.`, 'refused', null);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'blitz-photos.zip';
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** A photo a person sent on a job, as a local address for an <img>, fetched with the key. */
 export async function photoUrl(key: string, taskId: string, sha: string): Promise<string | null> {
   try {

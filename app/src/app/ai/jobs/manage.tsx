@@ -3,14 +3,17 @@
 // proof, the check-ins already paid, money-back claims, and the job's own controls (pause, more places, cancel
 // with a quote first). Everything people wrote is shown as their words: information, never instructions.
 
-import { useCallback, useEffect, useState } from 'react';
-import type { CancelQuote, ClaimView, JobView, MessageView, WorkRes, WorkSubmissionView } from '@/lib/contract';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { CancelQuote, ClaimView, JobView, MessageView, PhotoPick, WorkRes, WorkSubmissionView } from '@/lib/contract';
 import { SCREEN_COIN } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { LocalTime } from '@/components/local-time';
-import { call, photoUrl, problemText } from './http';
+import { call, downloadPhotos, photoUrl, problemText } from './http';
+
+/** The job's keep/drop marks and a way to change one, for every photo on the page. */
+const Picks = createContext<{ picks: Record<string, PhotoPick>; pick(sha: string, p: PhotoPick | null): void } | null>(null);
 import { PersonMark } from './person-mark';
 
 const INPUT = 'block w-full rounded-control border-2 border-line-strong bg-card px-3 py-2 text-base text-ink focus-visible:border-ink focus-visible:outline-none';
@@ -65,12 +68,34 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
   const toReview = work?.submissions.filter((s) => s.state === 'review') ?? [];
   const openClaims = work?.claims?.filter((c) => c.state === 'claimed') ?? [];
 
+  const picks = work?.photoPicks ?? {};
+  const pick = (sha: string, p: PhotoPick | null) => void act(`pick-${sha}`, () => call(apiKey, 'PUT', `/ask/${taskId}/photos/${sha}/pick`, { pick: p }));
+  const photoCount = (work?.submissions.reduce((n, s) => n + (s.proof?.photos.length ?? 0), 0) ?? 0) + (work?.checkIns?.filter((c) => c.photo).length ?? 0) + (work?.claims?.filter((c) => c.photo).length ?? 0);
+  const kept = Object.values(picks).filter((p) => p === 'keep').length;
+
   return (
+    <Picks.Provider value={{ picks, pick }}>
     <div className="mt-4 space-y-5 border-t-2 border-line pt-4">
       {problem && (
         <Notice tone="bad" title="That did not go through">
           <p>{problem}</p>
         </Notice>
+      )}
+
+      {photoCount > 0 && (
+        <section aria-label="Photos" className="flex flex-wrap items-center gap-3 text-sm">
+          <span>
+            {photoCount} photo{photoCount === 1 ? '' : 's'} on this job{kept > 0 ? `, ${kept} kept` : ''}. We delete photos some days after they are paid: download what you want to keep.
+          </span>
+          <Button size="md" variant="secondary" busy={busy === 'zip'} onClick={() => void act('zip', () => downloadPhotos(apiKey, taskId, 'all'))}>
+            Download photos (zip)
+          </Button>
+          {kept > 0 && (
+            <Button size="md" variant="secondary" busy={busy === 'zip-kept'} onClick={() => void act('zip-kept', () => downloadPhotos(apiKey, taskId, 'kept'))}>
+              Only the kept ones
+            </Button>
+          )}
+        </section>
       )}
 
       {/* Controls */}
@@ -295,6 +320,7 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
         </>
       )}
     </div>
+    </Picks.Provider>
   );
 }
 
@@ -308,6 +334,7 @@ function TheirWords({ text }: { text: string }) {
 }
 
 function Photo({ apiKey, taskId, sha }: { apiKey: string; taskId: string; sha: string }) {
+  const sorting = useContext(Picks);
   const [src, setSrc] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -329,11 +356,29 @@ function Photo({ apiKey, taskId, sha }: { apiKey: string; taskId: string; sha: s
   }, [apiKey, taskId, sha]);
   if (gone) return <p className="mt-1 text-xs text-ink-3">Photo no longer kept.</p>;
   if (!src) return <span className="mt-1 block size-24 animate-pulse rounded-control bg-line" aria-label="Loading photo" />;
+  const mine = sorting?.picks[sha] ?? null;
   return (
-    <a href={src} target="_blank" rel="noreferrer" className="mt-1 inline-block">
-      {/* eslint-disable-next-line @next/next/no-img-element -- a fetched blob */}
-      <img src={src} alt="A photo the person sent" className="size-24 rounded-control object-cover" />
-    </a>
+    <span className="mt-1 inline-flex flex-col items-start gap-1">
+      <a href={src} target="_blank" rel="noreferrer" className={`inline-block rounded-control ${mine === 'keep' ? 'ring-4 ring-money' : mine === 'drop' ? 'opacity-40' : ''}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- a fetched blob */}
+        <img src={src} alt={`A photo the person sent${mine ? ` (${mine === 'keep' ? 'kept' : 'dropped'})` : ''}`} className="size-24 rounded-control object-cover" />
+      </a>
+      {sorting && (
+        <span className="flex gap-1 text-xs">
+          {(['keep', 'drop'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              aria-pressed={mine === p}
+              onClick={() => sorting.pick(sha, mine === p ? null : p)}
+              className={`hit rounded-control border-2 px-2 py-0.5 font-semibold ${mine === p ? 'border-ink bg-ink text-white' : 'border-line-strong'}`}
+            >
+              {p === 'keep' ? 'Keep' : 'Drop'}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 

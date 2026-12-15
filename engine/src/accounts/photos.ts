@@ -198,7 +198,8 @@ export function savePhoto(w: WorkerRow, taskId: string, body: Uint8Array, takenA
   // A job keeps taking check-in and receipt photos from people already on it after it stops taking new people.
   const open = task.state === 'open' || (job !== null && task.state === 'answered');
   if (!open || (job === null && task.expires_at !== null && task.expires_at <= at)) return fail(409, 'task_closed', 'That task is no longer open.');
-  const mine = db.prepare("SELECT started_at, check_state FROM answers WHERE task_id = ? AND worker_id = ?").get(taskId, w.id) as
+  // started_at less any time added on request (flows/more-time.ts): when they really opened it.
+  const mine = db.prepare("SELECT started_at - extended_ms AS started_at, check_state FROM answers WHERE task_id = ? AND worker_id = ?").get(taskId, w.id) as
     | { started_at: number; check_state: string }
     | undefined;
   if (!mine) return fail(409, 'not_started', 'Please open the task first.');

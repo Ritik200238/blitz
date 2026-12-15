@@ -155,6 +155,18 @@ try {
   const done = worker.getByRole('button', { name: 'Done', exact: true });
   for (let i = 0; i < (await done.count()); i++) await done.nth(i).click();
   await worker.getByRole('button', { name: 'One more Real bug' }).click();
+  // The person asks for more time; the poster gives it on the jobs page; the person sees the answer.
+  await worker.getByRole('button', { name: 'Need more time? Ask the AI' }).click({ timeout: 20_000 });
+  await worker.getByRole('button', { name: '30 min', exact: true }).click();
+  await worker.getByLabel('Why (optional)').fill('My phone battery died for a while');
+  await worker.getByRole('button', { name: 'Ask the AI' }).click();
+  await worker.getByText('You asked for 30 more minutes', { exact: false }).waitFor({ timeout: 20_000 });
+  await poster.bringToFront();
+  await poster.getByRole('button', { name: 'Give 30 more minutes' }).click({ timeout: 40_000 });
+  await poster.getByText('approved', { exact: true }).waitFor({ timeout: 20_000 });
+  await worker.bringToFront();
+  await worker.getByText('The AI gave you 30 more minutes.').waitFor({ timeout: 40_000 });
+  check(true, 'more time: asked, given on the jobs page, and shown to the person');
   await shot(worker, '3-site-proof');
   await sleep(6_000); // the server refuses a piece sent within 5 s of opening: it was not written
   await worker.getByRole('button', { name: /Send answer/ }).click();

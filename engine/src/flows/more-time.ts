@@ -37,7 +37,8 @@ export function askMoreTime(w: WorkerRow, taskId: string, body: Record<string, u
   const job = task ? jobOf(task) : null;
   if (!task || !job || task.ai_client_id === null) return fail(404, 'no_task', 'That job is not one you can ask more time on.');
   if (job.pay?.type === 'hourly') return fail(409, 'is_hourly', 'A shift lasts its hours; check in as you go.');
-  const a = db.prepare("SELECT id, started_at FROM answers WHERE task_id = ? AND worker_id = ? AND check_state = 'started'").get(taskId, w.id) as { id: string; started_at: number } | undefined;
+  // A first draft only: a rewrite the AI asked for has its own time (flows/work.ts rewriteStillOpen).
+  const a = db.prepare("SELECT id, started_at FROM answers WHERE task_id = ? AND worker_id = ? AND check_state = 'started' AND COALESCE(check_reason, '') != 'redo'").get(taskId, w.id) as { id: string; started_at: number } | undefined;
   const at = now();
   if (!a || at >= a.started_at + claimMs(task)) return fail(409, 'not_writing', 'You can ask for more time only while you are working on this job and your time has not run out.');
   const { maxMinutes, maxAsks, noteMaxChars } = JOB_RULES.moreTime;

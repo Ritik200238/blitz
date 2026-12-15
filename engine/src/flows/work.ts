@@ -186,7 +186,8 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
   const place = job?.pay?.type === 'hourly' ? null : placeOf(task);
   const distance = place ? requireNear(w.id, place) : null;
   const at = now();
-  if (at - startedAt < MIN_WRITE_MS) return fail(409, 'too_fast', 'Please read the task and write your answer yourself.');
+  // Counted from when they really opened it: time added on request moved started_at forward.
+  if (at - startedAt + extendedMs(answerId) < MIN_WRITE_MS) return fail(409, 'too_fast', 'Please read the task and write your answer yourself.');
   const db = getDb();
   // A rewrite past its day is closed, even in the minute before workStep marks it so: the same rule as workStep.
   const mine = db.prepare('SELECT check_reason, reviewed_at FROM answers WHERE id = ?').get(answerId) as { check_reason: string | null; reviewed_at: number | null } | undefined;
@@ -299,7 +300,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
   if (!job) return { seats: task.workers_needed, submissions, applications };
   const working = (
     db
-      .prepare("SELECT worker_id, started_at FROM answers WHERE task_id = ? AND check_state = 'started' AND shift_ended_at IS NULL AND started_at > ? ORDER BY started_at")
+      .prepare("SELECT worker_id, started_at - extended_ms AS started_at FROM answers WHERE task_id = ? AND check_state = 'started' AND shift_ended_at IS NULL AND started_at > ? ORDER BY started_at")
       .all(taskId, now() - claimMs(task)) as { worker_id: string; started_at: number }[]
   ).map((r) => ({ person: handleOf(r.worker_id), startedAt: r.started_at, shift: job.pay?.type === 'hourly' }));
   return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1, working, moreTime: moreTimeOf(taskId) };

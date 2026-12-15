@@ -85,6 +85,11 @@ export interface TaskRow {
   confidence_reached: number | null;
   /** A job (accounts/job-spec.ts); null on everything else. */
   job?: string | null;
+  /** A panel vote: JSON (string | null)[] of a link per option, and 1 when people add a reason. */
+  option_links?: string | null;
+  ask_reason?: number;
+  panel?: number;
+  stop_when_clear?: number;
   claim_ms?: number | null;
   hold_total?: number | null;
   paused?: number;
@@ -160,6 +165,9 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     expiresAt: t.kind === 'ai' ? t.expires_at : null,
     photo: t.photo === 1,
     near: place ? { ...place, distanceM } : null,
+    panel: answerType === 'choice' && t.panel === 1,
+    optionLinks: answerType === 'choice' && t.option_links ? parseJson<(string | null)[]>(t.option_links) : null,
+    askReason: answerType === 'choice' && t.ask_reason === 1,
     level: (t.min_level ?? 1) as TrustLevel,
     applyFirst: t.apply_first === 1,
     applied: false,

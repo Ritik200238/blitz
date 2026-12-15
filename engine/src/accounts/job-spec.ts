@@ -154,7 +154,7 @@ export function parseJobSpec(raw: unknown, ctx: JobContext): JobSpec {
   const job: JobSpec = {};
   if (sent.preset !== undefined) {
     if (typeof sent.preset !== 'string' || !(JOB_PRESETS as readonly string[]).includes(sent.preset)) return bad(`job.preset must be one of: ${JOB_PRESETS.join(', ')}.`);
-    if (sent.preset === 'panel_vote') return bad('A panel vote is a choice question (answerType choice with optionLinks), not written work.');
+    if (sent.preset === 'panel_vote') return bad('A panel vote is a choice question with panel: true (and optionLinks, askReason), not written work.');
     job.preset = sent.preset as JobPreset;
   }
   // A ready product fills in what the AI left out (what it sent itself wins); then everything is checked the same way.

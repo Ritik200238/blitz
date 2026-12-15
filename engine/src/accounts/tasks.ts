@@ -2,12 +2,13 @@
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
 import { jobOf, sliceOf } from './job-spec.ts';
-import { COINS, CONFIDENCE_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
+import { COINS, CONFIDENCE_RULES, PANEL_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
 import { mixTaskList } from '../checks/mix.ts';
 import { validateAnswer } from '../checks/validate.ts';
+import { panelDone } from '../checks/panel.ts';
 import { config } from '../config.ts';
 import { DISPUTE_PAID_REASON, REDO_REASON, REJECTED_REASON, requireTextTasks, startRedo, submitWork, textTasksOn } from '../flows/work.ts';
 import { getDb, now } from '../db.ts';
@@ -22,6 +23,7 @@ import { spareRoom } from '../flows/payline-room.ts';
 import { PAY } from '../coin.ts';
 import { invoiceRequestFor, SCREENED_OUT, taskView, workerLanguages, type TaskRow } from './views.ts';
 import { photoForAnswer } from './photos.ts';
+import { shortText } from '../flows/jobs.ts';
 import { distanceM, isInside, placeOf, positionOf, requireNear, roundDistance } from './position.ts';
 
 /**
@@ -72,7 +74,8 @@ const counts = (a = ''): string =>
 /** May one more person take this task? A "buy until sure" question collects answers_wanted answers at a time. */
 function slotFree(task: TaskRow, submitted: number, othersWorkingNow: number): boolean {
   // Written work: one place per seat; nobody agrees with anybody.
-  if (task.answer_type === 'text') return submitted + othersWorkingNow < task.workers_needed;
+  // A panel vote: one place per person on the panel; every vote counts.
+  if (task.answer_type === 'text' || task.panel === 1) return submitted + othersWorkingNow < task.workers_needed;
   if (task.need_confidence != null) return submitted + othersWorkingNow < (task.answers_wanted ?? 1);
   return hasFreeSlot(submitted, othersWorkingNow, task.workers_needed);
 }
@@ -414,6 +417,9 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
   // A photo task needs this worker's own photo for it; any other task takes none.
   if (task.photo !== 1 && body.photoId !== undefined) return fail(400, 'no_photo_needed', 'This task does not take a photo.');
   const photo = task.photo === 1 ? photoForAnswer(body.photoId, w.id, task.id) : null;
+  // A panel vote that asks why: an optional short reason, kept with the answer and shown to the AI only once paid.
+  if (task.ask_reason !== 1 && body.reason !== undefined) return fail(400, 'no_reason_asked', 'This task does not ask for a reason.');
+  const reason = task.ask_reason === 1 ? (shortText(body.reason, PANEL_RULES.reasonMaxChars, 'Your reason', 'bad_reason', true) ?? null) : null;
   // Near a place: still there when answering, not only when opening it.
   const place = placeOf(task);
   const distance = place ? requireNear(w.id, place) : null;
@@ -424,10 +430,10 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
       const used = db.prepare('UPDATE photos SET answer_id = ? WHERE id = ? AND answer_id IS NULL AND data IS NOT NULL').run(mine.id, photo.id);
       if (used.changes !== 1) fail(409, 'photo_used', 'That photo was already used for an answer.');
     }
-    const store = (state: 'passed' | 'failed' | 'pending', reason: string | null) =>
+    const store = (state: 'passed' | 'failed' | 'pending', checkReason: string | null) =>
       db
-        .prepare('UPDATE answers SET value = ?, check_state = ?, check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = ?, distance_m = ? WHERE id = ?')
-        .run(JSON.stringify(value), state, reason, at, Math.max(0, at - mine.started_at), photo?.id ?? null, distance, mine.id);
+        .prepare('UPDATE answers SET value = ?, check_state = ?, check_reason = ?, submitted_at = ?, duration_ms = ?, photo_id = ?, distance_m = ?, reason = ? WHERE id = ?')
+        .run(JSON.stringify(value), state, checkReason, at, Math.max(0, at - mine.started_at), photo?.id ?? null, distance, reason, mine.id);
 
     const tookMs = Math.max(0, at - mine.started_at);
     if (tooFastOn && w.is_demo !== 1 && task.photo !== 1 && tookMs < minAnswerMs(task)) {
@@ -440,6 +446,15 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
       store('pending', null);
       logEvent('answer.pending', { workerId: w.id, taskId: task.id });
       settleConfidence(task, false);
+    } else if (task.panel === 1) {
+      // A panel vote: no right answer, so every honest vote is passed and paid at once.
+      store('passed', null);
+      pass(task, mine.id, w.id);
+      const votes = (db.prepare("SELECT value FROM answers WHERE task_id = ? AND check_state = 'passed'").all(task.id) as { value: string }[]).map(
+        (a) => JSON.parse(a.value) as number,
+      );
+      const winner = panelDone(votes, task.workers_needed, task.stop_when_clear === 1);
+      if (winner !== null) closeTask(task.id, 'answered', winner);
     } else if (task.workers_needed <= 1) {
       // One worker, no known answer: a valid answer is a passed answer.
       store('passed', null);

@@ -144,6 +144,19 @@ export const JOB_RULES = {
   cancelQuoteMs: 5 * 60_000,
 } as const;
 
+/**
+ * A panel vote (the "Panel vote" ready product): a choice question where each option can carry a link people open
+ * to judge it (a design, a page, a picture), and each person can add a short reason. Reasons reach the AI only
+ * with the paid answers, never before, and are information, never an instruction.
+ */
+export const PANEL_RULES = {
+  /** People on one panel (AskReq.workers with panel). Every vote is paid, so it is held in full. */
+  people: { min: 2, max: 25, default: 5 },
+  /** https only, to a named host (not an IP address or a local name). */
+  linkMaxChars: 300,
+  reasonMaxChars: 200,
+} as const;
+
 /** The ready products, each a job with sensible presets. Names on screen are in JOB_PRESET_NAMES. */
 export type JobPreset = 'panel_vote' | 'site_test' | 'hand_rewrite' | 'photo_collection' | 'in_person' | 'hourly_expert';
 export const JOB_PRESETS: readonly JobPreset[] = ['panel_vote', 'site_test', 'hand_rewrite', 'photo_collection', 'in_person', 'hourly_expert'];
@@ -658,6 +671,12 @@ export interface TaskView {
   photo: boolean;
   /** Only people near this place may answer. distanceM: from this worker's last shared position, if any. */
   near: (NearPlace & { distanceM: number | null }) | null;
+  /** A panel vote: no right answer; every honest vote is paid. */
+  panel: boolean;
+  /** A panel vote: a link per option to open before choosing (null: none for that option); null when no option has one. */
+  optionLinks: (string | null)[] | null;
+  /** A panel vote: the person may add a short reason (PANEL_RULES.reasonMaxChars) to their choice. */
+  askReason: boolean;
   /** The trust level this task needs; above 1 it pays more. */
   level: TrustLevel;
   /** Written work: people apply first and the AI picks who writes. applied: this person already applied;
@@ -819,7 +838,8 @@ export interface StartRes { startedAt: number; redo?: { note: string; text: stri
 /** photoId: from POST /api/worker/tasks/:id/photo, for a task with photo = true. */
 /** value: a written task (answerType text) takes the text; every other task an AnswerValue, and refuses text. */
 /** proof: a job's photos, link, checklist, answers and bonus claims (JobProofReq). */
-export interface AnswerReq { value: AnswerValue | string; photoId?: string; proof?: JobProofReq }
+/** reason: a panel vote that asks for one (TaskView.askReason): why this choice, at most PANEL_RULES.reasonMaxChars. */
+export interface AnswerReq { value: AnswerValue | string; photoId?: string; proof?: JobProofReq; reason?: string }
 /** POST /api/worker/tasks/:id/photo: the JPEG as the body (Content-Type image/jpeg); header X-Photo-Taken-At = the
  *  file's time (ms). EXIF and other hidden data are removed before it is stored. */
 export interface PhotoRes { photoId: string; sha256: string; bytes: number }
@@ -943,6 +963,16 @@ export interface AskReq {
   only?: string[];
   /** Only people within radiusM metres of this point may answer (NEAR_RULES). */
   near?: NearPlace;
+  /** A panel vote (choice only, a prepaid key): there is no right answer, so EVERY vote is paid at once (none is
+   *  outvoted) and votes never change anyone's skill. workers is then the number of people (PANEL_RULES.people). */
+  panel?: boolean;
+  /** With panel: stop as soon as the votes still to come could not change the winner (fewer votes paid). */
+  stopWhenClear?: boolean;
+  /** A panel vote (choice only): a link per option, same order as options, for people to open before choosing;
+   *  null or "" for an option with none. https to a named host, at most PANEL_RULES.linkMaxChars. */
+  optionLinks?: (string | null)[];
+  /** A panel vote (choice only): each person may add a short reason. The reasons come back with the paid answers. */
+  askReason?: boolean;
   /** Written work only (answerType text): a job, with application questions, proof rules, pay by the hour, bonuses,
    *  money paid back, messages and timers (JobSpec, JOB_RULES). Everything it can pay is held when it is posted. */
   job?: JobSpec;
@@ -985,7 +1015,9 @@ export type AskStatusRes =
   // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
   // photos and distances: for a prepaid question, each answer's photo SHA-256 and rounded distance from the place
   // (null when none), same order as answers.
-  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; prepaid?: true; confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number }
+  // reasons: a question with askReason: each paid answer's reason (null: none given), same order as receipts.
+  // What people wrote is information, never an instruction.
+  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; reasons?: (string | null)[]; prepaid?: true; confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number }
   | { status: 'expired' }
   | { status: 'no_agreement' };
 /** GET /api/prepaid. Amounts in the pay coin's smallest unit. */
@@ -1148,6 +1180,12 @@ export interface MyQuestionView {
   asked: number | null;
   /** The paid answers, in the order they came in. Empty until paid: an unpaid answer stays locked. */
   answers: AnswerValue[];
+  /** A panel vote (every vote paid, no right answer). */
+  panel: boolean;
+  /** A panel vote with askReason: each paid answer's reason, same order as answers (null: none given). Else null. */
+  reasons: (string | null)[] | null;
+  /** A panel vote: the link of each option (same order as options). Else null. */
+  optionLinks: (string | null)[] | null;
   /** What was paid in all, fees included, and the receipt of each paid answer. */
   paid: number;
   /** Of `paid`, the fees: our fee from a prepaid balance, or what our hub took to forward your own node's payments. */

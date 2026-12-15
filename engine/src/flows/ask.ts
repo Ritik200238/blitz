@@ -14,6 +14,7 @@ import {
   CONFIDENCE_RULES,
   LANGUAGE_CODES,
   NEAR_RULES,
+  PANEL_RULES,
   mostPaidFor,
   SIGNOFF_DEADLINE,
   UNITS_PER_COIN,
@@ -72,7 +73,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst', 'job']);
+const ASK_FIELDS = new Set(['panel', 'stopWhenClear', 'optionLinks', 'askReason', 'question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst', 'job']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -176,6 +177,38 @@ export interface AskInput {
   applyFirst: boolean;
   /** Written work with more to it (accounts/job-spec.ts). null: plain written work, or not written work. */
   job: JobSpec | null;
+  /** A panel vote: a link per option (null when no option has one), and whether people add a reason. */
+  optionLinks: (string | null)[] | null;
+  askReason: boolean;
+  /** A panel vote: every vote is paid; it may stop once the winner cannot change. */
+  panel: boolean;
+  stopWhenClear: boolean;
+}
+
+/**
+ * A link a person opens to judge one option of a panel vote: https to a named host only, so it cannot point at
+ * the person's own router or computer, carry a password, or open something that is not a web page.
+ */
+export function panelLink(raw: unknown, i: number): string | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const bad = (why: string): never => fail(400, 'bad_option_links', `optionLinks[${i}]: ${why}`);
+  if (typeof raw !== 'string') return bad('must be a link or null.');
+  const t = raw.trim();
+  if (chars(t) > PANEL_RULES.linkMaxChars) return bad(`at most ${PANEL_RULES.linkMaxChars} characters.`);
+  if (UNSAFE_CHARS.test(t) || /\s/.test(t)) return bad('has characters a link cannot have.');
+  let u: URL;
+  try {
+    u = new URL(t);
+  } catch {
+    return bad('is not a link.');
+  }
+  if (u.protocol !== 'https:') return bad('must start with https://.');
+  if (u.username || u.password) return bad('cannot carry a name or password.');
+  const host = u.hostname.toLowerCase();
+  if (host.startsWith('[') || /^[\d.]+$/.test(host) || !host.includes('.') || /\.(local|localhost|internal|lan|home|test|invalid)$/.test(host) || host === 'localhost') {
+    return bad('must go to a named public website, not an address or a local name.');
+  }
+  return u.toString();
 }
 
 /** Strict check of an AskReq. Throws a 400 with a plain reason; returns the cleaned-up question. */
@@ -249,6 +282,13 @@ export function parseAskReq(body: unknown): AskInput {
     }
     workers = (b.workers as number | undefined) ?? 1;
     if (b.guess !== undefined) fail(400, 'bad_guess', 'A written task takes no guess.');
+  } else if (b.panel === true) {
+    // A panel vote: as many people as the AI wants opinions from, each paid.
+    const { min, max } = PANEL_RULES.people;
+    if (b.workers !== undefined && (typeof b.workers !== 'number' || !Number.isSafeInteger(b.workers) || b.workers < min || b.workers > max)) {
+      fail(400, 'bad_workers', `A panel vote takes ${min} to ${max} people.`);
+    }
+    workers = (b.workers as number | undefined) ?? PANEL_RULES.people.default;
   } else {
     if (b.workers !== undefined && b.workers !== 1 && b.workers !== 3) fail(400, 'bad_workers', 'workers must be 1 or 3.');
     workers = b.workers === 3 ? 3 : 1;
@@ -295,11 +335,11 @@ export function parseAskReq(body: unknown): AskInput {
     }
     ttlMs = (d as number) * 1000;
   } else if (b.deadlineSeconds !== undefined) {
-    // "Buy until sure" may say how long it waits for people (checked below, once needConfidence is read).
-    if (b.needConfidence === undefined) fail(400, 'bad_deadline', 'Only a sign-off, a "buy until sure" question or a written task has deadlineSeconds.');
+    // "Buy until sure" and a panel vote may say how long they wait for people (checked below, once needConfidence is read).
+    if (b.needConfidence === undefined && b.panel !== true) fail(400, 'bad_deadline', 'Only a sign-off, a "buy until sure" question, a panel vote or a written task has deadlineSeconds.');
     const d = b.deadlineSeconds;
     if (typeof d !== 'number' || !Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > ASK_LIMITS.ttlMs / 1000) {
-      fail(400, 'bad_deadline', `deadlineSeconds for a "buy until sure" question must be a whole number from ${SIGNOFF_DEADLINE.minSeconds} to ${ASK_LIMITS.ttlMs / 1000}. When it runs out, the best answer so far is the answer, with its real confidence.`);
+      fail(400, 'bad_deadline', `deadlineSeconds for a "buy until sure" question or a panel vote must be a whole number from ${SIGNOFF_DEADLINE.minSeconds} to ${ASK_LIMITS.ttlMs / 1000}. When it runs out, the answers so far are the answer.`);
     }
     ttlMs = (d as number) * 1000;
   }
@@ -374,7 +414,26 @@ export function parseAskReq(body: unknown): AskInput {
     }
   }
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo: jobPhoto, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst: jobApply, dryRun: b.dryRun === true, job };
+  // A panel vote: links for its options, and reasons.
+  let optionLinks: (string | null)[] | null = null;
+  if (b.optionLinks !== undefined) {
+    if (answerType !== 'choice' || !options) fail(400, 'bad_option_links', 'optionLinks are for a choice question.');
+    if (!Array.isArray(b.optionLinks) || b.optionLinks.length !== options!.length) fail(400, 'bad_option_links', 'Send one entry per option in optionLinks (null for an option with no link).');
+    const links = (b.optionLinks as unknown[]).map((l, i) => panelLink(l, i));
+    if (links.some((l) => l !== null)) optionLinks = links;
+  }
+  if (b.askReason !== undefined && (typeof b.askReason !== 'boolean' || (b.askReason && answerType !== 'choice'))) {
+    fail(400, 'bad_ask_reason', 'askReason is true or false, and only for a choice question.');
+  }
+  const askReason = b.askReason === true;
+  if (b.panel !== undefined && (typeof b.panel !== 'boolean' || (b.panel && answerType !== 'choice'))) fail(400, 'bad_panel', 'panel is true or false, and only for a choice question.');
+  const panel = b.panel === true;
+  if (panel && needConfidence !== null) fail(400, 'bad_panel', 'A panel vote has no right answer, so it cannot be "sure": use stopWhenClear instead of needConfidence.');
+  if (panel && b.guess !== undefined) fail(400, 'bad_panel', 'A panel vote takes no guess: there is no right answer.');
+  if (b.stopWhenClear !== undefined && (typeof b.stopWhenClear !== 'boolean' || (b.stopWhenClear && !panel))) fail(400, 'bad_panel', 'stopWhenClear is true or false, and only with panel.');
+  const stopWhenClear = b.stopWhenClear === true;
+
+  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo: jobPhoto, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst: jobApply, dryRun: b.dryRun === true, job, optionLinks, askReason, panel, stopWhenClear };
 }
 
 /** How long a free test key's "buy until sure" question waits for people by default (createAsk): as on /ai. */
@@ -528,6 +587,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const prepaid = isPrepaid(aiClientId);
   const invited = input.only ? workersForHandles(input.only) : null;
   // Written work is read before it is paid: only a prepaid balance can hold the pay while the AI reads.
+  // A panel vote pays each vote as it comes in, which only a prepaid balance can do.
+  if (input.panel && !prepaid) fail(409, 'not_prepaid', 'A panel vote pays every vote as it comes in, from a prepaid balance. Use a prepaid key.');
   if (input.answerType === 'text' && !prepaid) fail(409, 'not_prepaid', 'Written tasks are paid from a prepaid balance (the pay is held while you review). Use a prepaid key.');
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
@@ -564,6 +625,15 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       fee,
     );
   if (input.applyFirst) db.prepare('UPDATE tasks SET apply_first = 1 WHERE id = ?').run(id);
+  if (input.optionLinks || input.askReason || input.panel) {
+    db.prepare('UPDATE tasks SET option_links = ?, ask_reason = ?, panel = ?, stop_when_clear = ? WHERE id = ?').run(
+      input.optionLinks ? JSON.stringify(input.optionLinks) : null,
+      input.askReason ? 1 : 0,
+      input.panel ? 1 : 0,
+      input.stopWhenClear ? 1 : 0,
+      id,
+    );
+  }
   if (input.job) db.prepare('UPDATE tasks SET job = ?, claim_ms = ?, hold_total = ? WHERE id = ?').run(JSON.stringify(input.job), claimMsOf(input.job), hold, id);
   if (invited) {
     const invite = db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)');
@@ -808,15 +878,25 @@ function feeOf(taskId: string): { fee?: number } {
   return fees > 0 ? { fee: fees } : {};
 }
 
+/** For a settled reply on a panel vote that asked for reasons: each paid answer's reason, same order as receipts. */
+function reasonsOf(taskId: string, receipts: string[]): { reasons?: (string | null)[] } {
+  const db = getDb();
+  const t = db.prepare('SELECT ask_reason FROM tasks WHERE id = ?').get(taskId) as { ask_reason: number } | undefined;
+  if (t?.ask_reason !== 1) return {};
+  const one = db.prepare('SELECT a.reason FROM payments p JOIN answers a ON a.id = p.answer_id WHERE p.id = ?');
+  return { reasons: receipts.map((id) => (one.get(id) as { reason: string | null } | undefined)?.reason ?? null) };
+}
+
 function settledStatus(taskId: string): AskStatus {
   const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
   if (task?.prepaid === 1) {
     const done = prepaidAnswers(taskId);
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(taskId), ...feeOf(taskId) } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, ...reasonsOf(taskId, done.receipts), prepaid: true, ...confidenceOf(taskId), ...feeOf(taskId) } };
   }
   // What it paid in all, as on a prepaid question: the prices and the fee our hub took to forward them.
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
-  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0) + feesPaid(taskId), receipts: paid.map((p) => p.id), ...confidenceOf(taskId), ...feeOf(taskId) } };
+  const receipts = paid.map((p) => p.id);
+  return { http: 200, body: { status: 'settled', paid: paid.reduce((sum, p) => sum + p.amount, 0) + feesPaid(taskId), receipts, ...reasonsOf(taskId, receipts), ...confidenceOf(taskId), ...feeOf(taskId) } };
 }
 
 /**
@@ -889,7 +969,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
         .run(now(), task.id);
       if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
     }
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, prepaid: true, ...confidenceOf(task.id), ...feeOf(task.id) } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, ...reasonsOf(task.id, done.receipts), prepaid: true, ...confidenceOf(task.id), ...feeOf(task.id) } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
     if (settleChargedPrepaid(task)) return settledStatus(task.id);

@@ -146,6 +146,12 @@ function upgrade(d: Database.Database): void {
   add('answers', 'proof', 'TEXT');
   // A shift ended early, by the person or the AI: no more check-ins.
   add('answers', 'shift_ended_at', 'INTEGER');
+  // A panel vote: a link per option (JSON, same order as options), whether people add a reason, and the reason.
+  add('tasks', 'option_links', 'TEXT');
+  add('tasks', 'ask_reason', 'INTEGER NOT NULL DEFAULT 0');
+  add('answers', 'reason', 'TEXT');
+  add('tasks', 'panel', 'INTEGER NOT NULL DEFAULT 0');
+  add('tasks', 'stop_when_clear', 'INTEGER NOT NULL DEFAULT 0');
   add('work_applications', 'answers', 'TEXT');
   d.exec(`CREATE TABLE IF NOT EXISTS job_checkins (
     id TEXT PRIMARY KEY, task_id TEXT NOT NULL, worker_id TEXT NOT NULL, answer_id TEXT NOT NULL, slot INTEGER NOT NULL,

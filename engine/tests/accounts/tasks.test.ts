@@ -78,6 +78,9 @@ describe('GET /api/worker/tasks: what is in it', () => {
       expiresAt: null,
       photo: false,
       near: null,
+      panel: false,
+      optionLinks: null,
+      askReason: false,
       level: 1,
     });
     expect(tasks.find((t) => t.id === a)).toMatchObject({ answerType: 'number', options: null, price: 500_000_000, estSeconds: 15 });

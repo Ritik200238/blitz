@@ -3,6 +3,10 @@
 //
 //   claude mcp add --transport http blitz https://<site>/mcp --header "Authorization: Bearer <api key>"
 //
+// Apps that add a server by its address only, with no way to send a header (NOT VERIFIED for each app), can use
+// https://<site>/mcp/k/<api key>. The key is then part of an address, which may end up in an app's or a proxy's
+// logs: make a key just for that app (POST /api/ai-keys), so it can be revoked on its own. We never log addresses.
+//
 // Streamable HTTP, stateless: every POST /mcp carries the key, and gets its own MCP server instance built on
 // createAskHuman({ apiKey }) with no Fiber node (prepaid: our hub pays the people, the balance is charged).
 // The same tools as the stdio server (src/mcp/server.ts). A key's spending limit lives in this process, per key,
@@ -108,12 +112,15 @@ async function keyInfo(apiKey: string): Promise<{ known: boolean; prepaid: boole
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   if (url.pathname === '/health') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
-  if (url.pathname !== '/mcp') return jsonError(res, 404, 'Not found. The MCP endpoint is /mcp.');
+  const inPath = /^\/mcp\/k\/([A-Za-z0-9_-]{16,200})$/.exec(url.pathname)?.[1];
+  if (url.pathname !== '/mcp' && !inPath) return jsonError(res, 404, 'Not found. The MCP endpoint is /mcp.');
   // Stateless: no sessions, so no server-to-client stream to open and nothing to delete.
   if (req.method !== 'POST') return jsonError(res, 405, 'Use POST /mcp (stateless Streamable HTTP).', { allow: 'POST' });
   const auth = req.headers.authorization ?? '';
-  const apiKey = /^Bearer\s+(\S+)$/i.exec(auth)?.[1];
-  if (!apiKey) return jsonError(res, 401, 'Send your Blitz API key: Authorization: Bearer <key>. A free test key: POST /api/ai-keys.', { 'www-authenticate': 'Bearer' });
+  const fromHeader = /^Bearer\s+(\S+)$/i.exec(auth)?.[1];
+  if (fromHeader && inPath && fromHeader !== inPath) return jsonError(res, 400, 'Two different keys: send the key in the header or in the address, not both.');
+  const apiKey = fromHeader ?? inPath;
+  if (!apiKey) return jsonError(res, 401, 'Send your Blitz API key: Authorization: Bearer <key>, or use the address /mcp/k/<key>. A free test key: POST /api/ai-keys.', { 'www-authenticate': 'Bearer' });
   let body: unknown;
   try {
     body = await readBody(req);

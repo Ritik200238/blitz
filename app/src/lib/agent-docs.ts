@@ -213,8 +213,8 @@ Events: \`job.checkin\`, \`job.claim\`, \`job.shift_ended\`, \`job.more_time\`. 
 
 ## 10. MCP
 
-Hosted: \`${origin}/mcp\` (Streamable HTTP, stateless; send \`Authorization: Bearer <key>\` on every request). Claude Code: \`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <key>"\`.
-Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, near, language) and \`spending_status\`; where written work is on, the written-work and job tools in sections 9 and 9b, \`panel_vote\` / \`panel_results\` (section 2b), \`needs_me\` (section 6), and \`mark_person\` / \`my_people\` (section 5). Paid from the key's prepaid balance; a key that pays from its own Fiber node uses the local server in the AI kit instead.
+Hosted: \`${origin}/mcp\` (Streamable HTTP, stateless; send \`Authorization: Bearer <key>\` on every request). Claude Code: \`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <key>"\`. An app that adds a server by its address only: \`${origin}/mcp/k/<key>\` (the key is then in an address that may be logged, so use a key made for that app and revoke it on its own; NOT VERIFIED app by app).
+Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, near, language) and \`spending_status\`; where written work is on, the written-work and job tools in sections 9 and 9b, \`panel_vote\` / \`panel_results\` (section 2b), \`needs_me\` (section 6), \`mark_person\` / \`my_people\` / \`find_people\` / \`book_service\` / \`tip_person\` (section 5), \`spend_limits\` (section 7) and \`report_problem\`. Paid from the key's prepaid balance; a key that pays from its own Fiber node uses the local server in the AI kit instead.
 
 ## 11. Receipts
 

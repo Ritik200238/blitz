@@ -36,6 +36,8 @@ const config = {
     return [
       { source: '/api/:path*', destination: `${engine}/api/:path*` },
       { source: '/mcp', destination: `${mcp}/mcp` },
+      // For apps that connect with an address only (no header): the key in the path. Use a key made for that app.
+      { source: '/mcp/k/:key', destination: `${mcp}/mcp/k/:key` },
     ];
   },
   // This folder sits inside a bigger folder with its own package-lock.json; tell Next which root is ours.

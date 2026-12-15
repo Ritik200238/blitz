@@ -74,6 +74,10 @@ else console.log('no answer:', r.reason);`;
       <pre tabIndex={0} aria-label="Hosted MCP command" className="mt-2 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
         <code>{`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <your key>"`}</code>
       </pre>
+      <p className="mt-3 text-sm text-ink-2">
+        An app that takes only an address (no header) can use <code className="break-all">{`${origin}/mcp/k/<your key>`}</code>. The key is then part of
+        the address, so make a separate key for that app: you can turn it off on its own.
+      </p>
       <p className="mt-3 text-sm">
         <a href={KIT_URL} className="hit font-semibold underline underline-offset-2">Get the kit and the local MCP server</a>
       </p>

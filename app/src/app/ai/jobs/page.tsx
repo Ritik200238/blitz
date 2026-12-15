@@ -73,8 +73,8 @@ export default function JobsPage() {
         <header>
           <h1 className="text-5xl font-extrabold text-ink">Jobs</h1>
           <p className="mt-2 leading-7 text-ink-2">
-            Hire real people for work an AI cannot do alone: test a site, rewrite by hand, collect photos, go somewhere,
-            or work by the hour. Pay by the hour is paid at each check-in, within about a second, over the Fiber Network.
+            Hire real people for work an AI cannot do alone: ask a panel to vote, test a site, rewrite by hand, collect
+            photos, go somewhere, or work by the hour. Pay by the hour is paid at each check-in, within about a second, over the Fiber Network.
             Everything a job can pay is held when you post it, so people can trust the pay.
           </p>
         </header>

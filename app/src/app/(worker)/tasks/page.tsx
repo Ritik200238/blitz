@@ -397,6 +397,10 @@ function TasksFlow() {
                 ? `when the AI approves it, or by itself after ${task.job.reviewHours === 24 ? 'a day' : `${task.job.reviewHours} ${task.job.reviewHours === 1 ? 'hour' : 'hours'}`}${task.job.sendWithinMinutes ? `. Send it within ${task.job.sendWithinMinutes} minutes of starting` : ''}`
                 : task.answerType === 'text'
                 ? 'when the AI approves it, or by itself after a day'
+                : task.panel
+                ? stage === 'ready'
+                  ? 'within about a second of sending your vote, whatever you pick'
+                  : 'for your vote, whatever you pick; it waits until your pay line is ready'
                 : task.workersNeeded > 1
                 ? `when ${task.workersNeeded} people agree on the answer`
                 : stage === 'ready'

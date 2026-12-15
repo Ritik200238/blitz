@@ -163,7 +163,7 @@ export default function MyQuestionsPage() {
 
         {key && questions && (
           <section aria-labelledby="list-title">
-            <h2 id="list-title" className="text-2xl font-extrabold">{questions.length === 0 ? 'No questions yet' : `Last ${questions.length} questions`}</h2>
+            <h2 id="list-title" className="text-2xl font-extrabold">{questions.length === 0 ? 'No questions yet' : questions.length === 1 ? 'Your question' : `Your last ${questions.length} questions`}</h2>
             {questions.length === 0 ? (
               <p className="mt-2 text-ink-2">
                 Ask one from your code, the command line or the MCP tool, and it shows up here. The whole API is on{' '}

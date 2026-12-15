@@ -58,10 +58,10 @@ export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: T
                     {task.applyFirst && <span className="font-semibold text-ink-2">{task.picked ? 'picked: you can write it' : task.applied ? 'applied: waiting for the AI' : 'apply first'}</span>}
                     {/* The pay per hour, before anyone starts: nobody should find out afterwards. */}
                     {task.hourlyUsd !== null && <span>about {usd(task.hourlyUsd)} an hour</span>}
-                    {task.workersNeeded > 1 && task.answerType !== 'text' && (
-                      <>
-                        <span>paid when {task.workersNeeded} people agree</span>
-                      </>
+                    {task.panel ? (
+                      <span>every vote paid</span>
+                    ) : (
+                      task.workersNeeded > 1 && task.answerType !== 'text' && <span>paid when {task.workersNeeded} people agree</span>
                     )}
                   </span>
                 </span>

@@ -4,7 +4,7 @@
 // the strip on top says which real step is running and how much pay is waiting.
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Gate } from '@/components/gate';
 import { Question } from '@/components/question';
 import { SetupStrip, setupStage } from '@/components/setup-strip';
@@ -17,6 +17,7 @@ import { RecoverLine } from '@/components/recover-line';
 import { StorageNotice } from '@/components/storage-notice';
 import { PhotoCapture } from '@/components/photo-capture';
 import { TaskList, TaskListSkeleton } from '@/components/task-list';
+import { applyTaskFilter, matcherOf, TaskFilters, useNewTaskAlerts, useTaskFilter } from '@/components/task-filters';
 import { Countdown, TaskTags } from '@/components/task-tags';
 import { TaskResult } from '@/components/task-result';
 import { Blocked, CoinsDenied, PayLineClosed } from '@/components/work-states';
@@ -104,6 +105,8 @@ function TasksFlow() {
   }, [withSession, refresh]);
 
   const listOnScreen = view.name === 'list' && !closedForWork;
+  const { filter, sort, setFilter, setSort } = useTaskFilter();
+  const alerts = useNewTaskAlerts(tasks, useMemo(() => matcherOf(filter), [filter]));
   useEffect(() => {
     if (!listOnScreen) return;
     void loadTasks();
@@ -520,15 +523,52 @@ function TasksFlow() {
                   <TaskListSkeleton />
                 </>
               ) : tasks.length === 0 ? (
-                <NoTasks isJudge={worker.isJudge} />
+                <>
+                  <NoTasks isJudge={worker.isJudge} />
+                  <AlertToggle alerts={alerts} />
+                </>
               ) : (
-                <TaskList tasks={tasks} rate={rate} openingId={openingId} onOpen={open} minimumHourlyUsd={hidden?.minimumHourlyUsd} />
+                <>
+                  <TaskFilters tasks={tasks} filter={filter} sort={sort} onFilter={setFilter} onSort={setSort} />
+                  {applyTaskFilter(tasks, filter, sort).length === 0 ? (
+                    <Notice tone="info" title="None of this kind right now">
+                      <p>
+                        <button type="button" className="font-semibold underline underline-offset-2" onClick={() => setFilter('all')}>
+                          Show all {tasks.length} tasks
+                        </button>
+                        , or keep this page open: new tasks show up here by themselves.
+                      </p>
+                    </Notice>
+                  ) : (
+                    <TaskList tasks={applyTaskFilter(tasks, filter, sort)} rate={rate} openingId={openingId} onOpen={open} minimumHourlyUsd={hidden?.minimumHourlyUsd} />
+                  )}
+                  <AlertToggle alerts={alerts} />
+                </>
               )}
             </>
           )}
         </div>
       </Frame>
     </>
+  );
+}
+
+/** Be told about new tasks while this page is in another tab. Hidden where the browser cannot show alerts. */
+function AlertToggle({ alerts }: { alerts: ReturnType<typeof useNewTaskAlerts> }) {
+  if (!alerts.supported) return null;
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
+      <Button size="md" variant={alerts.on ? 'quiet' : 'secondary'} onClick={() => void alerts.toggle()} disabled={alerts.denied && !alerts.on}>
+        {alerts.on ? 'Stop new-task alerts' : 'Tell me when a new task comes'}
+      </Button>
+      <span>
+        {alerts.denied && !alerts.on
+          ? 'Alerts are blocked for this site in your browser settings.'
+          : alerts.on
+            ? 'On while this page is open, even in another tab (your wallet lives here, so keep it open).'
+            : 'Works while this page is open in any tab.'}
+      </span>
+    </p>
   );
 }
 

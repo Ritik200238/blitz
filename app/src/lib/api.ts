@@ -5,7 +5,7 @@
 //  2. Turn every failure into an ApiFailure with a plain message and a `kind`, so screens can tell
 //     "the server said no" (show its message) from "the server is unreachable" (keep retrying).
 
-import type { CheckInReq, CheckInRes, ExpenseReq, JobAnswers, MoreTimeReq, MoreTimeView } from './contract';
+import type { CheckInReq, CheckInRes, ExpenseReq, JobAnswers, MoreTimeReq, MoreTimeView, PlaceReq, PlaceView, ServiceReq, ServiceView } from './contract';
 import type {
   AnswerReq,
   AnswerRes,
@@ -131,7 +131,7 @@ export function readJudgeCode(): string | undefined {
 
 // ---- transport ----
 interface CallOptions {
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   /** Sent as it is instead of JSON (a photo), with these headers. */
   raw?: { body: Blob; headers: Record<string, string> };
@@ -211,6 +211,10 @@ export const api = {
   setLanguages: (languages: LanguageCode[]) => put<WorkerView>('/worker/languages', { languages } satisfies LanguagesReq),
   /** Show or hide this person's anonymous profile to AIs; answers with the updated WorkerView. */
   setListed: (listed: boolean) => put<WorkerView>('/worker/listed', { listed }),
+  /** Where the person chooses to say they are (null removes it), and the services they offer. */
+  setPlace: (req: PlaceReq) => put<{ place: PlaceView | null }>('/worker/place', req),
+  addService: (req: ServiceReq) => post<ServiceView>('/worker/services', req),
+  removeService: (serviceId: string) => call<{ services: ServiceView[] }>(`/worker/services/${id(serviceId)}`, { method: 'DELETE' }),
   tasks: () => call<TasksRes>('/worker/tasks'),
   /** takenAt: the picture file's own time. The server refuses one older than the moment the task was opened. */
   uploadPhoto: (taskId: string, jpeg: Blob, takenAt: number) =>

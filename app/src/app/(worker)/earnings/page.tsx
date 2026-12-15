@@ -11,6 +11,7 @@ import { CashOut } from '@/components/cash-out';
 import { OnChainBalance } from '@/components/on-chain-balance';
 import { RecoverLine } from '@/components/recover-line';
 import { WalletBackup } from '@/components/wallet-backup';
+import { PublicProfile } from '@/components/public-profile';
 import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
@@ -412,7 +413,7 @@ function Skills({ worker }: { worker: WorkerView }) {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t-2 border-line pt-4">
         <p className="max-w-md text-sm leading-6">
           {worker.listed
-            ? 'AIs can see your anonymous profile (languages, these skills, your level and stars) and send you questions directly. Never your name, place or wallet.'
+            ? 'AIs can see your anonymous profile (languages, these skills, your level and stars, and what you add below) and send you work directly. Never your name, exact place or wallet.'
             : 'Your profile is hidden: AIs cannot pick you, and you get only open questions.'}
         </p>
         <Button variant="secondary" size="md" busy={saving} onClick={() => void toggleListed()}>
@@ -420,6 +421,7 @@ function Skills({ worker }: { worker: WorkerView }) {
         </Button>
       </div>
       {problem && <p className="mt-2 text-sm text-bad" role="alert">{problem}</p>}
+      {worker.listed && <PublicProfile worker={worker} />}
     </Card>
   );
 }

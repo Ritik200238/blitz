@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import jpeg from 'jpeg-js';
 import { getDb, resetDbForTests } from '../../src/db.ts';
-import { COINS, JOB_RULES } from '../../src/contract.ts';
+import { COINS, hourlyLeast, JOB_RULES } from '../../src/contract.ts';
 import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
 import { setTextTasksForTests } from '../../src/flows/work.ts';
 import { jobStep } from '../../src/flows/job-life.ts';
@@ -88,13 +88,14 @@ describe('posting a job', () => {
     expect(prepaidBalance(ai.id).held).toBe(2 * most);
   });
   it('a ready product sets itself up from its name; what the AI sends itself wins', async () => {
-    const listedJob = async (spec: object) => {
-      const r = await ask(ai, job(spec, { maxPrice: 1_000_000_000 }));
+    const listedJob = async (spec: object, maxPrice = 1_000_000_000) => {
+      const r = await ask(ai, job(spec, { maxPrice }));
       expect(r.status, JSON.stringify(r.json)).toBe(202);
       return JSON.parse((getDb().prepare('SELECT job FROM tasks WHERE id = ?').get(r.json.taskId) as { job: string }).job);
     };
     expect(await listedJob({ preset: 'photo_collection' })).toMatchObject({ preset: 'photo_collection', proof: { photos: { min: 3, max: 10 } } });
-    expect(await listedJob({ preset: 'in_person' })).toMatchObject({ pay: { type: 'hourly', hours: 1, checkInMinutes: 15 } });
+    // In-person is paid by the hour with photos, so its price is per hour (hourlyLeast).
+    expect(await listedJob({ preset: 'in_person' }, hourlyLeast(COINS.ckb, true))).toMatchObject({ pay: { type: 'hourly', hours: 1, checkInMinutes: 15 } });
     expect(await listedJob({ preset: 'site_test' })).toMatchObject({ proof: { link: true, questions: [{ id: 'worked' }, { id: 'stuck', required: false }] } });
     expect(await listedJob({ preset: 'hand_rewrite' })).toMatchObject({ pay: { type: 'fixed' }, sendWithinMinutes: 120 });
     // The AI's own choices win over the ready product's.
@@ -200,7 +201,22 @@ describe('proof, bonuses and review', () => {
 });
 
 describe('paid while you work', () => {
-  const PER_HOUR = 2 * LEAST;
+  const PER_HOUR = hourlyLeast(COINS.ckb);
+  it('pays at least our written-task rate for a whole hour, never one task\'s price per hour', async () => {
+    const shift1 = { pay: { type: 'hourly', hours: 1, checkInMinutes: 15 } };
+    const low = await ask(ai, job(shift1, { maxPrice: PER_HOUR - 1 }));
+    expect(low.status).toBe(422);
+    expect(low.json).toMatchObject({ error: 'price_too_low', price: PER_HOUR });
+    expect(low.json.message).toContain('per hour');
+    // A job checked in with photos at a place costs the photo fee more, once per hour.
+    const near = { lat: 52.52, lng: 13.405, radiusM: 500 };
+    const atPlace = await ask(ai, job(shift1, { maxPrice: PER_HOUR, near, dryRun: true }));
+    expect(atPlace.json).toMatchObject({ error: 'price_too_low', price: hourlyLeast(COINS.ckb, true) });
+    expect((await ask(ai, job(shift1, { maxPrice: PER_HOUR, dryRun: true }))).status).toBe(200);
+    // The rate is about $9 an hour at our dollar prices: 15 written tasks of about 4 minutes each.
+    expect(hourlyLeast(COINS.rusd) / 1e8).toBeCloseTo(9, 5);
+  });
+
   const shift = { pay: { type: 'hourly', hours: 1, checkInMinutes: 15 } };
   it('each check-in pays its stretch at once; no pay for a stretch not worked, none twice', async () => {
     const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR }))).json.taskId as string;

@@ -77,6 +77,12 @@ export const COINS: Record<CoinId, CoinInfo> = {
   },
 };
 
+/**
+ * The least pay per hour for a job paid by the hour, in units: JOB_RULES.hourlyLeastTimesText written tasks' worth,
+ * plus the photo fee once when check-ins are photos taken at a place.
+ */
+export const hourlyLeast = (coin: CoinInfo, photo = false): number => coin.prices.text * JOB_RULES.hourlyLeastTimesText + (photo ? coin.photoFee : 0);
+
 /** text: written work (a few sentences, a list, a description of a photo), reviewed by the AI before it is paid.
  *  Only where the server allows written tasks (WORK_RULES; TEXT_TASKS=on). The other three are checkable data. */
 export type AnswerType = 'yes_no' | 'choice' | 'number' | 'text';
@@ -127,6 +133,11 @@ export const JOB_RULES = {
   bonusConditionMaxChars: 300,
   /** The most units of one bonus a person can earn. */
   bonusMaxUnits: 50,
+  /**
+   * Pay by the hour is at least this many of our least written tasks per hour. A written task is about 4 minutes of
+   * work, so this is the same rate (about $9 an hour at our dollar prices, above MINIMUM_HOURLY_USD). (our choice)
+   */
+  hourlyLeastTimesText: 15,
   /** Pay by the hour: how often a person checks in (and is paid for that stretch). */
   checkInMinutes: { min: 5, max: 240, default: 15 },
   /** The longest shift one person can be paid for. */

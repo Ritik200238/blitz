@@ -30,6 +30,7 @@ import {
   type NearPlace,
   type Offer,
   type JobSpec,
+  hourlyLeast,
 } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -444,12 +445,15 @@ export const priceFor = (answerType: AnswerType, photo = false) => PAY.prices[an
 
 /** 422 with the price we need, so the AI can decide again without guessing. */
 export function refusePrice(input: AskInput): never {
-  const price = priceFor(input.answerType, input.photo);
+  const hourly = input.job?.pay?.type === 'hourly';
+  const price = hourly ? hourlyLeast(PAY, input.photo) : priceFor(input.answerType, input.photo);
   throw new HTTPException(422, {
     res: Response.json(
       {
         error: 'price_too_low',
-        message: `This kind of question costs ${price} units of ${PAY.symbol} per person. Your maxPrice is ${input.maxPrice}.`,
+        message: hourly
+          ? `A job paid by the hour pays at least ${price} units of ${PAY.symbol} per hour. Your maxPrice is ${input.maxPrice}.`
+          : `This kind of question costs ${price} units of ${PAY.symbol} per person. Your maxPrice is ${input.maxPrice}.`,
         price,
         workers: input.workers,
       },
@@ -477,11 +481,12 @@ export function openAskCount(aiClientId: string): number {
 export function planAsk(input: AskInput): { price: number; fee: number; workers: number; maxWorkers: number; confidence: boolean } {
   if (input.answerType === 'text') {
     // Written work: the AI sets the pay, from our least up to WORK_RULES.maxTimesMinimum times it.
-    const least = priceFor('text', input.photo);
+    // A job paid by the hour has its own least: our written-task rate for a whole hour (JOB_RULES.hourlyLeastTimesText).
+    const hourly = input.job?.pay?.type === 'hourly';
+    const least = hourly ? hourlyLeast(PAY, input.photo) : priceFor('text', input.photo);
     if (input.maxPrice < least) refusePrice(input);
     // Never more than one pay line can carry: such a task could never be offered to anyone. A job paid by the hour
     // pays each stretch on its own, so its hourly pay may be more (job-spec.ts keeps each stretch within a line).
-    const hourly = input.job?.pay?.type === 'hourly';
     const most = hourly ? least * WORK_RULES.maxTimesMinimum : Math.min(least * WORK_RULES.maxTimesMinimum, payLineMost());
     if (input.maxPrice > most) fail(400, 'bad_max_price', `A written task pays at most ${most} units of ${PAY.symbol} per person${hourly ? ' per hour' : ''}.`);
     return { price: input.maxPrice, fee: feeFor(input.maxPrice), workers: input.workers, maxWorkers: input.workers, confidence: false };

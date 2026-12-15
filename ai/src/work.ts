@@ -416,6 +416,14 @@ export class WorkClient {
     );
   }
 
+  /** Your own spending limits (smallest units; null = none) and what counts toward the 24-hour one now. */
+  limits(set?: { perTask?: number | null; perDay?: number | null }): Promise<WorkResult<{ perTask: number | null; perDay: number | null; usedToday: number }>> {
+    const num = (v: unknown) => v === null || isNum(v);
+    return this.result(set ? 'PUT' : 'GET', '/api/limits', set, [200], (j) =>
+      num(j.perTask) && num(j.perDay) && isNum(j.usedToday) ? { perTask: j.perTask as number | null, perDay: j.perDay as number | null, usedToday: j.usedToday } : null,
+    );
+  }
+
   /** Your favourites (handles of people still listed) and the people you blocked. */
   myPeople(): Promise<WorkResult<{ favourites: string[]; blocked: string[] }>> {
     return this.result('GET', '/api/people/marks', undefined, [200], (j) =>

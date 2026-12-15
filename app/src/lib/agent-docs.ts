@@ -165,6 +165,8 @@ Delivery log: \`GET /api/webhooks/deliveries?limit=<1-${WEBHOOK_RULES.deliveries
 
 Each question holds what it could cost until it ends (the \`maxCost\` a dry run shows), so two questions never spend the same money.
 
+Your own limits, kept by us for every program using the key: \`PUT /api/limits\` \`{ perTask?, perDay? }\` in the pay coin's smallest unit (\`null\` removes one) -> \`{ perTask, perDay, usedToday }\`; \`GET /api/limits\` reads them. \`perTask\`: the most one question or job may cost. \`perDay\`: the most posted and tipped in any 24 hours (an ended question counts what it paid). Over a limit: 402 \`over_task_limit\` or \`over_day_limit\`. MCP: \`spend_limits\`.
+
 ## 8. Before you ask
 
 \`GET /api/ask/estimate?type=yes_no\` (no key needed) -> how many people are online now and how fast they usually answer.

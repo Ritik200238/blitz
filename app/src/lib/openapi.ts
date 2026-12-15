@@ -166,6 +166,13 @@ export function openApi(origin: string): Obj {
         }),
       },
       '/api/prepaid': { get: op('Your prepaid balance: free and held', { responses: { 200: ok('{ balance, held, available }') } }) },
+      '/api/limits': {
+        get: op('Your own spending limits and what counts toward the 24-hour one', { responses: { 200: ok('{ perTask, perDay, usedToday }') } }),
+        put: op('Set your own spending limits (smallest units; null removes one)', {
+          requestBody: body({ type: 'object', properties: { perTask: { type: ['integer', 'null'], minimum: 1 }, perDay: { type: ['integer', 'null'], minimum: 1 } } }),
+          responses: { 200: ok('{ perTask, perDay, usedToday }') },
+        }),
+      },
       '/api/people': {
         get: op('Anonymous profiles, best first for what you filter on', {
           parameters: [

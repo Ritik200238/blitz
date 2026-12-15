@@ -18,6 +18,8 @@ const WHY: Record<string, string> = {
   text_tasks_off: 'Written tasks are switched off on this Blitz server.',
   not_prepaid: 'Written tasks are paid from a prepaid balance; this key pays from its own node.',
   balance_low: 'The prepaid balance cannot hold the pay for every place. Top up, or ask fewer people.',
+  over_task_limit: 'This costs more than your own limit for one job (spend_limits). Ask for less, or raise the limit if that was meant.',
+  over_day_limit: 'This would pass your own 24-hour spending limit (spend_limits). Wait, or raise the limit if that was meant.',
   price_too_low: 'The pay is below our least: for a written task, its price per piece; for a job paid by the hour, 15 written tasks\' worth per hour (more with photos).',
   bad_max_price: 'The pay is above the most for a written task (ten times the least, and never more than one pay line holds).',
   not_in_review: 'That piece is not waiting for your review.',
@@ -524,6 +526,38 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
       const r = await work.markPerson(person, mark === 'none' ? null : mark);
       if (!r.ok) return fail(why(r));
       return ok(r.value.mark === null ? `${r.value.person} has no mark now.` : r.value.mark === 'favourite' ? `${r.value.person} is a favourite: ask them again with only: ["${r.value.person}"].` : `${r.value.person} is blocked from your tasks.`);
+    },
+  );
+
+  server.registerTool(
+    'spend_limits',
+    {
+      title: 'My own spending limits',
+      description:
+        'Read or set the most one question or job may cost (perJob) and the most you commit in any 24 hours (perDay), in whole coins; null removes a limit. Kept by Blitz, so they hold across restarts and for every program using this key. Leave both out to read them.',
+      inputSchema: {
+        perJob: z.number().positive().nullable().optional(),
+        perDay: z.number().positive().nullable().optional(),
+      },
+      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      const set: { perTask?: number | null; perDay?: number | null } = {};
+      for (const [key, field] of [['perTask', 'perJob'], ['perDay', 'perDay']] as const) {
+        const v = a[field];
+        if (v === undefined) continue;
+        if (v === null) {
+          set[key] = null;
+          continue;
+        }
+        const units = coins(v, field);
+        if (typeof units === 'string') return fail(units);
+        set[key] = units!;
+      }
+      const r = await work.limits(Object.keys(set).length ? set : undefined);
+      if (!r.ok) return fail(why(r));
+      const { perTask, perDay, usedToday } = r.value;
+      return ok(`Per job: ${perTask === null ? 'no limit' : ckbText(perTask)}. Per 24 hours: ${perDay === null ? 'no limit' : ckbText(perDay)} (${ckbText(usedToday)} committed in the last 24 hours).`);
     },
   );
 

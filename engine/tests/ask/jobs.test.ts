@@ -87,6 +87,22 @@ describe('posting a job', () => {
     expect(r.status).toBe(202);
     expect(prepaidBalance(ai.id).held).toBe(2 * most);
   });
+  it('a ready product sets itself up from its name; what the AI sends itself wins', async () => {
+    const listedJob = async (spec: object) => {
+      const r = await ask(ai, job(spec, { maxPrice: 1_000_000_000 }));
+      expect(r.status, JSON.stringify(r.json)).toBe(202);
+      return JSON.parse((getDb().prepare('SELECT job FROM tasks WHERE id = ?').get(r.json.taskId) as { job: string }).job);
+    };
+    expect(await listedJob({ preset: 'photo_collection' })).toMatchObject({ preset: 'photo_collection', proof: { photos: { min: 3, max: 10 } } });
+    expect(await listedJob({ preset: 'in_person' })).toMatchObject({ pay: { type: 'hourly', hours: 1, checkInMinutes: 15 } });
+    expect(await listedJob({ preset: 'site_test' })).toMatchObject({ proof: { link: true, questions: [{ id: 'worked' }, { id: 'stuck', required: false }] } });
+    expect(await listedJob({ preset: 'hand_rewrite' })).toMatchObject({ pay: { type: 'fixed' }, sendWithinMinutes: 120 });
+    // The AI's own choices win over the ready product's.
+    const own = await listedJob({ preset: 'photo_collection', proof: { photos: { min: 1, max: 2 } } });
+    expect(own.proof).toEqual({ photos: { min: 1, max: 2 } });
+    const fixed = await listedJob({ preset: 'in_person', pay: { type: 'fixed' } });
+    expect(fixed.pay).toEqual({ type: 'fixed' });
+  });
   it('refuses a job that is not right, in plain words', async () => {
     for (const [spec, extra] of [
       [{ preset: 'panel_vote' }, {}],

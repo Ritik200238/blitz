@@ -156,6 +156,26 @@ export const JOB_PRESET_NAMES: Record<JobPreset, string> = {
   hourly_expert: 'Hourly expert',
 };
 
+/**
+ * What a ready product sets up when the AI names it and leaves that part out (flows: accounts/job-spec.ts). Anything
+ * the AI sends itself wins. A panel vote is a choice question, not a job, so it has none.
+ */
+export const JOB_PRESET_DEFAULTS: Record<Exclude<JobPreset, 'panel_vote'>, Pick<JobSpec, 'proof' | 'pay' | 'sendWithinMinutes'>> = {
+  site_test: {
+    proof: {
+      link: true,
+      questions: [
+        { id: 'worked', label: 'Did you get through every step?', type: 'yes_no' },
+        { id: 'stuck', label: 'Where did you get stuck or confused?', type: 'text', required: false },
+      ],
+    },
+  },
+  hand_rewrite: { sendWithinMinutes: 120 },
+  photo_collection: { proof: { photos: { min: 3, max: 10 } } },
+  in_person: { pay: { type: 'hourly', hours: 1, checkInMinutes: 15 }, proof: { photos: { min: 1, max: 5 } } },
+  hourly_expert: { pay: { type: 'hourly', hours: 2, checkInMinutes: 30 } },
+};
+
 /** A question a person answers when they apply (or, in proof.questions, when they send their work). */
 export interface JobQuestion {
   id: string;

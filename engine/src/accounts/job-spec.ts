@@ -6,6 +6,7 @@
 // from the AI's balance when the job is posted, so the pay is there before anyone starts.
 import {
   JOB_PRESETS,
+  JOB_PRESET_DEFAULTS,
   JOB_RULES,
   type JobBonus,
   type JobPay,
@@ -149,13 +150,17 @@ export interface JobContext {
 
 /** The job as sent, checked. Throws a plain-words 400 (bad_job) for anything wrong. */
 export function parseJobSpec(raw: unknown, ctx: JobContext): JobSpec {
-  const o = object(raw, 'job', ['preset', 'applyQuestions', 'proof', 'pay', 'bonuses', 'expensesMax', 'messages', 'reviewHours', 'sendWithinMinutes', 'privateContext']);
+  const sent = object(raw, 'job', ['preset', 'applyQuestions', 'proof', 'pay', 'bonuses', 'expensesMax', 'messages', 'reviewHours', 'sendWithinMinutes', 'privateContext']);
   const job: JobSpec = {};
-  if (o.preset !== undefined) {
-    if (typeof o.preset !== 'string' || !(JOB_PRESETS as readonly string[]).includes(o.preset)) return bad(`job.preset must be one of: ${JOB_PRESETS.join(', ')}.`);
-    if (o.preset === 'panel_vote') return bad('A panel vote is a choice question (answerType choice with optionLinks), not written work.');
-    job.preset = o.preset as JobPreset;
+  if (sent.preset !== undefined) {
+    if (typeof sent.preset !== 'string' || !(JOB_PRESETS as readonly string[]).includes(sent.preset)) return bad(`job.preset must be one of: ${JOB_PRESETS.join(', ')}.`);
+    if (sent.preset === 'panel_vote') return bad('A panel vote is a choice question (answerType choice with optionLinks), not written work.');
+    job.preset = sent.preset as JobPreset;
   }
+  // A ready product fills in what the AI left out (what it sent itself wins); then everything is checked the same way.
+  const o: Record<string, unknown> = { ...(job.preset ? JOB_PRESET_DEFAULTS[job.preset as Exclude<JobPreset, 'panel_vote'>] : {}), ...sent };
+  // An hourly ready product has no "send within" (it lasts its hours); one the AI made fixed-pay keeps its own.
+  if (o.sendWithinMinutes !== undefined && sent.sendWithinMinutes === undefined && (o.pay as JobPay | undefined)?.type === 'hourly') delete o.sendWithinMinutes;
   if (o.applyQuestions !== undefined) {
     const qs = questions(o.applyQuestions, 'job.applyQuestions', JOB_RULES.maxApplyQuestions);
     if (qs.length > 0) {

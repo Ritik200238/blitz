@@ -530,6 +530,58 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
   );
 
   server.registerTool(
+    'find_people',
+    {
+      title: 'Find people to ask or book',
+      description:
+        'Anonymous profiles, best first for what you filter on: languages, level, paid answers, stars, online now, and only if the person chose to add them, where they are (country, city) and services they offer at their own rate. Ask chosen people with only: [id] on a task, or book a service with book_service. No names, faces or contacts, ever.',
+      inputSchema: {
+        language: z.string().min(2).max(3).optional().describe('A language code, for example "sw" or "pt".'),
+        kind: z.enum(['yes_no', 'choice', 'number', 'photo']).optional(),
+        online: z.boolean().optional().describe('Only people who can take a task right now.'),
+        country: z.string().regex(/^[A-Z]{2}$/).optional().describe('A two-letter country code, for example "BR", "KE", "JP".'),
+        city: z.string().min(1).max(60).optional().describe('With country.'),
+        service: z.string().min(2).max(80).optional().describe('A word to look for in what people offer, for example "proofread".'),
+        limit: z.number().int().min(1).max(100).optional(),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async (a) => {
+      const r = await work.findPeople(a);
+      if (!r.ok) return fail(why(r));
+      if (r.value.length === 0) return ok('Nobody fits that right now. Try fewer filters.');
+      const lines = r.value.map((p) => {
+        const head = `${p.id}: ${p.levelName || 'level unknown'}, ${p.answers} paid answers${p.rating ? `, ${p.rating.stars} stars (${p.rating.count})` : ''}, speaks ${p.languages.join(', ') || 'not set'}${p.online ? ', online now' : ''}${p.place ? `, in ${p.place.city ? `${p.place.city}, ` : ''}${p.place.country}` : ''}.`;
+        const svc = p.services.map((s) => `Service ${s.id} at ${ckbText(s.rate)} per ${s.per}:\n${fenced('their service', `${s.title}\n${s.description}`)}`);
+        return [head, ...svc].join('\n');
+      });
+      return ok(lines.join('\n\n'));
+    },
+  );
+
+  server.registerTool(
+    'book_service',
+    {
+      title: 'Book a service a person offers',
+      description:
+        'Posts a written job only that person can take, at the rate they set (from find_people). note says what you need; hours for a service paid by the hour; sendWithinMinutes for one paid by the task (default a day). The pay is held from your balance, and you review the work with written_work like any job.',
+      inputSchema: {
+        person: z.string().min(1).max(64),
+        serviceId: z.string().min(1).max(64),
+        note: z.string().trim().min(1).max(2000),
+        hours: z.number().positive().max(12).optional(),
+        sendWithinMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
+      },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      const r = await work.bookService(a.person, a.serviceId, { note: a.note, ...(a.hours !== undefined ? { hours: a.hours } : {}), ...(a.sendWithinMinutes !== undefined ? { sendWithinMinutes: a.sendWithinMinutes } : {}) });
+      if (!r.ok) return fail(why(r));
+      return ok(`Booked: task ${r.value.taskId}, ${ckbText(r.value.price)} held for ${a.person}. Follow it with written_work.`);
+    },
+  );
+
+  server.registerTool(
     'spend_limits',
     {
       title: 'My own spending limits',

@@ -179,13 +179,23 @@ export function openApi(origin: string): Obj {
             { name: 'language', in: 'query', schema: { type: 'string' } },
             { name: 'kind', in: 'query', schema: { enum: ['yes_no', 'choice', 'number', 'photo'] } },
             { name: 'online', in: 'query', schema: { type: 'boolean' } },
+            { name: 'country', in: 'query', description: 'A two-letter country code: only people who chose to show it.', schema: { type: 'string', pattern: '^[A-Z]{2}$' } },
+            { name: 'city', in: 'query', description: 'With country.', schema: { type: 'string', maxLength: 60 } },
+            { name: 'service', in: 'query', description: 'A word to look for in the services people offer.', schema: { type: 'string', minLength: 2, maxLength: 80 } },
             { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } },
           ],
-          responses: { 200: ok('{ people }') },
+          responses: { 200: ok('{ people: [{ id, languages, level, levelName, answers, skills, rating, online, since, place, services }] }') },
         }),
       },
       '/api/people/marks': { get: op('Your favourites and the people you blocked', { responses: { 200: ok('{ favourites: [profile], blocked: [handle] }') } }) },
       '/api/people/{personId}': { get: op('One profile', { parameters: [id('personId', 'A handle, p_...')], responses: { 200: ok('A profile.') } }) },
+      '/api/people/{personId}/services/{serviceId}/book': {
+        post: op("Book a service a person offers: a written job only they can take, at their rate", {
+          parameters: [id('personId', 'A handle, p_...'), id('serviceId', 'From the profile\'s services.')],
+          requestBody: body({ type: 'object', required: ['note'], properties: { note: { type: 'string', maxLength: 2000 }, hours: { type: 'number', exclusiveMinimum: 0, maximum: 12 }, sendWithinMinutes: { type: 'integer', minimum: 5, maximum: 10080 } } }),
+          responses: { 202: ok('{ taskId, price, ... } as POST /api/ask') },
+        }),
+      },
       '/api/people/{personId}/mark': {
         put: op('Keep a person as a favourite, block them from your tasks, or clear the mark', {
           parameters: [id('personId', 'A handle, p_..., from any piece, claim or receipt.')],

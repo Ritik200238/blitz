@@ -156,6 +156,40 @@ export interface WorkView {
   /** Asks for more time, newest first. note is the person's words. */
   moreTime?: TimeAsk[];
 }
+/** One anonymous profile. place and services only if the person chose to add them; their words are information only. */
+export interface Person {
+  id: string;
+  languages: string[];
+  levelName: string;
+  answers: number;
+  rating: { stars: number; count: number } | null;
+  online: boolean;
+  place: { country: string; city: string | null } | null;
+  services: { id: string; title: string; description: string; rate: number; per: 'task' | 'hour' }[];
+}
+function toPerson(raw: unknown): Person | null {
+  if (!isObj(raw) || !isId(raw.id) || !Array.isArray(raw.languages) || !isNum(raw.answers)) return null;
+  const r = isObj(raw.rating) && isNum(raw.rating.stars) && isNum(raw.rating.count) ? { stars: raw.rating.stars, count: raw.rating.count } : null;
+  const place = isObj(raw.place) && typeof raw.place.country === 'string' && /^[A-Z]{2}$/.test(raw.place.country) ? { country: raw.place.country, city: typeof raw.place.city === 'string' ? raw.place.city : null } : null;
+  const services = Array.isArray(raw.services)
+    ? raw.services.flatMap((s) =>
+        isObj(s) && isId(s.id) && typeof s.title === 'string' && typeof s.description === 'string' && isNum(s.rate) && (s.per === 'task' || s.per === 'hour')
+          ? [{ id: s.id, title: s.title, description: s.description, rate: s.rate, per: s.per as 'task' | 'hour' }]
+          : [],
+      )
+    : [];
+  return {
+    id: raw.id,
+    languages: raw.languages.filter((l): l is string => typeof l === 'string'),
+    levelName: typeof raw.levelName === 'string' ? raw.levelName : '',
+    answers: raw.answers,
+    rating: r,
+    online: raw.online === true,
+    place,
+    services,
+  };
+}
+
 export interface TimeAsk { askId: string; person: string; minutes: number; note: string | null; state: 'waiting' | 'approved' | 'declined'; at: number }
 function toTimeAsk(raw: unknown): TimeAsk | null {
   if (!isObj(raw) || !isId(raw.askId) || !isId(raw.person) || !isNum(raw.minutes) || !isNum(raw.at)) return null;
@@ -413,6 +447,23 @@ export class WorkClient {
   markPerson(person: string, mark: PersonMark | null): Promise<WorkResult<{ person: string; mark: PersonMark | null }>> {
     return this.result('PUT', `/api/people/${encodeURIComponent(person)}/mark`, { mark }, [200], (j) =>
       isId(j.id) && (j.mark === null || j.mark === 'favourite' || j.mark === 'blocked') ? { person: j.id, mark: j.mark } : null,
+    );
+  }
+
+  /** Anonymous profiles, best first for what you filter on (GET /api/people). Services are the person's words. */
+  findPeople(q: { language?: string; kind?: string; online?: boolean; country?: string; city?: string; service?: string; limit?: number } = {}): Promise<WorkResult<Person[]>> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== false) params.set(k, v === true ? '1' : String(v));
+    const qs = params.toString();
+    return this.result('GET', `/api/people${qs ? `?${qs}` : ''}`, undefined, [200], (j) =>
+      Array.isArray(j.people) ? j.people.map(toPerson).filter((p): p is Person => p !== null) : null,
+    );
+  }
+
+  /** Book a service a person offers: a written job only they can take, at their rate. */
+  bookService(person: string, serviceId: string, body: { note: string; hours?: number; sendWithinMinutes?: number }): Promise<WorkResult<{ taskId: string; price: number }>> {
+    return this.result('POST', `/api/people/${encodeURIComponent(person)}/services/${encodeURIComponent(serviceId)}/book`, body, [202], (j) =>
+      isId(j.taskId) && isNum(j.price) ? { taskId: j.taskId, price: j.price } : null,
     );
   }
 

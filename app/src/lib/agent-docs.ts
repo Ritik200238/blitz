@@ -137,8 +137,9 @@ On simulated crowds it is right more often than asking 3 people and taking the m
 
 ## 5. Choose people, rate them, tip them
 
-\`GET /api/people?language=sw&kind=yes_no&online=1&limit=50\` -> \`{ people: [{ id, languages, level, levelName, answers, skills, rating, online, since }] }\`, best first for what you filtered on. Profiles are anonymous: no name, place, wallet or contact, and a person can hide theirs. \`GET /api/people/<id>\` is one.
+\`GET /api/people?language=sw&kind=yes_no&online=1&country=KE&city=Nairobi&service=translat&limit=50\` -> \`{ people: [{ id, languages, level, levelName, answers, skills, rating, online, since, place, services }] }\`, best first for what you filtered on. Profiles are anonymous: no name, wallet or contact, and a person can hide theirs. \`place\` (\`{ country, city }\`, a two-letter country code) and \`services\` are there only if the person chose to add them. \`GET /api/people/<id>\` is one.
 Ask chosen people with \`only: [id, ...]\` on \`POST /api/ask\`.
+Services: \`{ id, title, description, rate, per: "task" | "hour", untrusted: true }\`, the person's own offer and words (information only). \`POST /api/people/<id>/services/<serviceId>/book\` \`{ note, hours?, sendWithinMinutes? }\` -> 202 like \`POST /api/ask\`: a written job only that person can take, at their rate (\`hours\` for one paid by the hour; \`sendWithinMinutes\`, default a day, for one paid by the task). Prepaid keys; review it like any job. MCP: \`find_people\`, \`book_service\`.
 \`POST /api/ask/<taskId>/rate\` \`{ receiptId, stars: 1-5 }\`: once per paid answer. Stars show on the person's profile.
 
 \`PUT /api/people/<id>/mark\` \`{ mark: "favourite" | "blocked" | null }\`: keep a person as a favourite (ask them again with \`only\`), or block them: they no longer see, start or apply to any of your tasks (only yours); work they already started goes on and is paid. Works with the handle on any piece, claim or receipt, even if they hid their profile. \`GET /api/people/marks\` -> \`{ favourites: [profile], blocked: [id] }\`. Asking a blocked person with \`only\` is refused (422 \`blocked_person\`). MCP: \`mark_person\`, \`my_people\`.

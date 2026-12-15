@@ -5,6 +5,7 @@
 // `answers` and `payments` rows the accounts and money parts write for them (docs/ARCHITECTURE.md,
 // "The database is the meeting point"). The only payments it changes are payer = 'ai' rows: to record a
 // proof the AI sent, and to hand our server the pay of an answer the AI no longer waits for.
+import { requireWithinLimits } from './limits.ts';
 import { PAY, payLineMost } from '../coin.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +49,7 @@ import { isBlockedBy, workersForHandles } from '../accounts/people.ts';
 import { finishIfDone, requireTextTasks } from './work.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
-import { feesPaid, grantBalance, isPrepaid, prepaidAnswers, requireBalanceFor, setPrepaid } from './prepaid.ts';
+import { feesPaid, grantBalance, isPrepaid, prepaidAnswers, questionHold, requireBalanceFor, setPrepaid } from './prepaid.ts';
 import { basePay, claimMsOf, mostCostPerPerson, mostPerPerson, parseJobSpec } from '../accounts/job-spec.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -602,6 +603,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   // A panel vote pays every place, never more: exactly its places are held (not a majority question's most).
   const mostPeople = plan.confidence || input.answerType === 'text' ? plan.maxWorkers : input.panel ? input.workers : null;
   if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, mostPeople, input.answerType, hold);
+  const most = hold ?? questionHold(price + fee, input.workers, mostPeople, input.answerType);
+  requireWithinLimits(aiClientId, most, most);
   db
     .prepare(
       `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m, need_confidence, max_workers, answers_wanted, idempotency_key, fee)

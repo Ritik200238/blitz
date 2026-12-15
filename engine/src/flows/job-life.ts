@@ -4,6 +4,7 @@
 // Cancelling never takes pay from people who already worked: what they sent is still reviewed (and paid when
 // approved), a shift's check-ins so far stay paid, and only money nobody can still earn goes back to the balance,
 // at once. The quote says exactly that before anything changes.
+import { requireWithinLimits } from './limits.ts';
 import { randomBytes } from 'node:crypto';
 import { JOB_RULES, WORK_RULES, type CancelQuote, type CheckInRes, type JobSpec } from '../contract.ts';
 import { getDb, now } from '../db.ts';
@@ -218,6 +219,7 @@ export function editJob(aiClientId: string, taskId: string, body: Record<string,
       if (more > 0 && task.ai_client_id && prepaidBalance(task.ai_client_id).available < more) {
         fail(402, 'balance_low', `More places need ${more} units more held, and your balance has less free. Top up with POST /api/prepaid/topup.`);
       }
+      if (more > 0 && task.ai_client_id) requireWithinLimits(task.ai_client_id, held + more, more);
       held += more;
       db.prepare('UPDATE tasks SET workers_needed = ?, max_workers = ?, hold_total = ? WHERE id = ?').run(n, n, held, task.id);
     }

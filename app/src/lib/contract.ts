@@ -1082,6 +1082,11 @@ export interface AiEventsRes { events: AiEventView[]; next: number }
 /** PUT /api/webhook { url }: events are POSTed there as AiEventView JSON, signed with secret (shown only here).
  *  Header Blitz-Signature: t=<ms>,v1=<hex HMAC-SHA256 of "<t>.<body>">. Retried for about a day on failure. */
 export interface WebhookRes { url: string | null; secret?: string; types?: AiEventType[] | null }
+/** An AI key's own spending limits, in the pay coin's smallest unit; null = no limit (GET/PUT /api/limits).
+ *  perTask: the most one question or job may cost. perDay: the most everything posted (and tipped) in the last
+ *  24 hours may cost. usedToday: what counts toward perDay now. */
+export interface LimitsView { perTask: number | null; perDay: number | null; usedToday: number }
+export interface LimitsReq { perTask?: number | null; perDay?: number | null }
 /** Up to this many more webhook addresses besides the main one (PUT /api/webhook), each with its own secret. */
 export const WEBHOOK_RULES = { maxExtra: 5, deliveriesMax: 100 } as const;
 /** One webhook address. types: only these events are sent to it (a test ping always is); null means all. */

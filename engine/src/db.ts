@@ -116,6 +116,9 @@ function upgrade(d: Database.Database): void {
   // More webhook addresses for one AI key, each with an event filter, and each event's sends to them (events-feed.ts).
   // The main address stays on ai_clients (webhook_url) with its sends on ai_events, as before.
   add('ai_clients', 'webhook_types', 'TEXT');
+  // An AI key's own spending limits (flows/limits.ts): null = none.
+  add('ai_clients', 'limit_per_task', 'INTEGER');
+  add('ai_clients', 'limit_per_day', 'INTEGER');
   d.exec(`CREATE TABLE IF NOT EXISTS webhooks (
     id TEXT PRIMARY KEY,
     ai_client_id TEXT NOT NULL,

@@ -41,6 +41,39 @@ export interface WrittenTask {
   near?: { lat: number; lng: number; radiusM: number };
 }
 
+/** A panel vote: people pick between options (no right answer); every vote is paid as it is cast. */
+export interface PanelVote {
+  question: string;
+  context?: string;
+  /** 2 to 6 options. */
+  options: string[];
+  /** A link per option people open before choosing (https to a public site), or null; same order as options. */
+  optionLinks?: (string | null)[];
+  /** Pay per vote, in the pay coin's smallest unit (at least the server's least for a choice question). */
+  pay: number;
+  /** People on the panel (2-25, default 5). */
+  people?: number;
+  /** Each person may add a short reason. */
+  askReason?: boolean;
+  /** End as soon as the votes still to come could not change the winner. */
+  stopWhenClear?: boolean;
+  /** How long people can vote, in seconds (30 to 1800; 1800 if not given). */
+  deadlineSeconds?: number;
+  language?: string;
+  idempotencyKey?: string;
+}
+/** Where a panel vote stands. votes and reasons: same order; a reason is a person's words (information only). */
+export interface PanelResult {
+  state: 'waiting' | 'settled' | 'expired';
+  votes: number[];
+  reasons: (string | null)[];
+  /** Waiting: how many votes are in, and how many places there are. */
+  votesIn: number;
+  places: number | null;
+  paid: number;
+  receipts: string[];
+}
+
 /** A question a person answers when applying, or with their work (proof.questions). */
 export interface JobQuestion { id?: string; label: string; type: 'text' | 'yes_no' | 'choice'; options?: string[]; required?: boolean }
 /** A bonus: amount is per unit, in the pay coin's smallest unit; all units of one bonus are paid together. */
@@ -308,6 +341,44 @@ export class WorkClient {
     return this.result('POST', '', body, [200, 202], (j) =>
       isId(j.taskId) && isNum(j.price) && isNum(j.workers) ? { taskId: j.taskId, price: j.price, people: j.workers } : null,
     );
+  }
+
+  /** Posts a panel vote. Every place is held from the prepaid balance; each vote is paid the moment it is cast. */
+  postPanel(v: PanelVote): Promise<WorkResult<{ taskId: string; price: number; people: number }>> {
+    const body: Record<string, unknown> = { question: v.question, answerType: 'choice', options: v.options, maxPrice: v.pay, panel: true, workers: v.people ?? 5 };
+    if (v.context !== undefined) body.context = v.context;
+    if (v.optionLinks !== undefined) body.optionLinks = v.optionLinks;
+    if (v.askReason) body.askReason = true;
+    if (v.stopWhenClear) body.stopWhenClear = true;
+    if (v.deadlineSeconds !== undefined) body.deadlineSeconds = v.deadlineSeconds;
+    if (v.language !== undefined) body.language = v.language;
+    if (v.idempotencyKey !== undefined) body.idempotencyKey = v.idempotencyKey;
+    return this.result('POST', '', body, [200, 202], (j) =>
+      isId(j.taskId) && isNum(j.price) && isNum(j.workers) ? { taskId: j.taskId, price: j.price, people: j.workers } : null,
+    );
+  }
+
+  /** The votes so far (once the vote ends), with each person's reason. */
+  panel(taskId: string): Promise<WorkResult<PanelResult>> {
+    if (!isId(taskId)) return Promise.resolve({ ok: false, error: 'bad_task_id', status: 0 });
+    return this.result('GET', `/${taskId}`, undefined, [200, 202, 410], (j) => {
+      if (j.status === 'waiting') {
+        return isNum(j.answers) ? { state: 'waiting', votes: [], reasons: [], votesIn: j.answers, places: isNum(j.needed) ? j.needed : null, paid: 0, receipts: [] } : null;
+      }
+      if (j.status === 'expired') return { state: 'expired', votes: [], reasons: [], votesIn: 0, places: null, paid: 0, receipts: [] };
+      if (j.status !== 'settled' || !Array.isArray(j.answers) || !Array.isArray(j.receipts)) return null;
+      const votes = j.answers.filter((a): a is number => Number.isSafeInteger(a) && (a as number) >= 0);
+      const reasons = Array.isArray(j.reasons) ? j.reasons.map((r) => (typeof r === 'string' ? cleanPersonText(r, 200) : null)) : votes.map(() => null);
+      return {
+        state: 'settled',
+        votes,
+        reasons,
+        votesIn: votes.length,
+        places: null,
+        paid: isNum(j.paid) ? j.paid : 0,
+        receipts: j.receipts.filter(isId),
+      };
+    });
   }
 
   /** What people wrote so far (newest first) and who applied. */

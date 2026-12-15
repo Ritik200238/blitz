@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { MyQuestionView, MyQuestionsRes, PrepaidMoveView, PrepaidRes } from '@/lib/contract';
-import { JOB_PRESET_NAMES, LANGUAGES } from '@/lib/contract';
+import { BALANCE_LOW_TASKS, COINS, JOB_PRESET_NAMES, LANGUAGES } from '@/lib/contract';
 import { answerText } from '@/lib/format';
 import { SiteHeader } from '@/components/site-header';
 import { LocalTime } from '@/components/local-time';
@@ -147,6 +147,9 @@ export default function MyQuestionsPage() {
                 <p className="text-sm text-ink-2">
                   free to spend{balance.held > 0 && <> · <Money units={balance.held} rate={null} coin={balance.coin} unit="short" /> held for questions still running</>}
                 </p>
+                {balance.available < BALANCE_LOW_TASKS * COINS[balance.coin].prices.text && (
+                  <p className="mt-2 text-sm font-semibold text-bad">Running low: less than {BALANCE_LOW_TASKS} written tasks&apos; worth is free. To keep asking, top up: <code>POST /api/prepaid/topup</code> gives one invoice to pay from any Fiber wallet.</p>
+                )}
                 {balance.moves.length > 0 && (
                   <details className="mt-3">
                     <summary className="hit cursor-pointer text-sm font-semibold">Every change to the balance</summary>

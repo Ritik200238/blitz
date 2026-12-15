@@ -348,6 +348,10 @@ describe('applications', () => {
 
     const app1 = (await work(ai, t)).applications[0];
     expect(app1).toMatchObject({ state: 'waiting', untrusted: true, pitch: expect.stringContaining('market') });
+    // What our records say about them, to pick by: a new person, no stars, not a favourite yet.
+    expect(app1.profile).toEqual({ levelName: expect.any(String), paidAnswers: 0, writtenApproved: 0, rating: null, favourite: false });
+    await call('PUT', `/people/${app1.person}/mark`, ai.headers, { mark: 'favourite' });
+    expect((await work(ai, t)).applications[0].profile.favourite).toBe(true);
     const ok = await call('POST', `/ask/${t}/applications/${app1.applicationId}`, ai.headers, { decision: 'accept' });
     expect(await ok.json()).toMatchObject({ state: 'accepted' });
     expect((await workerGet(w, '/work')).work[0].state).toBe('accepted');

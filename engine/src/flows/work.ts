@@ -26,7 +26,7 @@ import { logEvent } from '../events.ts';
 import { fail, type WorkerRow } from '../session.ts';
 import { newId, parseJson } from '../util.ts';
 import { createPayment } from '../accounts/pay.ts';
-import { handleOf, isBlockedBy } from '../accounts/people.ts';
+import { applicantProfile, handleOf, isBlockedBy } from '../accounts/people.ts';
 import { photoForAnswer } from '../accounts/photos.ts';
 import { placeOf, requireNear } from '../accounts/position.ts';
 import { PHOTO_CLAIM_MS } from '../accounts/tasks.ts';
@@ -295,6 +295,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
       state: r.state as ApplicationView['state'],
       at: r.at,
       ...(r.answers ? { answers: parseJson<JobAnswers>(r.answers) ?? {} } : {}),
+      profile: applicantProfile(aiClientId, r.worker_id),
     }),
   );
   if (!job) return { seats: task.workers_needed, submissions, applications };

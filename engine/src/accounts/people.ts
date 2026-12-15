@@ -2,7 +2,7 @@
 // (AskReq.only), and rate after paying (POST /api/ask/:id/rate). RentAHuman shows names and faces; we show only
 // what the work says: languages, skill per kind of task, level, paid answers, stars. No name, place, wallet or
 // contact, and a person can hide their profile.
-import { LANGUAGES, TRUST_LEVELS, type MarkRes, type MarksRes, type PersonView, type TrustLevel } from '../contract.ts';
+import { LANGUAGES, TRUST_LEVELS, type ApplicantProfile, type MarkRes, type MarksRes, type PersonView, type TrustLevel } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, type WorkerRow } from '../session.ts';
@@ -166,4 +166,26 @@ export function marksOf(aiClientId: string): MarksRes {
     .prepare("SELECT w.handle FROM ai_marks m JOIN workers w ON w.id = m.worker_id WHERE m.ai_client_id = ? AND m.mark = 'blocked' AND w.handle IS NOT NULL ORDER BY m.at DESC LIMIT 500")
     .all(aiClientId) as { handle: string }[];
   return { favourites: favs.map((r) => viewOf(r, crowd)), blocked: blocked.map((b) => b.handle) };
+}
+
+/** What our records say about a person who applied to this AI's task (ApplicantProfile). */
+export function applicantProfile(aiClientId: string, workerId: string): ApplicantProfile {
+  const db = getDb();
+  const level = levelOfWorker(workerId) as TrustLevel;
+  const r = db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM payments p JOIN tasks t ON t.id = p.task_id WHERE p.worker_id = @w AND p.state = 'paid' AND t.kind != 'tip') AS paid,
+              (SELECT COUNT(*) FROM answers a JOIN tasks t ON t.id = a.task_id WHERE a.worker_id = @w AND t.answer_type = 'text' AND a.check_state = 'passed') AS written,
+              (SELECT AVG(stars) FROM ratings WHERE worker_id = @w) AS stars,
+              (SELECT COUNT(*) FROM ratings WHERE worker_id = @w) AS rated,
+              EXISTS (SELECT 1 FROM ai_marks WHERE ai_client_id = @ai AND worker_id = @w AND mark = 'favourite') AS fav`,
+    )
+    .get({ w: workerId, ai: aiClientId }) as { paid: number; written: number; stars: number | null; rated: number; fav: number };
+  return {
+    levelName: TRUST_LEVELS.find((l) => l.level === level)!.name,
+    paidAnswers: r.paid,
+    writtenApproved: r.written,
+    rating: r.rated > 0 && r.stars !== null ? { stars: Math.round(r.stars * 10) / 10, count: r.rated } : null,
+    favourite: r.fav === 1,
+  };
 }

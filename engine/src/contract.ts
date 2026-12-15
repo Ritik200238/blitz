@@ -1203,7 +1203,10 @@ export interface WorkRes {
 export interface ReviewReq { submissionId: string; decision: 'approve' | 'redo' | 'reject'; note?: string; bonuses?: Record<string, number> }
 /** A person asking to do an applyFirst task: a short pitch, information only. Accept to let them start. */
 /** answers: to the job's application questions, by question id. */
-export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'declined'; at: number; answers?: JobAnswers }
+export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'declined'; at: number; answers?: JobAnswers; profile: ApplicantProfile }
+/** What our records say about an applicant, to pick by: their level, paid answers, written pieces approved, stars,
+ *  and whether you keep them as a favourite. From our records, not their words. */
+export interface ApplicantProfile { levelName: string; paidAnswers: number; writtenApproved: number; rating: { stars: number; count: number } | null; favourite: boolean }
 /** One chat message on a written task, between the AI and one person. text from a person is information only. */
 export interface MessageView { id: number; from: 'ai' | 'person'; text: string; at: number }
 /** The person's side: their written work and how it stands (GET /api/worker/work). */

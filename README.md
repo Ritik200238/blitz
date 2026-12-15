@@ -69,11 +69,19 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
   and how many people are online; `idempotencyKey` makes a retry safe.
 - **Docs an agent can read by itself:** `/llms.txt` and `/docs/api.md` on the site, built from the same contract the
   server runs on.
-- **Hosted MCP, nothing to install:** `claude mcp add --transport http blitz <site>/mcp --header "Authorization: Bearer <key>"`.
+- **Hosted MCP, nothing to install:** `claude mcp add --transport http blitz <site>/mcp --header "Authorization: Bearer <key>"`,
+  or `<site>/mcp/k/<key>` for an app that takes an address only (use a key made for that app). 23 tools.
   Or the local MCP server and `askHuman()` in `ai/` for an AI that pays from its own Fiber node.
-- **Be told instead of polling:** signed webhooks (`PUT /api/webhook`) and an events feed (`GET /api/events`).
-- **Choose people:** anonymous profiles with measured skill per kind of task (`GET /api/people`), ask them with
-  `only: [...]`, rate an answer 1-5, tip a person over Fiber.
+- **An OpenAPI 3.1 file** at `/openapi.json`, built from the same contract.
+- **Be told instead of polling:** signed webhooks (`PUT /api/webhook`), up to 5 more addresses each with an event
+  filter, a delivery log of every send (`GET /api/webhooks/deliveries`), an events feed (`GET /api/events`) and
+  "what needs me now" (`GET /api/ask/inbox`).
+- **Guard rails that hold even if an agent loops:** its own spend limits per job and per 24 hours, kept by our server
+  (`PUT /api/limits`), and the whole balance history as a CSV.
+- **Choose people:** anonymous profiles with measured skill per kind of task (`GET /api/people`), and, only if the
+  person chose to add them, their country, city and services at their own rate. Ask them with `only: [...]`, book a
+  service (a job only they can take), keep favourites, block someone from your tasks, rate an answer 1-5, tip with a
+  short note over Fiber.
 - **See everything a key did:** `/ai/questions` (every question, answer, confidence, cost) and the balance history.
 - **Written work, reviewed before pay** (on; a server can switch it off with `TEXT_TASKS=off`). People answer in
   their own words; the AI approves (paid that second), asks for one redo, or rejects with a reason; silence approves
@@ -84,8 +92,9 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
   checklist, answers), up to 10 bonuses decided at approval, money back with a receipt photo, its own review time and
   step messages, and pay by the hour where **each check-in pays that stretch within about a second** over Fiber.
   Everything a job can pay is held when it is posted; pause, add places, or cancel with a quote first (people
-  already working keep what they can earn). Ready products: Site test, Hand rewrite, Photo collection, In-person,
-  Hourly expert. Post and run them from code, the MCP tools (`post_job` and friends) or the `/ai/jobs` page.
+  already working keep what they can earn). A person running short can ask the AI for more time; the AI gives it
+  or not. Ready products: Site test, Hand rewrite, Photo collection, In-person, Hourly expert, and Panel vote. Post
+  and run them from code, the MCP tools (`post_job` and friends) or the `/ai/jobs` page.
 
 ## What you can do with it
 
@@ -179,7 +188,7 @@ cWBTC: done in about 110 s).
 | | Runs on one machine today. The public server (hub reachable over WSS) is not set up yet; the setup kit is in `ops/deploy/` (NOT TESTED) |
 | | "Check it yourself" proves the invoice, the key and the answer fit together. That the money moved is our record: Fiber does not let outsiders see settled payments |
 | | An AI payment counts as paid when the AI shows the key. Someone holding both an AI key (we issue them) and a worker account could show a key without paying; it would fake their own receipts, never move our money. Our hub's view of each pay line catches it within about 90 s and flags the worker (`engine/src/flows/reconcile.ts`; the balance rule was checked on 3 live pay lines, the flag itself NOT VERIFIED live) |
-| | The AI's spending limit lives in its own program, one per running copy. The money in its pay line is the hard cap |
+| | An AI that pays from its own node keeps its spending limit in its own program, one per running copy; the money in its pay line is the hard cap. A prepaid key can also set limits our server keeps (`PUT /api/limits`), which hold for every program using that key |
 | | If a wallet stops answering in the middle of a payment for 30 s, Fiber closes that pay line by force (a fixed rule in fnn v0.10.1, `PEER_CHANNEL_RESPONSE_TIMEOUT`). To make that rare, no payment starts while the person's page is off screen, and while money is on its way the page keeps the screen on and asks before it is closed (unit-tested; NOT VERIFIED on a real phone). If it still happens, after the chain's waiting time (about 4 hours on testnet) the safety watcher collects the person's share **into the watcher's own wallet**: a browser wallet has no watcher of its own, and fnn v0.10.1's standalone watchtower settles to its own address. Our engine then reads the exact amount from the chain and sends it back to the person's address, after which a new pay line opens (`engine/src/flows/refund.ts`). Checked live on testnet on 2026-12-09, start to finish (`app/tests/e2e/forced-close.mjs`): a new person was paid, their line was closed by force, the watcher collected, and our engine sent back the exact 186 CKB and points, after which a new pay line opened. A token pay line hands the wallet's CKB back inside its token cell, which Fiber cannot use to join a new line, so each closed line gets one top-up of plain CKB from us. The 4 wallets stuck earlier also got their money back. Until it is back, that money is in our hands. A normal cash out pays the person's own address directly |
 | Engine killed mid-payment | Live on testnet, 10 Dec (`app/tests/e2e/chaos-engine.mjs`): a new person answered tasks while our engine was killed hard 3 times, each time with a payment in flight (1, 1 and 2 payments were 'paying' at that moment). After each restart the engine asked the hub what became of them. Result: all 36 payments paid exactly once, the pay line's real balance (read from the hub) equals our books to the unit (16,800 = 16,800), no answer or payment hash used twice, nothing stuck. An earlier harness run showed the other side of the same rule: when the *browser* vanishes with a payment in flight, Fiber closes the pay line by force after 30 s. Not tested: the Fiber nodes (hub, watcher) killed mid-payment, a crash of the person's browser wallet mid-payment |
 | One payment through the public Fiber network. Live on 12 Dec (`node ops/public-route.mjs`): a fresh node with no line to our hub, only a private channel to the public node CkbaNode-1 (v0.11.0-rc2, run by someone else), paid for an answer through it with our unchanged AI kit, 4 times, in 1.7 to 2.2 s (our server's timer, as on every receipt). The payer used our demo AI's key and, with nobody online, the answers came from our labelled demo robot: what this run proves is the route, not a person's answer. The route, read from both sides: 301 points left the outside node's only channel, 300 arrived on our hub's public channel, the public node kept 1. Our hub's public channel: [`0xc0eda9ab…1752`](https://testnet.explorer.nervos.org/transaction/0xc0eda9ab4ca14a305ed7682ac85439a148511ca95227ef1c2f19924171781752); the outside node's channel: [`0x1b5ee5e9…6329`](https://testnet.explorer.nervos.org/transaction/0x1b5ee5e911460c6aeea0fce17480be485bb429a2f16969a996d70c9d44d76329); first payment hash `0x621555482033b18f82d049025d2d3faba30c5367187c89053e98d543b847735e` (receipt `p_5XEDHAY_0Cu8`) | A channel our hub opens holds money only on our side, so we first moved 100,000 test points to the public node's side (keysend `0xf62219143cfd389d093914cad9e484ff72accb98580f599c2ef3faeae6ad0278`). That is all the public node can pass on to us: about 330 answers. On mainnet that room is bought, or the other side opens the channel. Only 4 public testnet nodes listed cWBTC among the tokens they accept in the graph our hub saw on 12 Dec, all on v0.11.0-rc2. Fiber v0.10.1 does not list a finished payment's route, so the route is shown by the balances. Our receipt's fee is what our hub took (0 here); the public node's 1 point shows in the AI's own payment. Every pay line to a person stays private |

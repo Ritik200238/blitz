@@ -161,7 +161,7 @@ export function openApi(origin: string): Obj {
       '/api/ask/{taskId}/tip': {
         post: op('Tip the person behind a paid answer (prepaid keys)', {
           parameters: [TASK],
-          requestBody: body({ type: 'object', required: ['receiptId', 'amount'], properties: { receiptId: { type: 'string' }, amount: { type: 'integer' } } }),
+          requestBody: body({ type: 'object', required: ['receiptId', 'amount'], properties: { receiptId: { type: 'string' }, amount: { type: 'integer', minimum: 1 }, note: { type: 'string', maxLength: 200, description: 'A thank-you the person sees on the receipt.' } } }),
           responses: { 201: ok('{ tipId, amount, fee }') },
         }),
       },

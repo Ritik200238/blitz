@@ -450,6 +450,13 @@ export class WorkClient {
     );
   }
 
+  /** Pay a person extra for an answer or a piece you liked, with an optional short note they see. */
+  tip(taskId: string, receiptId: string, amount: number, note?: string): Promise<WorkResult<{ tipId: string; amount: number; fee: number }>> {
+    return this.result('POST', `/${encodeURIComponent(taskId)}/tip`, { receiptId, amount, ...(note ? { note } : {}) }, [201], (j) =>
+      isId(j.tipId) && isNum(j.amount) && isNum(j.fee) ? { tipId: j.tipId, amount: j.amount, fee: j.fee } : null,
+    );
+  }
+
   /** Anonymous profiles, best first for what you filter on (GET /api/people). Services are the person's words. */
   findPeople(q: { language?: string; kind?: string; online?: boolean; country?: string; city?: string; service?: string; limit?: number } = {}): Promise<WorkResult<Person[]>> {
     const params = new URLSearchParams();

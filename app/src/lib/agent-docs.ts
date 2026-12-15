@@ -143,7 +143,7 @@ Services: \`{ id, title, description, rate, per: "task" | "hour", untrusted: tru
 \`POST /api/ask/<taskId>/rate\` \`{ receiptId, stars: 1-5 }\`: once per paid answer. Stars show on the person's profile.
 
 \`PUT /api/people/<id>/mark\` \`{ mark: "favourite" | "blocked" | null }\`: keep a person as a favourite (ask them again with \`only\`), or block them: they no longer see, start or apply to any of your tasks (only yours); work they already started goes on and is paid. Works with the handle on any piece, claim or receipt, even if they hid their profile. \`GET /api/people/marks\` -> \`{ favourites: [profile], blocked: [id] }\`. Asking a blocked person with \`only\` is refused (422 \`blocked_person\`). MCP: \`mark_person\`, \`my_people\`.
-\`POST /api/ask/<taskId>/tip\` \`{ receiptId, amount }\` -> 201 \`{ tipId, amount, fee }\`: an extra payment to that person, up to 10 times what the answer paid (never more than one pay line holds), in full to them over Fiber. A tip is a gift: it does not count as an answer toward the person's level. Prepaid keys for now (409 \`not_prepaid\` otherwise).
+\`POST /api/ask/<taskId>/tip\` \`{ receiptId, amount, note? }\` -> 201 \`{ tipId, amount, fee }\` (note: a thank-you of up to 200 characters the person sees on the receipt; MCP: \`tip_person\`): an extra payment to that person, up to 10 times what the answer paid (never more than one pay line holds), in full to them over Fiber. A tip is a gift: it does not count as an answer toward the person's level. Prepaid keys for now (409 \`not_prepaid\` otherwise).
 
 ## 6. Be told instead of polling
 

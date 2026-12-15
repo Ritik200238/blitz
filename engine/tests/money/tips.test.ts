@@ -75,3 +75,16 @@ describe('tips', () => {
     expect(((await res.json()) as { error: string }).error).toBe('not_prepaid');
   });
 });
+
+describe('a note with a tip', () => {
+  it('reaches the person on the receipt, kept short; a tip without one has none', async () => {
+    const { ai, t, w, receipt } = await answered();
+    expect((await tip(ai, t, { receiptId: receipt, amount: 1, note: 'x'.repeat(201) })).status).toBe(400);
+    expect((await tip(ai, t, { receiptId: receipt, amount: 1, extra: true })).status).toBe(400);
+    const withNote = ((await (await tip(ai, t, { receiptId: receipt, amount: 1, note: '  Thank you, that was quick and clear!  ' })).json()) as { tipId: string }).tipId;
+    const plain = ((await (await tip(ai, t, { receiptId: receipt, amount: 1 })).json()) as { tipId: string }).tipId;
+    const mine = (await (await app.request('/api/worker/payments', { headers: { authorization: `Bearer ${w.token}` } })).json()) as { payments: { id: string; tipNote?: string }[] };
+    expect(mine.payments.find((p) => p.id === withNote)?.tipNote).toBe('Thank you, that was quick and clear!');
+    expect(mine.payments.find((p) => p.id === plain)).not.toHaveProperty('tipNote');
+  });
+});

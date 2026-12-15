@@ -5,7 +5,8 @@
 // special case. Prepaid keys only for now: the tip comes off the balance and our hub pays the person. An AI that
 // pays from its own node gets a clear 409 (NOT built yet: it would need a second invoice round for one answer).
 import { requireWithinLimits } from './limits.ts';
-import type { TipRes } from '../contract.ts';
+import { TIP_NOTE_MAX_CHARS, type TipRes } from '../contract.ts';
+import { shortText } from './jobs.ts';
 import { PAY, payLineMost } from '../coin.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -20,6 +21,8 @@ export const TIP_MAX_TIMES_PRICE = 10;
 
 export function tipAnswer(aiClientId: string, taskId: string, body: Record<string, unknown>): TipRes {
   const { receiptId, amount } = body;
+  for (const k of Object.keys(body)) if (!['receiptId', 'amount', 'note'].includes(k)) fail(400, 'unknown_field', `"${k.slice(0, 40)}" is not part of a tip.`);
+  const note = shortText(body.note, TIP_NOTE_MAX_CHARS, 'note', 'bad_note', true) ?? null;
   if (typeof receiptId !== 'string') return fail(400, 'bad_receipt', 'Send receiptId: one of the receipts of this question.');
   const db = getDb();
   const paid = db
@@ -49,9 +52,9 @@ export function tipAnswer(aiClientId: string, taskId: string, body: Record<strin
     }
     // 'answered' while the payment is made, so the balance is charged exactly as for an answer; then settled.
     db.prepare(
-      `INSERT INTO tasks (id, kind, question, answer_type, price, workers_needed, ai_client_id, state, created_at, coin, prepaid, fee, notified_state)
-       VALUES (?, 'tip', 'A tip from the AI', 'yes_no', ?, 1, ?, 'answered', ?, ?, 1, ?, 'settled')`,
-    ).run(id, amount, aiClientId, at, PAY.id, fee);
+      `INSERT INTO tasks (id, kind, question, context, answer_type, price, workers_needed, ai_client_id, state, created_at, coin, prepaid, fee, notified_state)
+       VALUES (?, 'tip', 'A tip from the AI', ?, 'yes_no', ?, 1, ?, 'answered', ?, ?, 1, ?, 'settled')`,
+    ).run(id, note, amount, aiClientId, at, PAY.id, fee);
     db.prepare(
       "INSERT INTO answers (id, task_id, worker_id, value, check_state, check_reason, started_at, submitted_at, duration_ms) VALUES (?, ?, ?, 'true', 'passed', 'tip', ?, ?, 0)",
     ).run(answerId, id, paid.worker_id, at, at);

@@ -530,6 +530,30 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
   );
 
   server.registerTool(
+    'tip_person',
+    {
+      title: 'Tip a person for good work',
+      description:
+        'Pay the person behind a paid answer or piece extra, in full to them over Fiber, from your prepaid balance: up to 10 times what it paid. receiptId: from ask_human (the end of a receipt link) or written_work. note: a short thank-you they see on the receipt. A tip is a gift: it does not raise their level.',
+      inputSchema: {
+        taskId: z.string().min(1).max(64),
+        receiptId: z.string().min(1).max(64),
+        amount: z.number().positive().describe('In whole coins.'),
+        note: z.string().trim().max(200).optional(),
+      },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      const amount = coins(a.amount, 'amount');
+      if (typeof amount !== 'string' && (amount === undefined || amount < 1)) return fail('amount is too small.');
+      if (typeof amount === 'string') return fail(amount);
+      const r = await work.tip(a.taskId, a.receiptId, amount!, a.note || undefined);
+      if (!r.ok) return fail(why(r));
+      return ok(`Tipped ${ckbText(r.value.amount)} (+ ${ckbText(r.value.fee)} fee). Receipt ${r.value.tipId}.`);
+    },
+  );
+
+  server.registerTool(
     'find_people',
     {
       title: 'Find people to ask or book',

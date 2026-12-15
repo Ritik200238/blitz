@@ -254,6 +254,12 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
                   On the job “{p.forJob}”
                 </p>
               )}
+              {p.tipNote && (
+                <>
+                  <p className="mt-3 text-sm font-semibold text-ink-3">The AI&apos;s note</p>
+                  <blockquote dir="auto" className="mt-1 break-words border-l-4 border-line-strong pl-3 leading-7">{p.tipNote}</blockquote>
+                </>
+              )}
             </>
           ) : (
           <>

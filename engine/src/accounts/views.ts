@@ -181,6 +181,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
 
 interface PaymentJoinRow {
   id: string;
+  task_context: string | null;
   coin: string;
   task_id: string;
   answer_id: string;
@@ -222,7 +223,7 @@ const PAYMENT_JOIN = `
          CASE WHEN t.prepaid = 1 THEN (SELECT NULLIF(m.amount - p.amount, 0) FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend')
               ELSE p.fee END AS fee,
          p.payer, p.state, p.payment_hash, p.pay_ms, p.created_at, p.paid_at,
-         t.question, t.answer_type, t.options, t.ai_guess,
+         t.question, t.answer_type, t.options, t.ai_guess, t.context AS task_context,
          t.need_confidence, t.max_workers, t.confidence, t.confidence_reached, t.confidence_steps, a.skill_used,
          a.value, a.check_reason, a.duration_ms, t.kind AS task_kind, t.prepaid AS task_prepaid, t.item,
          (SELECT j.question FROM tasks j WHERE j.id = t.parent_task_id) AS for_job,
@@ -298,6 +299,7 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
       return sure && { ...sure, skill: r.skill_used };
     })(),
     ...(r.item !== null && r.for_job !== null ? { forJob: r.for_job } : {}),
+    ...(r.task_kind === 'tip' && r.item === null && r.task_context ? { tipNote: r.task_context } : {}),
   };
 }
 

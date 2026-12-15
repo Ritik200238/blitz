@@ -118,6 +118,7 @@ export function ReceiptsList() {
                   <span className="min-w-0">
                     <span dir="auto" className="block break-words font-semibold">{p.question}</span>
                     {p.forJob && <span dir="auto" className="mt-0.5 block break-words text-sm text-ink-2">for the job “{p.forJob}”</span>}
+                    {p.tipNote && <span dir="auto" className="mt-0.5 block break-words text-sm text-ink-2">“{p.tipNote}”</span>}
                     <span className="mt-1 flex flex-wrap items-center gap-x-4 text-sm text-ink-2">
                       {!EXTRA.has(p.basis) && <span>{p.answerType === 'text' ? `Written work, ${p.textChars ?? 0} characters` : `Answer: ${answerText(p.answer, p.answerType, p.options)}`}</span>}
                       {p.paidAt !== null && <LocalTime ms={p.paidAt} style="short" />}

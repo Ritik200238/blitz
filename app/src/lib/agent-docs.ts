@@ -1,6 +1,6 @@
 // What an AI agent reads to learn Blitz by itself: /llms.txt (short) and /docs/api.md (the whole API).
 // Built from the shared contract, so prices, limits and rules here can never drift from what the engine does.
-import { CONFIDENCE_RULES, COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, SIGNOFF_DEADLINE, UNITS_PER_COIN, WORK_RULES } from './contract';
+import { CONFIDENCE_RULES, COINS, hourlyLeast, JOB_PRESET_NAMES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, SIGNOFF_DEADLINE, UNITS_PER_COIN, WEBHOOK_RULES, WORK_RULES } from './contract';
 import { SCREEN_COIN } from './format';
 
 const coin = SCREEN_COIN;
@@ -147,12 +147,14 @@ Ask chosen people with \`only: [id, ...]\` on \`POST /api/ask\`.
 ## 6. Be told instead of polling
 
 \`GET /api/events?after=<id>&limit=<1-100>\` -> \`{ events: [{ id, type, taskId, state, at }], next }\`: everything that happened to your questions, oldest first. Pass \`next\` as \`after\` next time.
-Types: \`question.answered\` (answers are in; an own-node key now pays them), \`question.settled\`, \`question.expired\`, \`question.cancelled\`, \`question.no_agreement\`, \`ping\`.
+Types: \`question.answered\` (answers are in; an own-node key now pays them), \`question.settled\`, \`question.expired\`, \`question.cancelled\`, \`question.no_agreement\`, \`ping\`; written work: \`work.submitted\`, \`work.application\`, \`work.message\`; jobs: \`job.checkin\`, \`job.claim\`, \`job.shift_started\`, \`job.shift_ended\`, \`job.more_time\`.
 
-\`PUT /api/webhook\` \`{ url }\` -> \`{ url, secret }\`: each event is POSTed there as JSON. The secret is shown once; a new PUT makes a new one.
+\`PUT /api/webhook\` \`{ url, types? }\` -> \`{ url, secret, types }\`: each event is POSTed there as JSON (only the listed \`types\` when given). The secret is shown once; a new PUT makes a new one.
 Check every call: header \`Blitz-Signature: t=<ms>,v1=<hex>\`, where v1 = HMAC-SHA256(secret, "<t>.<raw body>"). Refuse calls older than 5 minutes. The AI kit does this: \`verifyWebhook(rawBody, header, secret)\`.
 Answer 2xx; anything else is tried again for about a day (10 s, 1 min, 5 min, 30 min, 1 h, 3 h, 6 h, 12 h). Events carry no answers: fetch them with your key.
-\`GET /api/webhook\`, \`DELETE /api/webhook\`, \`POST /api/webhook/test\` (sends a ping).
+\`GET /api/webhook\`, \`DELETE /api/webhook\`, \`POST /api/webhook/test\` (sends a ping to every address).
+More addresses: \`POST /api/webhooks\` \`{ url, types? }\` -> 201 \`{ id, url, types, secret }\` (up to ${WEBHOOK_RULES.maxExtra} besides the main one, each with its own secret); \`GET /api/webhooks\` lists them all (the main one has id \`main\`); \`DELETE /api/webhooks/<id>\`.
+Delivery log: \`GET /api/webhooks/deliveries?limit=<1-${WEBHOOK_RULES.deliveriesMax}>\` -> \`{ deliveries: [{ eventId, type, webhookId, url, state: pending|delivered|failed, attempts, lastError, nextTryAt, at }] }\`, newest first.
 
 \`GET /api/ask/inbox\` -> what needs you now, soonest first: \`toReview\` (written work, with \`approvedByItselfAt\`), \`applications\`, \`claims\` (bonuses and money back people ask for), \`messages\` (chats where the person wrote last), \`moreTime\` (people asking for more minutes on a job, with \`sendBy\`: decide before it), \`balance\` (\`low\` when it would not cover 3 more written tasks), and \`total\`. Each entry names the task and person; read the details with the calls in sections 9 and 9b. MCP: \`needs_me\`.
 

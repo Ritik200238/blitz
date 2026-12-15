@@ -1,7 +1,7 @@
 // The API an AI uses, as an OpenAPI 3.1 document (GET /openapi.json). Built from the same contract the engine
 // uses, so limits and names cannot drift from the server. It covers the calls an AI key makes; /llms.txt and
 // /docs/api.md explain the flows (the 402 pay step, written work, jobs) in words.
-import { CONFIDENCE_RULES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, WORK_RULES } from './contract';
+import { AI_EVENT_TYPES, CONFIDENCE_RULES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, WEBHOOK_RULES, WORK_RULES } from './contract';
 
 type Obj = Record<string, unknown>;
 
@@ -11,6 +11,8 @@ const ok = (description: string, schema: Obj = { type: 'object' }) => ({ descrip
 const id = (name: string, description: string) => ({ name, in: 'path', required: true, description, schema: { type: 'string' } });
 const body = (schema: Obj, required = true) => ({ required, content: json(schema) });
 const TASK = id('taskId', 'The task id from POST /api/ask.');
+/** A webhook address with an optional event filter. */
+const HOOK = { type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' }, types: { type: 'array', items: { enum: [...AI_EVENT_TYPES] }, description: 'Only these events (a test ping always goes). Leave out for all.' } } };
 /** Every refusal: one shape, with a plain message and what to do about it. */
 const ERRORS = { default: { description: 'A refusal: { error, message, fix? }.', content: json(ref('Error')) } };
 
@@ -194,11 +196,22 @@ export function openApi(origin: string): Obj {
         }),
       },
       '/api/webhook': {
-        get: op('Your webhook address', { responses: { 200: ok('{ url }') } }),
-        put: op('Set a webhook address; each event is signed', { requestBody: body({ type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' } } }), responses: { 200: ok('{ url, secret }') } }),
-        delete: op('Remove the webhook', { responses: { 200: ok('{ url: null }') } }),
+        get: op('Your main webhook address', { responses: { 200: ok('{ url, types }') } }),
+        put: op('Set the main webhook address; each event is signed', { requestBody: body(HOOK), responses: { 200: ok('{ url, secret, types }') } }),
+        delete: op('Remove the main webhook', { responses: { 200: ok('{ url: null }') } }),
       },
-      '/api/webhook/test': { post: op('Send a test event to your webhook', { responses: { 202: ok('{ id }: the test event, sent like any other.') } }) },
+      '/api/webhook/test': { post: op('Send a test event to every webhook address', { responses: { 202: ok('{ id }: the test event, sent like any other.') } }) },
+      '/api/webhooks': {
+        get: op('Every webhook address: the main one (id "main") and the extra ones', { responses: { 200: ok('{ webhooks: [{ id, url, types, main, createdAt }] }') } }),
+        post: op(`Add one more webhook address (up to ${WEBHOOK_RULES.maxExtra}), with its own secret`, { requestBody: body(HOOK), responses: { 201: ok('{ id, url, types, main, createdAt, secret }: the secret is shown once.') } }),
+      },
+      '/api/webhooks/{webhookId}': { delete: op('Remove a webhook address', { parameters: [id('webhookId', 'From GET /api/webhooks.')], responses: { 200: ok('{ webhooks }') } }) },
+      '/api/webhooks/deliveries': {
+        get: op('The latest tries to send events to your addresses, newest first', {
+          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: WEBHOOK_RULES.deliveriesMax } }],
+          responses: { 200: ok('{ deliveries: [{ eventId, type, webhookId, url, state, attempts, lastError, nextTryAt, at }] }') },
+        }),
+      },
       '/api/receipts/{paymentId}': {
         get: {
           summary: 'A public receipt with its proof (no key): check it in a browser at /receipt/{paymentId}.',

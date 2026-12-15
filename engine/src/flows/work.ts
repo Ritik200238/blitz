@@ -12,6 +12,12 @@
 //   - prepaid keys only: the pay is held from the balance while the AI reads, which is what makes review before
 //     pay possible. (An AI paying from its own node unlocks an answer by paying; it cannot read first.)
 import { picksOf } from './job-photos.ts';
+import { repeatView } from './repeat.ts';
+
+const repeatPart = (aiClientId: string, taskId: string) => {
+  const r = repeatView(aiClientId, taskId);
+  return r ? { repeat: r } : {};
+};
 import {
   WORK_RULES,
   type ApplicationView,
@@ -305,7 +311,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
       .prepare("SELECT worker_id, started_at - extended_ms AS started_at FROM answers WHERE task_id = ? AND check_state = 'started' AND shift_ended_at IS NULL AND started_at > ? ORDER BY started_at")
       .all(taskId, now() - claimMs(task)) as { worker_id: string; started_at: number }[]
   ).map((r) => ({ person: handleOf(r.worker_id), startedAt: r.started_at, shift: job.pay?.type === 'hourly' }));
-  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1, working, moreTime: moreTimeOf(taskId), photoPicks: picksOf(taskId) };
+  return { seats: task.workers_needed, submissions, applications, checkIns: checkInsOf(taskId, null), claims: claimsOf(taskId, null), paused: task.paused === 1, working, moreTime: moreTimeOf(taskId), photoPicks: picksOf(taskId), ...repeatPart(aiClientId, taskId) };
 }
 
 /**

@@ -1080,6 +1080,8 @@ export const AI_EVENT_TYPES = [
   'job.more_time',
   // A prepaid key's free balance fell under BALANCE_LOW_TASKS written tasks' worth (once, until it is back above).
   'balance.low',
+  // A repeating job: the next run was posted (taskId: the new run), or it could not be (taskId: the last run).
+  'job.repeated', 'job.repeat_skipped',
 ] as const;
 /** A prepaid balance counts as low under this many written tasks' worth free (inbox, the balance.low event). */
 export const BALANCE_LOW_TASKS = 3;
@@ -1209,7 +1211,15 @@ export interface WorkRes {
   moreTime?: MoreTimeView[];
   /** Your keep/drop marks on the job's photos, by SHA-256 (PUT /api/ask/:id/photos/:sha/pick). */
   photoPicks?: Record<string, PhotoPick>;
+  /** A repeating job's series (REPEAT_RULES). */
+  repeat?: RepeatView;
 }
+/** A job that runs again by itself: send repeat: { everyDays, monthlyMax? } with a job in POST /api/ask. Each run is a
+ *  fresh copy, held when it is posted. monthlyMax (units): the most the series may hold in any 30 days, the first run
+ *  included; a run that would pass it is skipped. Stop with DELETE /api/ask/:id/repeat. */
+export const REPEAT_RULES = { everyDays: { min: 1, max: 30 } } as const;
+export interface RepeatReq { everyDays: number; monthlyMax?: number }
+export interface RepeatView { seriesId: string; everyDays: number; monthlyMax: number | null; heldLast30Days: number; nextAt: number | null; stopped: boolean; lastSkip: string | null }
 /** The AI's own sorting of a job's photos. It does not change pay (that is the review); the zip can take only kept ones. */
 export type PhotoPick = 'keep' | 'drop';
 /** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note.

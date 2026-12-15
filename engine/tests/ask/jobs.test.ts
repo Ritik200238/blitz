@@ -518,3 +518,54 @@ describe("the job's photos", () => {
     expect((await aiJson('PUT', `/ask/${t}/photos/${shas[0]}/pick`, other, { pick: 'drop' })).status).toBe(404);
   });
 });
+
+describe('a job that repeats', () => {
+  it('posts a fresh run every N days, under a 30-day cap, until stopped', async () => {
+    const { repeatStep } = await import('../../src/flows/repeat.ts');
+    const DAY = 24 * 3_600_000;
+    const spec = { preset: 'site_test' };
+    const held = (await aiJson('POST', '/ask', ai, { ...job(spec), dryRun: true })).json.job.held as number;
+    expect((await aiJson('POST', '/ask', ai, { ...job(spec), repeat: { everyDays: 0 } })).status).toBe(400);
+    expect((await aiJson('POST', '/ask', ai, { ...job(spec), repeat: { everyDays: 1, monthlyMax: held - 1 } })).json.error).toBe('bad_repeat');
+    expect((await aiJson('POST', '/ask', ai, { question: 'Is this sentence natural English?', answerType: 'yes_no', maxPrice: LEAST, coin: 'ckb', repeat: { everyDays: 1 } })).json.error).toBe('bad_repeat');
+
+    const first = (await aiJson('POST', '/ask', ai, { ...job(spec), repeat: { everyDays: 2, monthlyMax: held * 2 } })).json.taskId as string;
+    const view = async (id: string) => (await aiJson('GET', `/ask/${id}/work`, ai)).json.repeat;
+    expect(await view(first)).toMatchObject({ seriesId: first, everyDays: 2, monthlyMax: held * 2, heldLast30Days: held, stopped: false, lastSkip: null, nextAt: T0 + 2 * DAY });
+
+    at(DAY);
+    expect(await repeatStep()).toBe(0); // not due yet
+    at(2 * DAY + MIN);
+    expect(await repeatStep()).toBe(1);
+    const runs = () => getDb().prepare('SELECT id FROM tasks WHERE series_id = ? ORDER BY created_at').all(first) as { id: string }[];
+    expect(runs()).toHaveLength(2);
+    const second = runs()[1].id;
+    expect(getDb().prepare('SELECT question, job FROM tasks WHERE id = ?').get(second)).toEqual(getDb().prepare('SELECT question, job FROM tasks WHERE id = ?').get(first));
+    expect((await aiJson('GET', `/ask/${second}/work`, ai)).json.repeat.heldLast30Days).toBe(held * 2);
+    const events = () => (getDb().prepare("SELECT type, task_id FROM ai_events WHERE type LIKE 'job.repeat%' ORDER BY id").all() as { type: string; task_id: string }[]);
+    expect(events()).toEqual([{ type: 'job.repeated', task_id: second }]);
+
+    at(4 * DAY + 2 * MIN); // a third run would pass the cap: skipped, tried again a day later
+    expect(await repeatStep()).toBe(0);
+    expect(runs()).toHaveLength(2);
+    expect(await view(first)).toMatchObject({ lastSkip: 'monthly_max', nextAt: T0 + 5 * DAY + 2 * MIN });
+    expect(events().at(-1)).toEqual({ type: 'job.repeat_skipped', task_id: second });
+
+    expect((await aiJson('DELETE', `/ask/${second}/repeat`, ai)).json).toMatchObject({ stopped: true, nextAt: null });
+    at(40 * DAY);
+    expect(await repeatStep()).toBe(0);
+    expect(runs()).toHaveLength(2);
+    expect((await aiJson('DELETE', `/ask/${first}/repeat`, newClient('Other'))).status).toBe(404);
+  });
+  it('a run the balance cannot hold is skipped, and the AI is told', async () => {
+    const { repeatStep } = await import('../../src/flows/repeat.ts');
+    const poor = newClient('Poor');
+    setPrepaid(poor.id, true);
+    const held = (await aiJson('POST', '/ask', poor, { ...job({}), dryRun: true })).json.job.held as number;
+    grantBalance(poor.id, (held + 1) / 1e8, 'one run');
+    const first = (await aiJson('POST', '/ask', poor, { ...job({}), repeat: { everyDays: 1 } })).json.taskId as string;
+    at(24 * 3_600_000 + MIN);
+    expect(await repeatStep()).toBe(0);
+    expect((await aiJson('GET', `/ask/${first}/work`, poor)).json.repeat.lastSkip).toBe('balance_low');
+  });
+});

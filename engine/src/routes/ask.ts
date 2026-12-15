@@ -18,6 +18,7 @@
 // Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
 // The answer itself never passes through here: it travels locked inside each offer and only the
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
+import { checkRepeat, startSeries, stopSeries, takeRepeat } from '../flows/repeat.ts';
 import { photosZip, pickPhoto } from '../flows/job-photos.ts';
 import { decideMoreTime } from '../flows/more-time.ts';
 import { myQuestions } from '../flows/my-questions.ts';
@@ -61,12 +62,18 @@ askRoutes.post('/', async (c) => {
   if (isPaused()) fail(503, 'paused', 'New questions are paused for a moment. Try again soon.');
   // A prepaid key pays from its balance, which is in the pay coin: it never pays in another, so a coin it leaves out
   // is the pay coin. A key that pays from its own Fiber node must say its coin (left out: CKB, as before coins).
-  const body = await jsonBody(c);
-  const input = parseAskReq(isPrepaid(client.id) && body !== null && typeof body === 'object' && !Array.isArray(body) && !('coin' in body) ? { ...body, coin: PAY.id } : body);
+  const sent = await jsonBody(c);
+  // repeat (flows/repeat.ts) is not part of one run: taken out here, and the rest posted again at each run.
+  const { body: once, repeat } = takeRepeat(sent);
+  const body = isPrepaid(client.id) && once !== null && typeof once === 'object' && !Array.isArray(once) && !('coin' in once) ? { ...once, coin: PAY.id } : once;
+  const input = parseAskReq(body);
+  if (repeat) checkRepeat(input, repeat);
   // A preview asks nobody and costs nothing.
   if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input, client.is_demo === 1), 200);
   expireOverdueAsks();
-  return c.json<AskRes>(createAsk(client.id, input), 202);
+  const res = createAsk(client.id, input);
+  if (repeat && !res.repeat) startSeries(client.id, res, repeat, body);
+  return c.json<AskRes>(res, 202);
 });
 
 // Public: no key needed. Counts and times only, nothing about any one person or question.
@@ -160,6 +167,8 @@ askRoutes.get('/:id/photos/:sha', (c) => {
     headers: { 'content-type': 'image/jpeg', 'x-photo-sha256': r.sha256, 'cache-control': 'private, no-store' },
   });
 });
+// Stop a repeating job (any of its runs): runs already posted carry on.
+askRoutes.delete('/:id/repeat', (c) => c.json(stopSeries(requireAiClient(c).id, c.req.param('id'))));
 // Keep or drop a job's photo (the AI's own sorting), and every photo as one zip (flows/job-photos.ts).
 askRoutes.put('/:id/photos/:sha/pick', async (c) => {
   const client = requireAiClient(c);

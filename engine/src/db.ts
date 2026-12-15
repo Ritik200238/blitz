@@ -148,6 +148,20 @@ function upgrade(d: Database.Database): void {
     at INTEGER NOT NULL,
     PRIMARY KEY (task_id, sha256)
   )`);
+  // A repeating job (flows/repeat.ts): every run carries its series (the first run's id); the first run keeps the
+  // rule, the request to post again, and whether it was stopped.
+  add('tasks', 'series_id', 'TEXT');
+  d.exec(`CREATE TABLE IF NOT EXISTS job_series (
+    id TEXT PRIMARY KEY,
+    ai_client_id TEXT NOT NULL,
+    every_days INTEGER NOT NULL,
+    monthly_max INTEGER,
+    body TEXT NOT NULL,
+    next_at INTEGER NOT NULL,
+    stopped_at INTEGER,
+    last_skip TEXT,
+    created_at INTEGER NOT NULL
+  )`);
   // Problems sent to our team by an AI key or a person (flows/support.ts).
   d.exec(`CREATE TABLE IF NOT EXISTS support_reports (
     id TEXT PRIMARY KEY,

@@ -84,6 +84,8 @@ export interface Inbox {
   applications: { taskId: string; applicationId: string; person: string; at: number }[];
   claims: { taskId: string; claimId: string; person: string; kind: 'bonus' | 'expense'; claimed: number; at: number }[];
   messages: { taskId: string; person: string; at: number }[];
+  /** People asking for more time to send a job; decide before sendBy (decideMoreTime). */
+  moreTime: { taskId: string; askId: string; person: string; minutes: number; sendBy: number; at: number }[];
   balance: { available: number; held: number; low: boolean } | null;
 }
 
@@ -151,6 +153,14 @@ export interface WorkView {
   checkIns?: CheckIn[];
   claims?: Claim[];
   paused?: boolean;
+  /** Asks for more time, newest first. note is the person's words. */
+  moreTime?: TimeAsk[];
+}
+export interface TimeAsk { askId: string; person: string; minutes: number; note: string | null; state: 'waiting' | 'approved' | 'declined'; at: number }
+function toTimeAsk(raw: unknown): TimeAsk | null {
+  if (!isObj(raw) || !isId(raw.askId) || !isId(raw.person) || !isNum(raw.minutes) || !isNum(raw.at)) return null;
+  if (raw.state !== 'waiting' && raw.state !== 'approved' && raw.state !== 'declined') return null;
+  return { askId: raw.askId, person: raw.person, minutes: raw.minutes, note: typeof raw.note === 'string' ? raw.note : null, state: raw.state, at: raw.at };
 }
 export interface Message {
   id: number;
@@ -418,6 +428,13 @@ export class WorkClient {
     );
   }
 
+  /** Approve (their deadline moves by the minutes they asked) or decline a person's ask for more time. */
+  decideMoreTime(taskId: string, askId: string, decision: 'approve' | 'decline'): Promise<WorkResult<{ state: string; sendBy: number | null }>> {
+    return this.result('POST', `/${encodeURIComponent(taskId)}/more-time/${encodeURIComponent(askId)}`, { decision }, [200], (j) =>
+      typeof j.state === 'string' ? { state: j.state, sendBy: isNum(j.sendBy) ? j.sendBy : null } : null,
+    );
+  }
+
   /** What needs you now: work to review, applications, claims and chats waiting on you, and a low balance. */
   inbox(): Promise<WorkResult<Inbox>> {
     const rows = <T>(v: unknown, ok: (x: Record<string, unknown>) => boolean): T[] =>
@@ -431,6 +448,7 @@ export class WorkClient {
         applications: rows(j.applications, (x) => isId(x.taskId) && isId(x.applicationId) && isId(x.person) && isNum(x.at)),
         claims: rows(j.claims, (x) => isId(x.taskId) && isId(x.claimId) && isId(x.person) && (x.kind === 'bonus' || x.kind === 'expense') && isNum(x.claimed)),
         messages: rows(j.messages, (x) => isId(x.taskId) && isId(x.person) && isNum(x.at)),
+        moreTime: rows(j.moreTime, (x) => isId(x.taskId) && isId(x.askId) && isId(x.person) && isNum(x.minutes) && isNum(x.sendBy)),
         balance: b && isNum(b.available) && isNum(b.held) && typeof b.low === 'boolean' ? { available: b.available, held: b.held, low: b.low } : null,
       };
     });
@@ -448,6 +466,7 @@ export class WorkClient {
         ...(Array.isArray(j.checkIns) ? { checkIns: j.checkIns.map(toCheckIn).filter((c): c is CheckIn => c !== null) } : {}),
         ...(Array.isArray(j.claims) ? { claims: j.claims.map(toClaim).filter((c): c is Claim => c !== null) } : {}),
         ...(typeof j.paused === 'boolean' ? { paused: j.paused } : {}),
+        ...(Array.isArray(j.moreTime) ? { moreTime: j.moreTime.map(toTimeAsk).filter((t): t is TimeAsk => t !== null) } : {}),
       };
     });
   }

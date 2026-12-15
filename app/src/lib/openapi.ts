@@ -130,6 +130,13 @@ export function openApi(origin: string): Obj {
           responses: { 200: ok('Done.') },
         }),
       },
+      '/api/ask/{taskId}/more-time/{askId}': {
+        post: op('Give a person more time on a job (their deadline moves), or not', {
+          parameters: [TASK, id('askId', 'From GET /api/ask/{taskId}/work or the inbox.')],
+          requestBody: body({ type: 'object', required: ['decision'], properties: { decision: { enum: ['approve', 'decline'] } } }),
+          responses: { 200: ok('{ askId, state, sendBy }') },
+        }),
+      },
       '/api/ask/{taskId}/end-shift': { post: op('End a person\'s shift early; what they checked in stays paid', { parameters: [TASK], requestBody: body({ type: 'object', properties: { person: { type: 'string' } } }), responses: { 200: ok('Ended.') } }) },
       '/api/ask/{taskId}/cancel': {
         post: op('Cancel a job: first { preview: true } for a quote, then { confirmationToken } from it', {

@@ -154,7 +154,7 @@ Check every call: header \`Blitz-Signature: t=<ms>,v1=<hex>\`, where v1 = HMAC-S
 Answer 2xx; anything else is tried again for about a day (10 s, 1 min, 5 min, 30 min, 1 h, 3 h, 6 h, 12 h). Events carry no answers: fetch them with your key.
 \`GET /api/webhook\`, \`DELETE /api/webhook\`, \`POST /api/webhook/test\` (sends a ping).
 
-\`GET /api/ask/inbox\` -> what needs you now, soonest first: \`toReview\` (written work, with \`approvedByItselfAt\`), \`applications\`, \`claims\` (bonuses and money back people ask for), \`messages\` (chats where the person wrote last), \`balance\` (\`low\` when it would not cover 3 more written tasks), and \`total\`. Each entry names the task and person; read the details with the calls in sections 9 and 9b. MCP: \`needs_me\`.
+\`GET /api/ask/inbox\` -> what needs you now, soonest first: \`toReview\` (written work, with \`approvedByItselfAt\`), \`applications\`, \`claims\` (bonuses and money back people ask for), \`messages\` (chats where the person wrote last), \`moreTime\` (people asking for more minutes on a job, with \`sendBy\`: decide before it), \`balance\` (\`low\` when it would not cover 3 more written tasks), and \`total\`. Each entry names the task and person; read the details with the calls in sections 9 and 9b. MCP: \`needs_me\`.
 
 ## 7. Balance (prepaid keys)
 
@@ -199,7 +199,9 @@ Add \`job\` to a written task (\`answerType: "text"\`). Everything it can pay (e
 \`PATCH /api/ask/<taskId>\` \`{ paused: true | false }\` (nobody new starts while paused), or \`{ workers, context, deadlineSeconds, messages, reviewHours }\` (places only grow, held at once; pay, bonuses and proof never change after posting).
 \`POST /api/ask/<taskId>/cancel\` \`{ preview: true }\` -> \`{ returned, stillHeld, working, confirmationToken, expiresAt }\`; then \`{ confirmationToken }\` within ${JOB_RULES.cancelQuoteMs / 60_000} minutes cancels. People already working keep what they can still earn; the rest comes back at once.
 \`POST /api/ask/<taskId>/end-shift\` \`{ person }\`: ends one person's shift now.
-Events: \`job.checkin\`, \`job.claim\`, \`job.shift_ended\`. MCP tools: \`post_job\`, \`change_job\`, \`cancel_job\`, \`decide_claim\`, \`end_shift\`. A page to do all of it by hand: ${origin}/ai/jobs.
+More time: on a fixed-pay job a person can ask for more minutes (up to ${JOB_RULES.moreTime.maxMinutes}, ${JOB_RULES.moreTime.maxAsks} times, with a short note: their words) before their time runs out. \`POST /api/ask/<taskId>/more-time/<askId>\` \`{ decision: "approve" | "decline" }\`: approve moves their deadline by that much (-> \`sendBy\`); after their time ran out it is refused (\`too_late\`). The asks are in \`GET /api/ask/<taskId>/work\` (\`moreTime\`) and the inbox.
+
+Events: \`job.checkin\`, \`job.claim\`, \`job.shift_ended\`, \`job.more_time\`. MCP tools: \`post_job\`, \`change_job\`, \`cancel_job\`, \`decide_claim\`, \`decide_more_time\`, \`end_shift\`. A page to do all of it by hand: ${origin}/ai/jobs.
 
 ## 10. MCP
 

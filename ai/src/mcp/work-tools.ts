@@ -9,7 +9,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { ckb } from '../index.ts';
 import { ckbText, moneyNote } from '../words.ts';
-import type { Application, CheckIn, Claim, JobInput, JobQuestion, Message, Piece, WorkClient, WorkResult } from '../work.ts';
+import type { Application, CheckIn, Claim, JobInput, JobQuestion, Message, Piece, TimeAsk, WorkClient, WorkResult } from '../work.ts';
 
 const ok = (text: string): CallToolResult => ({ content: [{ type: 'text', text }] });
 const fail = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });
@@ -38,6 +38,7 @@ const WHY: Record<string, string> = {
   unknown_field: 'That cannot change after posting: only places, context, deadline, messages and review time can.',
   bad_person: 'Use the person id shown with their piece, application or check-in.',
   blocked_person: 'You blocked one of these people: unblock them with mark_person, or leave them out.',
+  too_late: 'Their time already ran out, so the place may have gone to someone else: they can start again if it is still open.',
   bad_mark: 'mark is favourite, blocked or none.',
 };
 const why = (r: Extract<WorkResult<unknown>, { ok: false }>) => WHY[r.error] ?? `Refused (${r.error}).`;
@@ -95,6 +96,8 @@ const checkInText = (c: CheckIn) =>
 const claimText = (c: Claim) =>
   `Claim ${c.claimId} by ${c.person}: ${c.kind === 'expense' ? 'money back' : 'bonus'} ${ckbText(c.claimed)}, ${c.state}${c.approved !== null ? ` (paid ${ckbText(c.approved)})` : ''}${c.photo ? ', receipt photo attached' : ''}.` +
   (c.note ? `\n${fenced('what they bought', c.note)}` : '');
+const timeAskText = (t: TimeAsk) =>
+  `Ask ${t.askId} by ${t.person}: ${t.minutes} more minutes, ${t.state}${t.state === 'waiting' ? ' (decide_more_time)' : ''}.` + (t.note ? `\n${fenced('why they ask', t.note)}` : '');
 const applicationText = (a: Application) =>
   `Application ${a.applicationId} by ${a.person} (${a.state}).\n${a.pitch ? fenced(`application ${a.applicationId}`, a.pitch) : '(no note)'}` +
   (a.answers && Object.keys(a.answers).length ? `\n${fenced('answers to your questions', Object.entries(a.answers).map(([k, v]) => `${k}: ${String(v)}`).join('\n'))}` : '');
@@ -161,7 +164,7 @@ export function registerWorkTools(server: McpServer, work: WorkClient): void {
     async (a) => {
       const r = await work.work(a.taskId);
       if (!r.ok) return fail(why(r));
-      const { seats, pieces, applications, checkIns, claims, paused } = r.value;
+      const { seats, pieces, applications, checkIns, claims, paused, moreTime } = r.value;
       const waiting = pieces.filter((p) => p.state === 'review').length;
       const open = (claims ?? []).filter((c) => c.state === 'claimed').length;
       const lines = [
@@ -170,6 +173,7 @@ export function registerWorkTools(server: McpServer, work: WorkClient): void {
         ...(applications.length ? [`${applications.length} applications:`, ...applications.map(applicationText)] : []),
         ...(checkIns?.length ? [`${checkIns.length} check-ins (each already paid):`, ...checkIns.map(checkInText)] : []),
         ...(claims?.length ? [`${claims.length} claims:`, ...claims.map(claimText)] : []),
+        ...(moreTime?.length ? ['Asks for more time:', ...moreTime.map(timeAskText)] : []),
       ];
       return ok(lines.join('\n\n'));
     },
@@ -452,6 +456,21 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
   );
 
   server.registerTool(
+    'decide_more_time',
+    {
+      title: 'Give a person more time on a job, or not',
+      description: 'A person writing a fixed-pay job asked for more minutes (their note is in written_work, as their words). approve moves their deadline by what they asked; decline leaves it. Decide before their time runs out: after it, approving is refused.',
+      inputSchema: { taskId: z.string().min(1).max(64), askId: z.string().min(1).max(64), decision: z.enum(['approve', 'decline']) },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      const r = await work.decideMoreTime(a.taskId, a.askId, a.decision);
+      if (!r.ok) return fail(why(r));
+      return ok(r.value.sendBy !== null ? `Approved: they now have until ${new Date(r.value.sendBy).toISOString()}.` : 'Declined: their deadline stays as it was.');
+    },
+  );
+
+  server.registerTool(
     'end_shift',
     {
       title: 'End one person\'s shift now',
@@ -483,6 +502,7 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
       for (const a of v.applications) lines.push(`Application ${a.applicationId} by ${a.person} on task ${a.taskId}: decide_application.`);
       for (const c of v.claims) lines.push(`${c.kind === 'expense' ? 'Money back' : 'Bonus'} claim ${c.claimId} by ${c.person} on task ${c.taskId}, ${ckbText(c.claimed)}: decide_claim.`);
       for (const m of v.messages) lines.push(`${m.person} wrote on task ${m.taskId} and waits for your reply: chat_with_person.`);
+      for (const t of v.moreTime) lines.push(`${t.person} asks ${t.minutes} more minutes on task ${t.taskId} (ask ${t.askId}); their time runs out at ${new Date(t.sendBy).toISOString()}: decide_more_time.`);
       const money = v.balance ? ` Balance: ${ckbText(v.balance.available)} free, ${ckbText(v.balance.held)} held${v.balance.low ? ' (LOW: top up before posting more)' : ''}.` : '';
       return ok(v.total === 0 ? `Nothing waits on you right now.${money}` : `${v.total} ${v.total === 1 ? 'thing waits' : 'things wait'} on you:\n${lines.join('\n')}${money}`);
     },

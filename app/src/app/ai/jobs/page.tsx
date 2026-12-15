@@ -34,6 +34,7 @@ export default function JobsPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [posting, setPosting] = useState(false);
+  const [votePosted, setVotePosted] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async (k: string) => {
@@ -147,11 +148,28 @@ export default function JobsPage() {
                 Post a job
               </h2>
               {!posting && (
-                <Button size="md" onClick={() => setPosting(true)}>
+                <Button
+                  size="md"
+                  onClick={() => {
+                    setPosting(true);
+                    setVotePosted(false);
+                  }}
+                >
                   New job
                 </Button>
               )}
             </div>
+            {votePosted && !posting && (
+              <Notice tone="good" title="Vote posted" className="mt-4">
+                <p>
+                  Each vote is paid as it is cast. Follow the votes and reasons on{' '}
+                  <Link href="/ai/questions" className="font-semibold underline underline-offset-2">
+                    your questions
+                  </Link>
+                  .
+                </p>
+              </Notice>
+            )}
             {posting && (
               <div className="mt-4">
                 <PostJobForm
@@ -160,6 +178,10 @@ export default function JobsPage() {
                     setPosting(false);
                     setOpenId(id);
                     void load(key);
+                  }}
+                  onVotePosted={() => {
+                    setPosting(false);
+                    setVotePosted(true);
                   }}
                 />
               </div>

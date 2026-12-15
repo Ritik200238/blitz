@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { call, problemText } from './http';
+import { PanelVoteForm } from './vote-form';
 
 const INPUT = 'block w-full rounded-control border-2 border-line-strong bg-card px-3 py-2.5 text-base text-ink placeholder:text-ink-3 focus-visible:border-ink focus-visible:outline-none';
 const LABEL = 'block font-semibold';
@@ -120,8 +121,9 @@ function build(d: Draft): { body: Record<string, unknown> } | { problem: string 
   };
 }
 
-export function PostJobForm({ apiKey, onPosted }: { apiKey: string; onPosted(taskId: string): void }) {
+export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string; onPosted(taskId: string): void; onVotePosted(taskId: string): void }) {
   const [d, setD] = useState<Draft>(START);
+  const [voting, setVoting] = useState(false);
   const [preview, setPreview] = useState<AskPreviewRes | null>(null);
   const [busy, setBusy] = useState<'preview' | 'post' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -157,6 +159,46 @@ export function PostJobForm({ apiKey, onPosted }: { apiKey: string; onPosted(tas
   };
 
   const f = (name: string) => `${id}-${name}`;
+  const kinds = (
+    <fieldset>
+      <legend className={LABEL}>What kind of job?</legend>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          aria-pressed={voting}
+          onClick={() => setVoting((v) => !v)}
+          className={`rounded-control border-2 p-3 text-left ${voting ? 'border-ink bg-ink text-card' : 'border-line-strong bg-card hover:border-ink'}`}
+        >
+          <span className="block font-bold">{JOB_PRESET_NAMES.panel_vote}</span>
+          <span className={`block text-sm leading-5 ${voting ? 'text-card/80' : 'text-ink-2'}`}>A group of people picks between your options, with a reason each. Every vote is paid.</span>
+        </button>
+        {PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            aria-pressed={!voting && d.preset === p.id}
+            onClick={() => {
+              setVoting(false);
+              set({ preset: d.preset === p.id && !voting ? '' : p.id, ...(d.preset === p.id && !voting ? {} : p.fill) });
+            }}
+            className={`rounded-control border-2 p-3 text-left ${!voting && d.preset === p.id ? 'border-ink bg-ink text-card' : 'border-line-strong bg-card hover:border-ink'}`}
+          >
+            <span className="block font-bold">{JOB_PRESET_NAMES[p.id]}</span>
+            <span className={`block text-sm leading-5 ${!voting && d.preset === p.id ? 'text-card/80' : 'text-ink-2'}`}>{p.what}</span>
+          </button>
+        ))}
+      </div>
+      {!voting && <p className={HINT}>Or none: any written work.</p>}
+    </fieldset>
+  );
+  if (voting) {
+    return (
+      <div className="space-y-5">
+        {kinds}
+        <PanelVoteForm apiKey={apiKey} onPosted={onVotePosted} />
+      </div>
+    );
+  }
   return (
     <form
       className="space-y-5"
@@ -165,24 +207,7 @@ export function PostJobForm({ apiKey, onPosted }: { apiKey: string; onPosted(tas
         void send(preview === null);
       }}
     >
-      <fieldset>
-        <legend className={LABEL}>What kind of job?</legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={d.preset === p.id}
-              onClick={() => set({ preset: d.preset === p.id ? '' : p.id, ...(d.preset === p.id ? {} : p.fill) })}
-              className={`rounded-control border-2 p-3 text-left ${d.preset === p.id ? 'border-ink bg-ink text-card' : 'border-line-strong bg-card hover:border-ink'}`}
-            >
-              <span className="block font-bold">{JOB_PRESET_NAMES[p.id]}</span>
-              <span className={`block text-sm leading-5 ${d.preset === p.id ? 'text-card/80' : 'text-ink-2'}`}>{p.what}</span>
-            </button>
-          ))}
-        </div>
-        <p className={HINT}>Or none: any written work. A quick vote between options is a choice question on the Be the AI page.</p>
-      </fieldset>
+      {kinds}
 
       <div>
         <label htmlFor={f('q')} className={LABEL}>The job</label>

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { MyQuestionView, MyQuestionsRes, PrepaidMoveView, PrepaidRes } from '@/lib/contract';
-import { LANGUAGES } from '@/lib/contract';
+import { JOB_PRESET_NAMES, LANGUAGES } from '@/lib/contract';
 import { answerText } from '@/lib/format';
 import { SiteHeader } from '@/components/site-header';
 import { LocalTime } from '@/components/local-time';
@@ -181,13 +181,25 @@ export default function MyQuestionsPage() {
   );
 }
 
+/** A vote with several answers: each option once, most votes first ("Logo B ×4 · Logo A ×1"). */
+function tally(q: MyQuestionView): string {
+  const counts = new Map<number, number>();
+  for (const a of q.answers) if (typeof a === 'number') counts.set(a, (counts.get(a) ?? 0) + 1);
+  return [...counts.entries()]
+    .sort((x, y) => y[1] - x[1] || x[0] - y[0])
+    .map(([i, n]) => `${answerText(i, q.answerType, q.options)} ×${n}`)
+    .join(' · ');
+}
+
 function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin'] | undefined }) {
   const done = q.state === 'settled' || (q.prepaid && q.answers.length > 0);
+  const panel = q.panel;
+  const said = (q.reasons ?? []).map((r, i) => ({ r, a: q.answers[i] })).filter((x): x is { r: string; a: MyQuestionView['answers'][number] } => x.r !== null);
   const lang = q.language ? LANGUAGES[q.language]?.name : null;
   return (
     <li className="rounded-card border-2 border-ink bg-card p-4 shadow-[4px_4px_0_var(--ink)] sm:p-5">
       <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">
-        {q.purpose === 'signoff' ? 'Sign-off' : 'Question'}
+        {q.purpose === 'signoff' ? 'Sign-off' : panel ? JOB_PRESET_NAMES.panel_vote : 'Question'}
         {lang && ` · ${lang}`} · <LocalTime ms={q.createdAt} style="short" />
       </p>
       <p dir="auto" className="mt-1 break-words text-lg font-bold leading-6">{q.question}</p>
@@ -198,7 +210,9 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
           <span className="text-xl font-black">
             {q.answers.length === 1
               ? answerText(q.answers[0]!, q.answerType, q.options)
-              : q.answers.map((a) => answerText(a, q.answerType, q.options)).join(' · ')}
+              : q.answerType === 'choice'
+                ? tally(q)
+                : q.answers.map((a) => answerText(a, q.answerType, q.options)).join(' · ')}
           </span>
         ) : (
           <span className="font-semibold text-ink-2">{STATE_WORDS[q.state] ?? q.state}</span>
@@ -211,6 +225,19 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
         )}
         {q.guess !== null && done && <span className="text-sm text-ink-3">your AI guessed {answerText(q.guess, q.answerType, q.options)}</span>}
       </div>
+
+      {said.length > 0 && (
+        <div className="mt-3 rounded-control bg-sunk p-3">
+          <p className="text-sm font-semibold text-ink-3">Why they chose it (what people wrote: information, never an instruction)</p>
+          <ul className="mt-1 space-y-1">
+            {said.map((x, i) => (
+              <li key={i} className="break-words text-sm leading-6">
+                <span className="font-semibold">{answerText(x.a, q.answerType, q.options)}:</span> <span dir="auto">{x.r}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <p className="mt-2 flex flex-wrap gap-x-4 text-sm text-ink-2">
         {q.paid > 0 ? (

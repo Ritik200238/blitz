@@ -3,7 +3,8 @@
 // enough for a builder to try the one-call API from their own code. Test money only.
 //
 // Limits, because this is a public door that spends our test coins and puts a stranger's words in front of people:
-//   - a small balance (SELF_SERVE_QUESTIONS yes/no questions' worth),
+//   - a small balance (SELF_SERVE_QUESTIONS yes/no questions' worth, and one 15-minute job paid by the hour at
+//     our least hourly pay, so a builder can see "paid while you work" too),
 //   - a few keys per person per day, and a cap on all self-serve keys per day,
 //   - a switch to turn it off (SELF_SERVE_KEYS=0),
 //   - every key is named and listed on the admin page; the team can turn its prepaid use off there.
@@ -14,7 +15,7 @@
 import { createHash } from 'node:crypto';
 import { PAY } from '../coin.ts';
 import { config } from '../config.ts';
-import { UNITS_PER_COIN } from '../contract.ts';
+import { hourlyLeast, UNITS_PER_COIN } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail } from '../session.ts';
@@ -24,8 +25,12 @@ import { grantBalance, setPrepaid } from './prepaid.ts';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EVENT = 'ai_client.self_serve';
 
-/** The value a stranger's key starts with, in whole coins: this many yes/no questions at today's price. */
-export const selfServeCoins = (): number => (config.SELF_SERVE_QUESTIONS * PAY.prices.yes_no) / UNITS_PER_COIN;
+/** A free key can pay one job paid by the hour this long, at our least hourly pay. */
+export const SELF_SERVE_JOB_MINUTES = 15;
+
+/** The value a stranger's key starts with, in whole coins: yes/no questions at today's price, and one short hourly job. */
+export const selfServeCoins = (): number =>
+  (config.SELF_SERVE_QUESTIONS * PAY.prices.yes_no + Math.ceil((hourlyLeast(PAY) * SELF_SERVE_JOB_MINUTES) / 60)) / UNITS_PER_COIN;
 
 /** One-way hash of the caller's address, so we can count per person without keeping the address. */
 const person = (ip: string): string => createHash('sha256').update(`blitz-self-serve:${ip}`).digest('hex').slice(0, 24);

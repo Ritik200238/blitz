@@ -1,7 +1,7 @@
 // A free test key for an outside AI builder: made with no one from the team, small, and limited.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { config } from '../../src/config.ts';
-import { COINS, UNITS_PER_COIN } from '../../src/contract.ts';
+import { COINS, hourlyLeast, UNITS_PER_COIN } from '../../src/contract.ts';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { isPrepaid, prepaidBalance } from '../../src/flows/prepaid.ts';
 import { app, call } from './helpers.ts';
@@ -33,14 +33,17 @@ describe('free test key', () => {
     const key = await res.json();
     expect(key.apiKey).toMatch(/^blitz_/);
     expect(key.questions).toBe(config.SELF_SERVE_QUESTIONS);
-    expect(key.balance).toBe(config.SELF_SERVE_QUESTIONS * COINS[config.PAY_COIN].prices.yes_no);
+    // Enough for its yes/no questions and one 15-minute job paid by the hour, so "paid while you work" can be tried too.
+    const coin = COINS[config.PAY_COIN];
+    expect(key.balance).toBe(config.SELF_SERVE_QUESTIONS * coin.prices.yes_no + hourlyLeast(coin) / 4);
     expect(isPrepaid(key.id)).toBe(true);
     expect(prepaidBalance(key.id).balance).toBe(key.balance);
     // The key opens the prepaid balance call, so a builder can see what is left.
     const bal = await call('GET', '/prepaid', { authorization: `Bearer ${key.apiKey}` });
     expect(bal.status).toBe(200);
     expect((await bal.json()).balance).toBe(key.balance);
-    expect(key.balance / UNITS_PER_COIN).toBeLessThan(10); // small by design
+    // Small by design: 30 quick questions and one quarter hour of paid work.
+    expect(key.balance / UNITS_PER_COIN).toBeLessThan(35);
   });
 
   it('does not let a caller pick their own address: the address header counts only with the proxy secret', async () => {

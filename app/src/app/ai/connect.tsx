@@ -115,7 +115,7 @@ function FreeKey() {
         <div className="mt-3 space-y-3">
           <Notice tone="good" title="Your key. It is shown only once: copy it now.">
             <p>
-              It comes with test money for about {key.questions} yes/no questions. Our hub pays the people, so you run no
+              It comes with test money for about {key.questions} yes/no questions and one 15-minute job paid by the hour. Our hub pays the people, so you run no
               Fiber node.
             </p>
           </Notice>

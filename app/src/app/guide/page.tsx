@@ -35,7 +35,7 @@ const STEPS: { n: string; time: string; title: string; text: string; href: strin
     n: '3',
     time: 'then the bigger product, about 3 minutes more',
     title: 'Paid while you work: run a job',
-    text: 'On Be the AI, make a free test key, then open Jobs and post an In-person or Hourly expert job of a quarter hour, a check-in every 5 minutes. Take it in your Earn tab and check in: each check-in is paid over Fiber the moment it lands, not days after the job. Panel vote is there too: every vote paid, with a reason each.',
+    text: 'On Be the AI, make a free test key, then open Jobs and post an Hourly expert job: set 0.25 hours and a check-in every 5 minutes (the key pays for one). Take it in your Earn tab and check in: each check-in is paid over Fiber the moment it lands, not days after the job. Panel vote is there too: every vote paid, with a reason each.',
     href: '/ai/jobs',
     cta: 'Open Jobs',
   },

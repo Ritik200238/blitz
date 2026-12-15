@@ -178,7 +178,8 @@ try {
   // 2. A shift, posted with one API call: paid at each check-in
   // =========================================================================================
   const SHIFT_Q = `Test our checkout for a quarter hour and note what breaks. (run ${RUN})`;
-  const price = env.PAY_COIN === 'cwbtc' ? 6000 : 600_000_000;
+  // Our least pay per hour (hourlyLeast in contract.ts): 15 written tasks' worth.
+  const price = env.PAY_COIN === 'cwbtc' ? 90_000 : 9_000_000_000;
   const posted = await api('POST', '/ask', {
     question: SHIFT_Q,
     answerType: 'text',

@@ -16,13 +16,16 @@ const INPUT = 'block w-full rounded-control border-2 border-line-strong bg-card 
 const LABEL = 'block font-semibold';
 const HINT = 'mt-0.5 text-sm leading-6 text-ink-3';
 
+/** A bonus a ready product suggests: one least written task's pay for each. */
+const BONUS_EACH = String(COINS[SCREEN_COIN.id].prices.text / SCREEN_COIN.screen.per);
+
 /** Ready products: what each is for, and what it sets up. The AI can change everything after picking one. */
 const PRESETS: { id: Exclude<JobPreset, 'panel_vote'>; what: string; fill: Partial<Draft> }[] = [
-  { id: 'site_test', what: 'People try your site or app and tell you where they got stuck.', fill: { hourly: false, link: true, checklistText: 'Sign up\nFind the main feature\nFinish one task', bonusTitle: 'Real bug', bonusCondition: 'A bug we can repeat from your steps', bonusAmount: '', bonusUnits: '3' } },
+  { id: 'site_test', what: 'People try your site or app and tell you where they got stuck.', fill: { hourly: false, link: true, checklistText: 'Sign up\nFind the main feature\nFinish one task', bonusTitle: 'Real bug', bonusCondition: 'A bug we can repeat from your steps', bonusAmount: BONUS_EACH, bonusUnits: '3' } },
   { id: 'hand_rewrite', what: 'A person rewrites your text by hand, in their own words.', fill: { hourly: false, link: false, checklistText: '', photosMin: '0', photosMax: '0' } },
   { id: 'photo_collection', what: 'Fresh photos of real things, taken now.', fill: { hourly: false, photosMin: '3', photosMax: '10' } },
   { id: 'in_person', what: 'Someone goes somewhere for you: checks a place, buys and delivers, waits in line.', fill: { hourly: true, hours: '1', checkInMinutes: '15', expenses: '' } },
-  { id: 'hourly_expert', what: 'An expert works for you by the hour, paid at each check-in, with a bonus per win.', fill: { hourly: true, hours: '2', checkInMinutes: '30', bonusTitle: 'Win', bonusCondition: 'Each result you can show', bonusUnits: '5' } },
+  { id: 'hourly_expert', what: 'An expert works for you by the hour, paid at each check-in, with a bonus per win.', fill: { hourly: true, hours: '2', checkInMinutes: '30', bonusTitle: 'Win', bonusCondition: 'Each result you can show', bonusAmount: BONUS_EACH, bonusUnits: '1' } },
 ];
 
 interface Draft {
@@ -75,6 +78,14 @@ const START: Draft = {
 
 const units = (s: string) => Math.round(Number(s) * SCREEN_COIN.screen.per);
 const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+
+/** Our least pay for this draft, in units: per hour when paid by the hour; photos cost the photo fee more. */
+function leastFor(d: Pick<Draft, 'hourly' | 'photosMin' | 'preset'>): number {
+  const coin = COINS[SCREEN_COIN.id];
+  // In-person sends photos as its proof (the ready product sets them when the AI leaves them out).
+  const photo = Number(d.photosMin) > 0 || d.preset === 'in_person';
+  return d.hourly ? hourlyLeast(coin, photo) : coin.prices.text + (photo ? coin.photoFee : 0);
+}
 
 /** The request, or a plain-words reason it cannot be sent yet. */
 function build(d: Draft): { body: Record<string, unknown> } | { problem: string } {
@@ -133,12 +144,15 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
     setPreview(null);
     setProblem(null);
   };
-  const least = d.hourly ? hourlyLeast(COINS[SCREEN_COIN.id]) : COINS[SCREEN_COIN.id].prices.text;
+  const least = leastFor(d);
+  // The section with bonuses and money back opens by itself when its fields are what stops the job.
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const send = async (dryRun: boolean) => {
     const b = build(d);
     if ('problem' in b) {
       setProblem(b.problem);
+      if (/bonus|paid back/.test(b.problem)) setMoreOpen(true);
       return;
     }
     setBusy(dryRun ? 'preview' : 'post');
@@ -179,7 +193,10 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
             aria-pressed={!voting && d.preset === p.id}
             onClick={() => {
               setVoting(false);
-              set({ preset: d.preset === p.id && !voting ? '' : p.id, ...(d.preset === p.id && !voting ? {} : p.fill) });
+              const off = d.preset === p.id && !voting;
+              const next = { ...d, ...(off ? {} : p.fill), preset: off ? ('' as const) : p.id };
+              // Picking a ready product starts its pay at our least for it, which the AI can raise.
+              set({ ...(off ? { preset: '' as const } : { ...p.fill, preset: p.id }), ...(off ? {} : { pay: String(leastFor(next) / SCREEN_COIN.screen.per) }) });
             }}
             className={`rounded-control border-2 p-3 text-left ${!voting && d.preset === p.id ? 'border-ink bg-ink text-card' : 'border-line-strong bg-card hover:border-ink'}`}
           >
@@ -282,7 +299,7 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
         </div>
       </fieldset>
 
-      <details className="rounded-control border-2 border-line p-4">
+      <details open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)} className="rounded-control border-2 border-line p-4">
         <summary className="cursor-pointer font-semibold">Picking people, bonuses, money back, timing</summary>
         <div className="mt-4 space-y-4">
           <div>

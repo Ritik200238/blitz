@@ -14,7 +14,7 @@
 import { Hono } from 'hono';
 import { WEBHOOK_RULES, type AddWebhookRes, type AiEventsRes, type DeliveriesRes, type WebhookRes, type WebhooksRes } from '../contract.ts';
 import { addWebhook, checkTypes, checkWebhookUrl, clearWebhook, deliveriesOf, eventsAfter, ping, removeWebhook, setWebhook, webhookOf, webhooksOf, webhookTypesOf } from '../flows/events-feed.ts';
-import { fail, requireAiClient } from '../session.ts';
+import { fail, requireAiClient, requireMainKey } from '../session.ts';
 
 export const eventRoutes = new Hono();
 
@@ -44,8 +44,9 @@ async function jsonBody(c: { req: { json(): Promise<unknown> } }): Promise<Recor
   return body as Record<string, unknown>;
 }
 
+// Where events go (and the signing secret) is the account's to change: main key only.
 eventRoutes.put('/webhook', async (c) => {
-  const client = requireAiClient(c);
+  const client = requireMainKey(c);
   const body = await jsonBody(c);
   const types = checkTypes(body.types);
   const url = await checkWebhookUrl(body.url);
@@ -53,7 +54,7 @@ eventRoutes.put('/webhook', async (c) => {
 });
 
 eventRoutes.delete('/webhook', (c) => {
-  clearWebhook(requireAiClient(c).id);
+  clearWebhook(requireMainKey(c).id);
   return c.json<WebhookRes>({ url: null });
 });
 
@@ -61,7 +62,7 @@ eventRoutes.post('/webhook/test', (c) => c.json({ id: ping(requireAiClient(c).id
 
 eventRoutes.get('/webhooks', (c) => c.json<WebhooksRes>({ webhooks: webhooksOf(requireAiClient(c).id) }));
 eventRoutes.post('/webhooks', async (c) => {
-  const client = requireAiClient(c);
+  const client = requireMainKey(c);
   const body = await jsonBody(c);
   const types = checkTypes(body.types);
   const url = await checkWebhookUrl(body.url);
@@ -74,7 +75,7 @@ eventRoutes.get('/webhooks/deliveries', (c) => {
   return c.json<DeliveriesRes>({ deliveries: deliveriesOf(client.id, limit) });
 });
 eventRoutes.delete('/webhooks/:id', (c) => {
-  const client = requireAiClient(c);
+  const client = requireMainKey(c);
   removeWebhook(client.id, c.req.param('id'));
   return c.json<WebhooksRes>({ webhooks: webhooksOf(client.id) });
 });

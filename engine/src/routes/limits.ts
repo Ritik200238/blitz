@@ -5,13 +5,14 @@
 import { Hono } from 'hono';
 import type { LimitsView } from '../contract.ts';
 import { limitsOf, setLimits } from '../flows/limits.ts';
-import { fail, requireAiClient } from '../session.ts';
+import { fail, requireAiClient, requireMainKey } from '../session.ts';
 
 export const limitRoutes = new Hono();
 
 limitRoutes.get('/', (c) => c.json<LimitsView>(limitsOf(requireAiClient(c).id)));
+// Limits are there to hold even when an app's key runs loose: only the main key can change them.
 limitRoutes.put('/', async (c) => {
-  const client = requireAiClient(c);
+  const client = requireMainKey(c);
   let body: unknown;
   try {
     body = await c.req.json();

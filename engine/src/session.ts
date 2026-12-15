@@ -19,7 +19,11 @@ export interface WorkerRow {
   hub_connected: number; created_at: number; last_seen_at: number | null;
   handle?: string | null; listed?: number;
 }
-export interface AiClientRow { id: string; name: string; api_key_hash: string; is_demo: number; created_at: number }
+export interface AiClientRow {
+  id: string; name: string; api_key_hash: string; is_demo: number; created_at: number;
+  /** Set when the call came with one of the account's extra keys (flows/keys.ts), not its main key. */
+  key_id?: string;
+}
 
 export const fail = (status: 400 | 401 | 402 | 403 | 404 | 409 | 410 | 422 | 429 | 503, error: string, message: string): never => {
   throw new HTTPException(status, { res: Response.json(apiError(status, error, message), { status }) });
@@ -42,9 +46,27 @@ export function requireWorker(c: Context): WorkerRow {
 export function requireAiClient(c: Context): AiClientRow {
   const key = bearer(c);
   if (!key) fail(401, 'no_api_key', 'Send your API key as a Bearer token.');
-  const row = getDb().prepare('SELECT * FROM ai_clients WHERE api_key_hash = ?').get(sha256Hex(key)) as AiClientRow | undefined;
-  if (!row) fail(401, 'bad_api_key', 'Unknown API key.');
-  return row!;
+  const hash = sha256Hex(key);
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM ai_clients WHERE api_key_hash = ?').get(hash) as AiClientRow | undefined;
+  if (row) return row;
+  // One of the account's extra keys: same account and balance, and it can be switched off on its own.
+  const extra = db.prepare('SELECT id, ai_client_id, last_used_at FROM ai_keys WHERE key_hash = ? AND revoked_at IS NULL').get(hash) as
+    | { id: string; ai_client_id: string; last_used_at: number | null }
+    | undefined;
+  if (!extra) return fail(401, 'bad_api_key', 'Unknown API key.');
+  const at = now();
+  if (extra.last_used_at === null || at - extra.last_used_at > 60_000) db.prepare('UPDATE ai_keys SET last_used_at = ? WHERE id = ?').run(at, extra.id);
+  const owner = db.prepare('SELECT * FROM ai_clients WHERE id = ?').get(extra.ai_client_id) as AiClientRow;
+  return { ...owner, key_id: extra.id };
+}
+
+/** For what changes the account itself (keys, limits, webhooks): only its main key may, so a key handed to one app
+ *  cannot raise the limits or lock the owner out. */
+export function requireMainKey(c: Context): AiClientRow {
+  const client = requireAiClient(c);
+  if (client.key_id) fail(403, 'main_key_only', "Only the account's main key can change this. This key can ask, review and pay.");
+  return client;
 }
 
 export const CLIENT_IP_HEADER = 'x-blitz-client-ip';

@@ -129,6 +129,17 @@ function upgrade(d: Database.Database): void {
     at INTEGER NOT NULL
   )`);
   d.exec('CREATE INDEX IF NOT EXISTS services_worker ON services(worker_id)');
+  // An account's extra API keys: each named, sharing the account and its balance, switched off on its own (flows/keys.ts).
+  d.exec(`CREATE TABLE IF NOT EXISTS ai_keys (
+    id TEXT PRIMARY KEY,
+    ai_client_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+  )`);
+  d.exec('CREATE INDEX IF NOT EXISTS ai_keys_client ON ai_keys(ai_client_id)');
   // Problems sent to our team by an AI key or a person (flows/support.ts).
   d.exec(`CREATE TABLE IF NOT EXISTS support_reports (
     id TEXT PRIMARY KEY,

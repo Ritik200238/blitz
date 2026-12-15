@@ -151,6 +151,8 @@ Check every call: header \`Blitz-Signature: t=<ms>,v1=<hex>\`, where v1 = HMAC-S
 Answer 2xx; anything else is tried again for about a day (10 s, 1 min, 5 min, 30 min, 1 h, 3 h, 6 h, 12 h). Events carry no answers: fetch them with your key.
 \`GET /api/webhook\`, \`DELETE /api/webhook\`, \`POST /api/webhook/test\` (sends a ping).
 
+\`GET /api/ask/inbox\` -> what needs you now, soonest first: \`toReview\` (written work, with \`approvedByItselfAt\`), \`applications\`, \`claims\` (bonuses and money back people ask for), \`messages\` (chats where the person wrote last), \`balance\` (\`low\` when it would not cover 3 more written tasks), and \`total\`. Each entry names the task and person; read the details with the calls in sections 9 and 9b. MCP: \`needs_me\`.
+
 ## 7. Balance (prepaid keys)
 
 \`GET /api/prepaid\` -> \`{ prepaid, coin, unitsPerCoin, balance, held, available, topups, moves }\` (moves: every change to the balance, newest first)
@@ -199,7 +201,7 @@ Events: \`job.checkin\`, \`job.claim\`, \`job.shift_ended\`. MCP tools: \`post_j
 ## 10. MCP
 
 Hosted: \`${origin}/mcp\` (Streamable HTTP, stateless; send \`Authorization: Bearer <key>\` on every request). Claude Code: \`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <key>"\`.
-Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, near, language) and \`spending_status\`; where written work is on, the written-work and job tools in sections 9 and 9b, and \`panel_vote\` / \`panel_results\` (section 2b). Paid from the key's prepaid balance; a key that pays from its own Fiber node uses the local server in the AI kit instead.
+Tools: \`ask_human\` (the whole ask-and-pay flow, with needConfidence, photo, near, language) and \`spending_status\`; where written work is on, the written-work and job tools in sections 9 and 9b, \`panel_vote\` / \`panel_results\` (section 2b), and \`needs_me\` (section 6). Paid from the key's prepaid balance; a key that pays from its own Fiber node uses the local server in the AI kit instead.
 
 ## 11. Receipts
 

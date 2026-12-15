@@ -1149,6 +1149,26 @@ export interface MyWorkView {
   claims?: ClaimView[];
 }
 export interface MyWorkRes { work: MyWorkView[] }
+/**
+ * GET /api/ask/inbox: everything waiting on this key, soonest first. Read the details with the call each entry
+ * names (GET /api/ask/:taskId/work, .../messages?person=). person is the person's public handle.
+ */
+export interface InboxRes {
+  at: number;
+  /** How many things wait on you in all (not counting the balance). */
+  total: number;
+  /** Written work to review: POST /api/ask/:taskId/review. Approved by itself at approvedByItselfAt. */
+  toReview: { taskId: string; submissionId: string; person: string; approvedByItselfAt: number }[];
+  /** People who applied: POST /api/ask/:taskId/applications/:applicationId. */
+  applications: { taskId: string; applicationId: string; person: string; at: number }[];
+  /** Money a person asks for (a bonus or money back): POST /api/ask/:taskId/claims/:claimId. */
+  claims: { taskId: string; claimId: string; person: string; kind: 'bonus' | 'expense'; claimed: number; at: number }[];
+  /** Chats where the person wrote last: GET/POST /api/ask/:taskId/messages. */
+  messages: { taskId: string; person: string; at: number }[];
+  /** A prepaid key: what is free to spend, and low = it would not cover 3 more written tasks. null: own node. */
+  balance: { available: number; held: number; low: boolean } | null;
+}
+
 /** POST /api/ask/:id/rate { receiptId, stars }: once per paid answer. */
 export interface RateReq { receiptId: string; stars: number }
 /** GET /api/ask: this key's questions, newest first (the last 50). */

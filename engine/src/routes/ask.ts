@@ -25,7 +25,8 @@ import { cancelJob, cancelQuote, decideClaim, editJob, endShift, setPaused } fro
 import { aiSend, aiThread, decideApplication, jobPhotoBySha, review, workerOfHandle, workOf, workPhoto } from '../flows/work.ts';
 import type { ApplicationView, CancelQuote, MessageView, WorkRes, WorkSubmissionView } from '../contract.ts';
 import type { TipRes } from '../contract.ts';
-import type { MyQuestionsRes } from '../contract.ts';
+import type { InboxRes, MyQuestionsRes } from '../contract.ts';
+import { inboxOf } from '../flows/inbox.ts';
 import { Hono } from 'hono';
 import { getDb } from '../db.ts';
 import type { Context } from 'hono';
@@ -73,6 +74,9 @@ askRoutes.get('/', (c) => {
   expireOverdueAsks();
   return c.json<MyQuestionsRes>({ questions: myQuestions(client.id) });
 });
+
+// What needs this key now: work to review, applications, claims and chats waiting on it, and a low balance.
+askRoutes.get('/inbox', (c) => c.json<InboxRes>(inboxOf(requireAiClient(c).id)));
 
 askRoutes.get('/estimate', (c) => {
   const type = c.req.query('type');

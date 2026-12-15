@@ -340,3 +340,39 @@ describe('the AI changes its job', () => {
     expect((await aiJson('POST', `/ask/${t}/cancel`, ai, { confirmationToken: q.confirmationToken })).json.error).toBe('quote_changed');
   });
 });
+
+describe('what needs me now (GET /api/ask/inbox)', () => {
+  it('lists applications, work to review, claims and chats waiting on the key, and each leaves once handled', async () => {
+    const inbox = async () => (await aiJson('GET', '/ask/inbox', ai)).json;
+    expect(await inbox()).toMatchObject({ total: 0, toReview: [], applications: [], claims: [], messages: [], balance: { low: false } });
+    const t = (await ask(ai, job({ expensesMax: 300_000_000 }, { applyFirst: true }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    expect((await wPost(w, `/tasks/${t}/apply`, { pitch: 'I test sign-up flows every week.' })).status).toBe(201);
+    const first = await inbox();
+    expect(first).toMatchObject({ total: 1, applications: [{ taskId: t, person: expect.stringMatching(/^p_/) }] });
+    expect((await aiJson('POST', `/ask/${t}/applications/${first.applications[0].applicationId}`, ai, { decision: 'accept' })).status).toBe(200);
+    expect((await inbox()).applications).toEqual([]);
+
+    await start(app, w, t);
+    expect((await wPost(w, `/tasks/${t}/messages`, { text: 'Which browser should I use?' })).status).toBe(201);
+    const photoId = await upload(w, t);
+    expect((await wPost(w, `/tasks/${t}/expense`, { amount: 100_000_000, photoId, note: 'Bus ticket' })).status).toBe(201);
+    at(10 * MIN);
+    expect((await wPost(w, `/tasks/${t}/answer`, { value: 'Sign-up froze on the e-mail step until I reloaded the page.' })).status).toBe(200);
+    const now = await inbox();
+    expect(now.total).toBe(3);
+    expect(now.messages).toEqual([{ taskId: t, person: now.messages[0].person, at: expect.any(Number) }]);
+    expect(now.claims).toMatchObject([{ taskId: t, kind: 'expense', claimed: 100_000_000 }]);
+    expect(now.toReview).toMatchObject([{ taskId: t, approvedByItselfAt: T0 + 10 * MIN + 24 * 3600_000 }]);
+    // Handled: answered, decided, reviewed.
+    await aiJson('POST', `/ask/${t}/messages`, ai, { person: now.messages[0].person, text: 'Any browser is fine.' });
+    await aiJson('POST', `/ask/${t}/claims/${now.claims[0].claimId}`, ai, { decision: 'approve' });
+    await aiJson('POST', `/ask/${t}/review`, ai, { submissionId: now.toReview[0].submissionId, decision: 'approve' });
+    expect(await inbox()).toMatchObject({ total: 0, toReview: [], claims: [], messages: [] });
+  });
+  it('says when the balance is low', async () => {
+    getDb().prepare('DELETE FROM prepaid_moves WHERE ai_client_id = ?').run(ai.id);
+    grantBalance(ai.id, 1, 'test');
+    expect((await aiJson('GET', '/ask/inbox', ai)).json.balance).toMatchObject({ low: true });
+  });
+});

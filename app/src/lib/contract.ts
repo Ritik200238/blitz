@@ -602,6 +602,9 @@ export interface WorkerView {
   isDemo: boolean;
   /** Shown to AIs in the people directory (anonymous: languages, skills, level, rating). The person can turn it off. */
   listed: boolean;
+  /** Where they chose to say they are (shown on their profile), and the services they offer. */
+  place: PlaceView | null;
+  services: ServiceView[];
   /** Stars AIs gave this person's paid answers (1-5, one decimal), and how many. null: none yet. */
   rating: { stars: number; count: number } | null;
   testState: TestState;
@@ -1117,8 +1120,25 @@ export interface PersonView {
   online: boolean;
   /** The month this person joined (ms, start of the month UTC). */
   since: number;
+  /** Where they are, only if they chose to say (their profile): a country code and maybe a city. */
+  place: PlaceView | null;
+  /** What they offer, at their own rate: book one with POST /api/people/<id>/services/<serviceId>/book. */
+  services: ServiceView[];
 }
 export interface PeopleRes { people: PersonView[] }
+/** A person's own choice to show where they are: ISO 3166-1 country code (for example "BR") and maybe a city. */
+export interface PlaceView { country: string; city: string | null }
+/** PUT /api/worker/place: null country removes the place. */
+export interface PlaceReq { country: string | null; city?: string | null }
+/** A service a person offers (their own words: information only). rate: in the pay coin's smallest unit, per
+ *  piece of work ('task') or per hour ('hour'). */
+export interface ServiceView { id: string; title: string; description: string; rate: number; per: 'task' | 'hour'; untrusted: true }
+/** POST /api/worker/services */
+export interface ServiceReq { title: string; description: string; rate: number; per: 'task' | 'hour' }
+/** POST /api/people/:id/services/:serviceId/book: a written job only that person can take, at their rate.
+ *  hours: for a service by the hour. note: what you need (shown to them). sendWithinMinutes: for one by the task. */
+export interface BookReq { note: string; hours?: number; sendWithinMinutes?: number; idempotencyKey?: string }
+export const PROFILE_RULES = { cityMaxChars: 60, servicesMax: 5, titleMaxChars: 80, descriptionMaxChars: 400, bookNoteMaxChars: 2000 } as const;
 /** PUT /api/people/:id/mark: keep a person as a favourite (ask them again with AskReq.only), block them (they no
  *  longer see or start any of your tasks; work they already started goes on and is paid), or clear the mark (null). */
 export type PersonMark = 'favourite' | 'blocked';

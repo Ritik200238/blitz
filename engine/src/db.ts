@@ -116,6 +116,19 @@ function upgrade(d: Database.Database): void {
   // More webhook addresses for one AI key, each with an event filter, and each event's sends to them (events-feed.ts).
   // The main address stays on ai_clients (webhook_url) with its sends on ai_events, as before.
   add('ai_clients', 'webhook_types', 'TEXT');
+  // A person's opt-in place and the services they offer (accounts/profile.ts).
+  add('workers', 'country', 'TEXT');
+  add('workers', 'city', 'TEXT');
+  d.exec(`CREATE TABLE IF NOT EXISTS services (
+    id TEXT PRIMARY KEY,
+    worker_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    rate INTEGER NOT NULL,
+    per TEXT NOT NULL CHECK (per IN ('task', 'hour')),
+    at INTEGER NOT NULL
+  )`);
+  d.exec('CREATE INDEX IF NOT EXISTS services_worker ON services(worker_id)');
   // An AI key's own spending limits (flows/limits.ts): null = none.
   add('ai_clients', 'limit_per_task', 'INTEGER');
   add('ai_clients', 'limit_per_day', 'INTEGER');

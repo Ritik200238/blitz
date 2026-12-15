@@ -1,5 +1,6 @@
 // Worker routes, mounted at /api/worker. Thin on purpose: each handler finds out who is calling,
 // reads the body, and hands over to ../accounts. All rules live there and in ../checks.
+import { addService, removeService, servicesOf, setPlace } from '../accounts/profile.ts';
 import { setListed } from '../accounts/people.ts';
 import { Hono } from 'hono';
 import { PHOTO_RULES, type ChallengeRes, type OnChainRes, type PaymentsRes, type PhotoRes, type PositionRes } from '../contract.ts';
@@ -46,6 +47,14 @@ workerRoutes.put('/languages', async (c) => {
 
 // Show or hide this person's anonymous profile in the people directory.
 workerRoutes.put('/listed', async (c) => c.json(setListed(requireWorker(c), await readJsonObject(c))));
+// What a person adds to their profile, by choice: where they are, and the services they offer (accounts/profile.ts).
+workerRoutes.put('/place', async (c) => c.json({ place: setPlace(requireWorker(c), await readJsonObject(c)) }));
+workerRoutes.post('/services', async (c) => c.json(addService(requireWorker(c), await readJsonObject(c)), 201));
+workerRoutes.delete('/services/:id', (c) => {
+  const w = requireWorker(c);
+  removeService(w, c.req.param('id'));
+  return c.json({ services: servicesOf(w.id) });
+});
 
 workerRoutes.get('/tasks', (c) => c.json(listTasks(requireWorker(c))));
 // Written work (flows/work.ts): my pieces and how they stand, applying, the chat with the AI, disputing a rejection.

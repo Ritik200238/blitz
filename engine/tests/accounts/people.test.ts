@@ -21,7 +21,8 @@ describe('GET /api/people', () => {
     const p = list[0];
     expect(p.id).toMatch(/^p_[A-Za-z0-9]{10}$/);
     expect(p.id).not.toContain(w.id);
-    expect(Object.keys(p).sort()).toEqual(['answers', 'id', 'languages', 'level', 'levelName', 'online', 'rating', 'since', 'skills']);
+    expect(Object.keys(p).sort()).toEqual(['answers', 'id', 'languages', 'level', 'levelName', 'online', 'place', 'rating', 'services', 'since', 'skills']);
+    expect(p).toMatchObject({ place: null, services: [] }); // only what the person chose to add
     expect(p).toMatchObject({ online: true, answers: 0, rating: null, level: 1 });
     expect((await (await call('GET', `/people/${p.id}`, ai.headers)).json())).toMatchObject({ id: p.id });
   });

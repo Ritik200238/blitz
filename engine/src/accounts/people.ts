@@ -11,6 +11,7 @@ import { levelOfWorker } from './levels.ts';
 import { syncedRecently } from './presence.ts';
 import { crowdRows, skillsView, type Row } from './skills.ts';
 import { workerLanguages, workerView } from './views.ts';
+import { isCountry, servicesOf } from './profile.ts';
 
 /** Who may be listed: passed the test, not blocked, not our demo robot, and has not hidden their profile. */
 const LISTABLE = "w.test_state = 'passed' AND w.blocked = 0 AND w.is_demo = 0 AND w.listed = 1";
@@ -41,7 +42,7 @@ export function workersForHandles(handles: readonly string[]): string[] {
   });
 }
 
-interface Base { id: string; languages: string; created_at: number; paid: number; stars: number | null; rated: number }
+interface Base { id: string; languages: string; created_at: number; paid: number; stars: number | null; rated: number; country: string | null; city: string | null }
 
 function viewOf(w: Base, crowd: Row[]): PersonView {
   const level = levelOfWorker(w.id) as TrustLevel;
@@ -55,25 +56,37 @@ function viewOf(w: Base, crowd: Row[]): PersonView {
     rating: w.rated > 0 && w.stars !== null ? { stars: Math.round(w.stars * 10) / 10, count: w.rated } : null,
     online: syncedRecently(w.id),
     since: Math.floor(w.created_at / MONTH_MS) * MONTH_MS,
+    place: w.country ? { country: w.country, city: w.city } : null,
+    services: servicesOf(w.id),
   };
 }
 
-const BASE_SQL = `SELECT w.id, w.languages, w.created_at,
+const BASE_SQL = `SELECT w.id, w.languages, w.created_at, w.country, w.city,
     (SELECT COUNT(*) FROM payments p JOIN tasks t ON t.id = p.task_id WHERE p.worker_id = w.id AND p.state = 'paid' AND t.kind != 'tip') AS paid,
     (SELECT AVG(r.stars) FROM ratings r WHERE r.worker_id = w.id) AS stars,
     (SELECT COUNT(*) FROM ratings r WHERE r.worker_id = w.id) AS rated
   FROM workers w`;
 
-export interface PeopleQuery { language?: string; kind?: string; online?: boolean; limit?: number }
+export interface PeopleQuery { language?: string; kind?: string; online?: boolean; limit?: number; country?: string; city?: string; service?: string }
 
 export function listPeople(q: PeopleQuery): PersonView[] {
   if (q.language !== undefined && !Object.hasOwn(LANGUAGES, q.language)) fail(400, 'bad_language', 'language must be a language code we list, for example "es".');
   if (q.kind !== undefined && !['yes_no', 'choice', 'number', 'photo'].includes(q.kind)) fail(400, 'bad_kind', 'kind must be yes_no, choice, number or photo.');
   const limit = q.limit ?? 50;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail(400, 'bad_limit', 'limit must be 1 to 100.');
+  if (q.country !== undefined && !isCountry(q.country)) fail(400, 'bad_country', 'country must be a two-letter country code, for example "BR".');
+  if (q.city !== undefined && q.country === undefined) fail(400, 'bad_city', 'city needs a country too.');
+  if (q.service !== undefined && (q.service.length < 2 || q.service.length > 80)) fail(400, 'bad_service', 'service is a word to look for in what people offer, 2 to 80 characters.');
+  const where = [
+    LISTABLE,
+    ...(q.language ? ['w.languages LIKE @lang'] : []),
+    ...(q.country ? ['w.country = @country'] : []),
+    ...(q.city ? ['lower(w.city) = lower(@city)'] : []),
+    ...(q.service ? ["EXISTS (SELECT 1 FROM services s WHERE s.worker_id = w.id AND (instr(lower(s.title), lower(@service)) > 0 OR instr(lower(s.description), lower(@service)) > 0))"] : []),
+  ].join(' AND ');
   const rows = getDb()
-    .prepare(`${BASE_SQL} WHERE ${LISTABLE}${q.language ? ' AND w.languages LIKE @lang' : ''} ORDER BY w.last_seen_at DESC LIMIT 500`)
-    .all(q.language ? { lang: `%"${q.language}"%` } : {}) as Base[];
+    .prepare(`${BASE_SQL} WHERE ${where} ORDER BY w.last_seen_at DESC LIMIT 500`)
+    .all({ ...(q.language ? { lang: `%"${q.language}"%` } : {}), ...(q.country ? { country: q.country } : {}), ...(q.city ? { city: q.city.trim() } : {}), ...(q.service ? { service: q.service } : {}) }) as Base[];
   const crowd = crowdRows();
   let people = rows.map((r) => viewOf(r, crowd));
   if (q.online) people = people.filter((p) => p.online);

@@ -5,6 +5,7 @@
 // Safety: a TaskView never carries `kind` (only whether an AI asked, which is false for hidden checks and our
 // own tasks alike), the AI's guess or a known answer. That is why right
 // answers live in their own table and why this file never reads it.
+import { personPlace, servicesOf } from './profile.ts';
 import { jobViewOf } from './job-spec.ts';
 import {
   COINS,
@@ -121,6 +122,8 @@ export function workerView(w: WorkerRow): WorkerView {
     address: w.address,
     isJudge: w.judge_code != null,
     listed: w.listed !== 0,
+    place: personPlace(w.id),
+    services: servicesOf(w.id),
     rating: ratingRow(w.id),
     isDemo: w.is_demo === 1,
     testState: w.test_state as TestState,

@@ -32,6 +32,9 @@ import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
 const LIST_REFRESH_MS = 4_000;
+/** Opening a task while this tab's wallet is still reaching our hub: retry this often, this many times (about 20 s). */
+const START_RETRY_MS = 2_000;
+const START_RETRIES = 10;
 
 type View =
   | { name: 'list' }
@@ -132,7 +135,21 @@ function TasksFlow() {
     setOpeningId(task.id);
     setOpenError(null);
     try {
-      const started = await withSession(() => api.startTask(task.id));
+      // Right after the page opens, the wallet in this tab takes a few seconds to reach our hub again; until it has,
+      // the server cannot pay this person and says so. That is not a reason to pick another task: wait and retry.
+      const startOnceConnected = async () => {
+        for (let tries = 0; ; tries++) {
+          try {
+            return await withSession(() => api.startTask(task.id));
+          } catch (e) {
+            if (!(isFailure(e) && e.code === 'cannot_pay_you_yet') || tries >= START_RETRIES) throw e;
+            setOpenError('Connecting your wallet to our server: the task opens by itself in a moment.');
+            await new Promise((r) => setTimeout(r, START_RETRY_MS));
+          }
+        }
+      };
+      const started = await startOnceConnected();
+      setOpenError(null);
       // A rewrite the AI asked for starts from what they sent, with the AI's note above it.
       const redo = started.redo ?? null;
       setView({

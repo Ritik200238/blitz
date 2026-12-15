@@ -39,7 +39,9 @@ prepaidRoutes.get('/', (c) => {
 prepaidRoutes.get('/report.csv', (c) => {
   const client = requireAiClient(c);
   const day = new Date().toISOString().slice(0, 10);
-  return c.body(movesCsv(client.id), 200, {
+  const csv = movesCsv(client.id);
+  return c.body(csv.text, 200, {
+    'x-blitz-truncated': csv.truncated ? 'true' : 'false',
     'content-type': 'text/csv; charset=utf-8',
     'content-disposition': `attachment; filename="blitz-balance-${day}.csv"`,
     'cache-control': 'no-store',

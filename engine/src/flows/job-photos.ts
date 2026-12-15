@@ -7,8 +7,9 @@ import { fail } from '../session.ts';
 import { handleOf } from '../accounts/people.ts';
 import { makeZip, type ZipFile } from '../zip.ts';
 
-/** The most photos in one zip; ask for the next page for more. 200 × 1.5 MB at most keeps one zip under 300 MB. */
-export const ZIP_PAGE = 200;
+/** The most photos in one zip; ask for the next page for more. 50 × 1.5 MB at most keeps one zip (and the engine's
+ *  memory while building it) under 75 MB. */
+export const ZIP_PAGE = 50;
 
 function ownJob(aiClientId: string, taskId: string): void {
   const t = getDb().prepare("SELECT ai_client_id FROM tasks WHERE id = ? AND kind = 'ai' AND answer_type = 'text' AND job IS NOT NULL").get(taskId) as

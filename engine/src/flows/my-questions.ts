@@ -100,11 +100,12 @@ export function csvField(v: string | number | null): string {
 }
 
 /** Every change to a prepaid balance, newest first, as CSV (GET /api/prepaid/report.csv). Amounts in smallest units. */
-export function movesCsv(aiClientId: string): string {
+export function movesCsv(aiClientId: string): { text: string; truncated: boolean } {
   const rows = getDb()
     .prepare('SELECT kind, amount, coin, task_id, payment_id, note, at FROM prepaid_moves WHERE ai_client_id = ? ORDER BY at DESC, id DESC LIMIT ?')
-    .all(aiClientId, REPORT_MAX_ROWS) as { kind: string; amount: number; coin: string; task_id: string | null; payment_id: string | null; note: string | null; at: number }[];
+    .all(aiClientId, REPORT_MAX_ROWS + 1) as { kind: string; amount: number; coin: string; task_id: string | null; payment_id: string | null; note: string | null; at: number }[];
+  const truncated = rows.length > REPORT_MAX_ROWS;
   const lines = ['time_utc,kind,amount_units,coin,task_id,payment_id,note'];
-  for (const r of rows) lines.push([new Date(r.at).toISOString(), r.kind, r.kind === 'spend' ? -r.amount : r.amount, r.coin, r.task_id, r.payment_id, r.note].map(csvField).join(','));
-  return lines.join('\r\n') + '\r\n';
+  for (const r of rows.slice(0, REPORT_MAX_ROWS)) lines.push([new Date(r.at).toISOString(), r.kind, r.kind === 'spend' ? -r.amount : r.amount, r.coin, r.task_id, r.payment_id, r.note].map(csvField).join(','));
+  return { text: lines.join('\r\n') + '\r\n', truncated };
 }

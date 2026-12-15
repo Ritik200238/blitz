@@ -4,7 +4,7 @@
 // Cancelling never takes pay from people who already worked: what they sent is still reviewed (and paid when
 // approved), a shift's check-ins so far stay paid, and only money nobody can still earn goes back to the balance,
 // at once. The quote says exactly that before anything changes.
-import { noteBalance } from './low-balance.ts';
+import { noteBalance, rearmBalance } from './low-balance.ts';
 import { requireWithinLimits } from './limits.ts';
 import { randomBytes } from 'node:crypto';
 import { JOB_RULES, WORK_RULES, type CancelQuote, type CheckInRes, type JobSpec } from '../contract.ts';
@@ -195,6 +195,7 @@ export function setPaused(aiClientId: string, taskId: string, paused: boolean): 
  * pay, bonuses, proof rules and questions stay as posted. More places are held from the balance at once.
  */
 export function editJob(aiClientId: string, taskId: string, body: Record<string, unknown>): { ok: true; heldNow: number } {
+  rearmBalance(aiClientId);
   const task = aiJob(aiClientId, taskId);
   if (task.state !== 'open') return fail(409, 'not_open', `Only an open job can be changed. This one is ${task.state}.`);
   for (const k of Object.keys(body)) if (!['context', 'deadlineSeconds', 'workers', 'messages', 'reviewHours'].includes(k)) fail(400, 'unknown_field', `"${k.slice(0, 40)}" cannot be changed on a posted job.`);

@@ -110,3 +110,18 @@ describe('the low-balance alert', () => {
     expect(((await (await call('GET', '/ask/inbox', ai.headers)).json()) as { balance: { low: boolean } }).balance.low).toBe(false);
   });
 });
+
+describe('the low-balance alert, after the review', () => {
+  it('is armed again when held money comes back, so the next fall alerts again', async () => {
+    const ai = newClient();
+    setPrepaid(ai.id, true);
+    const line = 3 * COINS.ckb.prices.text;
+    grantBalance(ai.id, (line + 1) / 1e8, 'test');
+    const lows = () => (getDb().prepare("SELECT COUNT(*) AS n FROM ai_events WHERE ai_client_id = ? AND type = 'balance.low'").get(ai.id) as { n: number }).n;
+    const a = await ask(ai, q);
+    expect(lows()).toBe(1);
+    expect((await call('DELETE', `/ask/${a.json.taskId}`, ai.headers)).status).toBe(200); // the hold comes back
+    await ask(ai, q);
+    expect(lows()).toBe(2);
+  });
+});

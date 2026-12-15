@@ -5,7 +5,7 @@
 // `answers` and `payments` rows the accounts and money parts write for them (docs/ARCHITECTURE.md,
 // "The database is the meeting point"). The only payments it changes are payer = 'ai' rows: to record a
 // proof the AI sent, and to hand our server the pay of an answer the AI no longer waits for.
-import { noteBalance } from './low-balance.ts';
+import { noteBalance, rearmBalance } from './low-balance.ts';
 import { requireWithinLimits } from './limits.ts';
 import { PAY, payLineMost } from '../coin.ts';
 import path from 'node:path';
@@ -574,6 +574,7 @@ function repeatOf(aiClientId: string, key: string): AskRes | null {
 }
 
 export function createAsk(aiClientId: string, input: AskInput): AskRes {
+  rearmBalance(aiClientId);
   if (input.idempotencyKey !== null) {
     const again = repeatOf(aiClientId, input.idempotencyKey);
     if (again) return again;

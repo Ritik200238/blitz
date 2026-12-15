@@ -9,6 +9,13 @@ import { isPrepaid, prepaidBalance } from './prepaid.ts';
 
 export const lowLine = (): number => BALANCE_LOW_TASKS * COINS[PAY.id].prices.text;
 
+/** Before a hold: if money came back since the alert (a job ended or was cancelled), arm it again, so the hold that
+ *  follows can alert once more. */
+export function rearmBalance(aiClientId: string): void {
+  if (!isPrepaid(aiClientId)) return;
+  if (prepaidBalance(aiClientId).available >= lowLine()) getDb().prepare('UPDATE ai_clients SET low_alerted = 0 WHERE id = ? AND low_alerted = 1').run(aiClientId);
+}
+
 export function noteBalance(aiClientId: string): void {
   if (!isPrepaid(aiClientId)) return;
   const low = prepaidBalance(aiClientId).available < lowLine();

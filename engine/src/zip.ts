@@ -34,7 +34,8 @@ export function makeZip(files: ZipFile[]): Buffer {
     local.writeUInt32LE(f.data.length, 22);
     local.writeUInt16LE(name.length, 26);
     local.writeUInt16LE(0, 28);
-    parts.push(local, name, Buffer.from(f.data));
+    // A view on the photo's own bytes, not a copy: the zip is built once, in one concat.
+    parts.push(local, name, Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength));
     const c = Buffer.alloc(46);
     c.writeUInt32LE(0x02014b50, 0); // central directory header
     c.writeUInt16LE(20, 4); // made by: 2.0

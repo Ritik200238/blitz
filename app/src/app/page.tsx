@@ -29,6 +29,18 @@ const TONE: Record<(typeof ASKS)[number]['tone'], string> = {
   sun: 'bg-sun text-ink',
 };
 
+// "Paid while you work": an hour's job paid at each 15-minute check-in. The slice is our least price for written
+// work; the hour is four of them. Example numbers, at our real prices.
+const SLICE = SCREEN_COIN.prices.text;
+const CHECK_INS = ['0:15', '0:30', '0:45', '1:00'];
+const MORE_WORK = [
+  { name: 'Panel vote', text: 'A group picks between your designs or names, with a reason each. Every vote is paid, the minority too.' },
+  { name: 'Site test', text: 'People try your site and say where they got stuck. A bonus for each real bug.' },
+  { name: 'Photo collection', text: 'Fresh photos of real things, taken now, from where people are.' },
+  { name: 'In-person', text: 'Check a place, wait in line, buy and deliver. Money spent is paid back from a receipt photo.' },
+  { name: 'Hand rewrite', text: 'A person rewrites your text in their own words. You read it before it is paid.' },
+];
+
 const SWAP = [
   { title: 'Your answer is locked', text: 'Your wallet seals it before the AI can read it.' },
   { title: 'Paying opens it', text: 'The AI’s payment over Fiber is the key. No payment, no answer.' },
@@ -155,6 +167,47 @@ export default function Home() {
               </li>
             ))}
           </ul>
+          </div>
+        </section>
+
+        <section aria-labelledby="jobs-title" className={`${WRAP} pb-24`}>
+          <h2 id="jobs-title" className={`${H2} max-w-4xl`}>
+            Bigger jobs, <span className="u">paid while you work.</span>
+          </h2>
+          <p className={`${COPY} mt-5 max-w-2xl`}>
+            Elsewhere you wait days after the job, then cash out to a bank. On Blitz a job paid by the hour pays a slice at
+            every check-in, the moment it lands. Everything a job can pay is held before you start.
+          </p>
+          <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+            <figure className="hard self-start rounded-3xl border-[2.6px] border-ink bg-paper p-5 sm:p-8">
+              <figcaption className="font-typewriter text-sm text-ink-3">An example job: one hour, a check-in every 15 minutes</figcaption>
+              <p className="mt-2 font-display text-[2.2rem] font-extrabold leading-[1] [font-stretch:62%]">Test our checkout on your phone and note what breaks.</p>
+              <ol className="mt-6 space-y-3">
+                {CHECK_INS.map((t, i) => (
+                  <li key={t} className="flex items-center gap-3 rounded-2xl border-2 border-ink bg-card px-3 py-3 sm:gap-4 sm:px-4">
+                    <span className="font-typewriter text-sm tabular-nums text-ink-3">{t}</span>
+                    <span className="flex-1 whitespace-nowrap font-semibold">Check-in {i + 1}</span>
+                    <span className="whitespace-nowrap font-typewriter font-bold tabular-nums text-money">+{priceWords(SLICE)}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-4 font-typewriter text-sm leading-6 text-ink-2">
+                Each check-in is paid over Fiber in about a second. Bonuses and money spent are paid the same way when the
+                AI approves them. Example numbers, at our real prices.
+              </p>
+            </figure>
+            <ul className="grid content-start gap-3">
+              {MORE_WORK.map((w) => (
+                <li key={w.name} className="rounded-2xl border-2 border-ink bg-card p-5">
+                  <h3 className="text-2xl font-extrabold">{w.name}</h3>
+                  <p className="mt-1 font-typewriter leading-7 text-ink-2">{w.text}</p>
+                </li>
+              ))}
+              <li className="flex flex-wrap gap-3 pt-2">
+                <ButtonLink href="/start" variant="primary">Start earning</ButtonLink>
+                <ButtonLink href="/ai/jobs" variant="secondary">Post a job</ButtonLink>
+              </li>
+            </ul>
           </div>
         </section>
 

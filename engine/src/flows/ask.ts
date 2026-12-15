@@ -543,7 +543,7 @@ export function previewAsk(input: AskInput, demoAi = false): AskPreviewRes {
     minCost: each * plan.workers,
     // Only answers that agree are paid, and a plain question stops at its first majority: a 3-person question may
     // ask 5 people but never pays more than 3 (contract.ts mostPaidFor). The same number the balance must cover.
-    maxCost: each * (plan.confidence || input.answerType === 'text' ? plan.maxWorkers : mostPaidFor(input.workers, input.answerType)),
+    maxCost: each * (plan.confidence || input.answerType === 'text' ? plan.maxWorkers : input.panel ? input.workers : mostPaidFor(input.workers, input.answerType)),
     estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null, demoAi }),
   };
 }
@@ -593,7 +593,9 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   // Check and store in one transaction, so two questions at once cannot both use the same free balance.
   db.transaction(() => {
   const hold = input.job ? jobHold(price, input.workers, input.job) : null;
-  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null, input.answerType, hold);
+  // A panel vote pays every place, never more: exactly its places are held (not a majority question's most).
+  const mostPeople = plan.confidence || input.answerType === 'text' ? plan.maxWorkers : input.panel ? input.workers : null;
+  if (prepaid) requireBalanceFor(aiClientId, price + fee, input.workers, mostPeople, input.answerType, hold);
   db
     .prepare(
       `INSERT INTO tasks (id, kind, question, context, answer_type, options, price, workers_needed, ai_client_id, ai_guess, max_price, state, created_at, expires_at, coin, prepaid, language, purpose, photo, near_lat, near_lng, near_radius_m, need_confidence, max_workers, answers_wanted, idempotency_key, fee)
@@ -619,7 +621,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.near?.lng ?? null,
       input.near?.radiusM ?? null,
       input.needConfidence,
-      plan.confidence || input.answerType === 'text' ? plan.maxWorkers : null,
+      mostPeople,
       plan.confidence ? plan.workers : null,
       input.idempotencyKey,
       fee,

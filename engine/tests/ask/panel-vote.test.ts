@@ -135,6 +135,11 @@ describe('panel vote', () => {
   it('holds every place, and stops early only when asked and the winner cannot change', async () => {
     const preview = await ask(ai, panel(5, { dryRun: true }));
     expect(preview.json).toMatchObject({ maxCost: 5 * CHOICE });
+    // A panel of 2 holds 2 votes, not a majority question's 3.
+    expect((await ask(ai, panel(2, { dryRun: true }))).json).toMatchObject({ maxCost: 2 * CHOICE });
+    const two = (await ask(ai, panel(2))).json.taskId as string;
+    expect(prepaidBalance(ai.id).held).toBe(2 * CHOICE);
+    getDb().prepare("UPDATE tasks SET state = 'cancelled' WHERE id = ?").run(two);
     const taskId = (await ask(ai, panel(5, { stopWhenClear: true }))).json.taskId as string;
     expect(prepaidBalance(ai.id).held).toBe(5 * CHOICE);
     await castVote(taskId, 1);

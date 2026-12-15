@@ -113,6 +113,14 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE INDEX IF NOT EXISTS ratings_worker ON ratings(worker_id)');
   // Asking chosen people only (AskReq.only): the people a question is shown to.
   d.exec('CREATE TABLE IF NOT EXISTS task_invites (task_id TEXT NOT NULL, worker_id TEXT NOT NULL, PRIMARY KEY (task_id, worker_id))');
+  // An AI's own list of people (accounts/people.ts): favourites to ask again, and people it blocked from its work.
+  d.exec(`CREATE TABLE IF NOT EXISTS ai_marks (
+    ai_client_id TEXT NOT NULL,
+    worker_id TEXT NOT NULL,
+    mark TEXT NOT NULL CHECK (mark IN ('favourite', 'blocked')),
+    at INTEGER NOT NULL,
+    PRIMARY KEY (ai_client_id, worker_id)
+  )`);
   // Written work (flows/work.ts): the AI's redo or reject note on an answer, applications, chat, disputes.
   add('tasks', 'apply_first', 'INTEGER NOT NULL DEFAULT 0');
   add('answers', 'review_note', 'TEXT');

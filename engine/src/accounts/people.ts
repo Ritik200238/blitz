@@ -2,7 +2,7 @@
 // (AskReq.only), and rate after paying (POST /api/ask/:id/rate). RentAHuman shows names and faces; we show only
 // what the work says: languages, skill per kind of task, level, paid answers, stars. No name, place, wallet or
 // contact, and a person can hide their profile.
-import { LANGUAGES, TRUST_LEVELS, type PersonView, type TrustLevel } from '../contract.ts';
+import { LANGUAGES, TRUST_LEVELS, type MarkRes, type MarksRes, type PersonView, type TrustLevel } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
 import { fail, type WorkerRow } from '../session.ts';
@@ -116,4 +116,41 @@ export function rateAnswer(aiClientId: string, taskId: string, body: Record<stri
   if (done.changes === 0) return fail(409, 'already_rated', 'This answer was already rated.');
   logEvent('answer.rated', { workerId: p.worker_id, taskId }, { stars });
   return { ok: true };
+}
+
+// ---- an AI's own list: favourites and blocked ----
+
+/** True when this AI blocked this person: they do not see or start its tasks (accounts/tasks.ts NOT_BLOCKED). */
+export const isBlockedBy = (aiClientId: string, workerId: string): boolean =>
+  getDb().prepare("SELECT 1 FROM ai_marks WHERE ai_client_id = ? AND worker_id = ? AND mark = 'blocked'").get(aiClientId, workerId) !== undefined;
+
+/**
+ * Marks a person for this AI, by their public handle. Any person whose handle the AI has seen (on its own work,
+ * receipts or the directory) can be marked, even one who hid their profile: blocking must work on bad work.
+ */
+export function markPerson(aiClientId: string, handle: string, body: Record<string, unknown>): MarkRes {
+  const mark = body.mark;
+  if (mark !== null && mark !== 'favourite' && mark !== 'blocked') return fail(400, 'bad_mark', 'mark must be "favourite", "blocked" or null.');
+  const row = getDb().prepare('SELECT id FROM workers WHERE handle = ? AND is_demo = 0').get(handle) as { id: string } | undefined;
+  if (!row) return fail(404, 'not_found', 'No such person.');
+  const db = getDb();
+  if (mark === null) db.prepare('DELETE FROM ai_marks WHERE ai_client_id = ? AND worker_id = ?').run(aiClientId, row.id);
+  else
+    db.prepare('INSERT INTO ai_marks (ai_client_id, worker_id, mark, at) VALUES (?, ?, ?, ?) ON CONFLICT (ai_client_id, worker_id) DO UPDATE SET mark = excluded.mark, at = excluded.at')
+      .run(aiClientId, row.id, mark, now());
+  logEvent('ai.person_marked', { workerId: row.id }, { aiClientId, mark });
+  return { id: handle, mark };
+}
+
+/** This AI's favourites (profiles still listed) and the handles it blocked, newest first. */
+export function marksOf(aiClientId: string): MarksRes {
+  const db = getDb();
+  const favs = db
+    .prepare(`${BASE_SQL} JOIN ai_marks m ON m.worker_id = w.id AND m.ai_client_id = ? AND m.mark = 'favourite' WHERE ${LISTABLE} ORDER BY m.at DESC LIMIT 200`)
+    .all(aiClientId) as Base[];
+  const crowd = crowdRows();
+  const blocked = db
+    .prepare("SELECT w.handle FROM ai_marks m JOIN workers w ON w.id = m.worker_id WHERE m.ai_client_id = ? AND m.mark = 'blocked' AND w.handle IS NOT NULL ORDER BY m.at DESC LIMIT 500")
+    .all(aiClientId) as { handle: string }[];
+  return { favourites: favs.map((r) => viewOf(r, crowd)), blocked: blocked.map((b) => b.handle) };
 }

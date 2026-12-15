@@ -1093,6 +1093,13 @@ export interface PersonView {
   since: number;
 }
 export interface PeopleRes { people: PersonView[] }
+/** PUT /api/people/:id/mark: keep a person as a favourite (ask them again with AskReq.only), block them (they no
+ *  longer see or start any of your tasks; work they already started goes on and is paid), or clear the mark (null). */
+export type PersonMark = 'favourite' | 'blocked';
+export interface MarkReq { mark: PersonMark | null }
+export interface MarkRes { id: string; mark: PersonMark | null }
+/** GET /api/people/marks: your favourites (profiles; a person who hid theirs is left out) and the handles you blocked. */
+export interface MarksRes { favourites: PersonView[]; blocked: string[] }
 /** POST /api/ask/:id/tip { receiptId, amount }: an extra payment to the person behind one paid answer.
  *  tipId is the tip's own receipt. Prepaid keys only for now. */
 export interface TipRes { tipId: string; amount: number; fee: number }

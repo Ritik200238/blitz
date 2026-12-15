@@ -44,7 +44,7 @@ import { kindOfTask, usualSkill } from '../accounts/skills.ts';
 import { bestCaseMore, classCount } from '../checks/confidence.ts';
 import { feeFor } from './fee.ts';
 import { maxWorkersFor } from '../checks/agreement.ts';
-import { workersForHandles } from '../accounts/people.ts';
+import { isBlockedBy, workersForHandles } from '../accounts/people.ts';
 import { finishIfDone, requireTextTasks } from './work.ts';
 import { inFront } from '../accounts/presence.ts';
 import { askEstimate } from './estimate.ts';
@@ -591,6 +591,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
   const ttlMs = plan.confidence && !input.deadlineSet && freeKey ? FREE_KEY_SURE_WAIT_S * 1000 : input.ttlMs;
   const prepaid = isPrepaid(aiClientId);
   const invited = input.only ? workersForHandles(input.only) : null;
+  if (invited?.some((id) => isBlockedBy(aiClientId, id))) fail(422, 'blocked_person', 'You blocked one of these people. Unblock them first (PUT /api/people/<id>/mark), or leave them out.');
   // Written work is read before it is paid: only a prepaid balance can hold the pay while the AI reads.
   // A panel vote pays each vote as it comes in, which only a prepaid balance can do.
   if (input.panel && !prepaid) fail(409, 'not_prepaid', 'A panel vote pays every vote as it comes in, from a prepaid balance. Use a prepaid key.');

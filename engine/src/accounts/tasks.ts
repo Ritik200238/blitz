@@ -134,8 +134,10 @@ const levelName = (level: number) => TRUST_LEVELS.find((l) => l.level === level)
 /** A question for chosen people (AskReq.only) is shown to them alone. SQL on `t`, with @w the worker. */
 // A written task that takes applications stays listed for everyone (to apply); starting it needs an invite.
 const INVITED = '(t.apply_first = 1 OR NOT EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id) OR EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id AND i.worker_id = @w))';
+// ...and never to a person the asking AI blocked (accounts/people.ts markPerson).
+const NOT_BLOCKED = "NOT EXISTS (SELECT 1 FROM ai_marks m WHERE m.ai_client_id = t.ai_client_id AND m.worker_id = @w AND m.mark = 'blocked')";
 const isInvitedOrOpen = (taskId: string, workerId: string) =>
-  getDb().prepare(`SELECT 1 FROM tasks t WHERE t.id = @t AND ${INVITED}`).get({ t: taskId, w: workerId }) !== undefined;
+  getDb().prepare(`SELECT 1 FROM tasks t WHERE t.id = @t AND ${INVITED} AND ${NOT_BLOCKED}`).get({ t: taskId, w: workerId }) !== undefined;
 
 const isFromDemoAi = (taskId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
@@ -180,6 +182,7 @@ export function listTasks(w: WorkerRow): TasksRes {
                    AND a.check_state IN ('pending', 'started') AND a.check_reason = '${REDO_REASON}')))
            AND ${speaks(w)}
            AND ${INVITED}
+           AND (${NOT_BLOCKED} OR EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started'))
            AND (t.answer_type != 'text' OR @text = 1)
            -- a paused job takes nobody new; whoever is on it (or rewriting) still sees it
            AND (COALESCE(t.paused, 0) = 0 OR EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w))
@@ -336,7 +339,9 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   // Priced in a coin we no longer pay in: it could not be paid, so it cannot be started.
   if (task.coin !== PAY.id) return fail(409, 'task_closed', 'This task has closed.');
   if (w.is_demo === 1 && !isFromDemoAi(task.id)) return fail(409, 'not_for_demo', 'Our demo worker only answers questions from our demo AI.');
-  if (!isInvitedOrOpen(task.id, w.id)) return fail(409, 'not_for_you', 'This question was sent to other people.');
+  // Someone already on it (reopening after a reload) keeps their place, even if the AI blocked them since.
+  const onIt = myAnswer(task.id, w.id)?.check_state === 'started';
+  if (!onIt && !isInvitedOrOpen(task.id, w.id)) return fail(409, 'not_for_you', 'This question was sent to other people.');
   if (task.paused === 1 && !myAnswer(task.id, w.id)) return fail(409, 'job_paused', 'This job is paused and takes nobody new right now.');
   if (task.answer_type === 'text') {
     requireTextTasks();

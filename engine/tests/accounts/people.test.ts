@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { handleOf } from '../../src/accounts/people.ts';
-import { answer, listTaskIds, readyWorker, start } from './helpers.ts';
+import { answer, answerRaw, listTaskIds, readyWorker, start } from './helpers.ts';
 import { answerWithOffer, app, ask, call, newClient, paid, YES } from '../ask/helpers.ts';
 
 const q = { question: 'Does this Yoruba greeting sound right for an elder?', answerType: 'yes_no', maxPrice: YES, coin: 'ckb' };
@@ -94,5 +94,64 @@ describe('asking chosen people (only)', () => {
     const b = await readyWorker(app);
     const r = await ask(ai, { ...q, only: [handleOf(a.id), handleOf(b.id)], needConfidence: 0.9 });
     expect(r.json).toMatchObject({ maxWorkers: 2 });
+  });
+});
+
+describe('favourites and blocked (PUT /api/people/:id/mark)', () => {
+  const mark = (c: ReturnType<typeof newClient>, handle: string, m: unknown) => call('PUT', `/people/${handle}/mark`, c.headers, { mark: m });
+  const marks = async (c: ReturnType<typeof newClient>) => (await (await call('GET', '/people/marks', c.headers)).json()) as { favourites: any[]; blocked: string[] };
+
+  it('keeps favourites to ask again; a blocked person no longer sees or starts that AI\'s tasks, only its', async () => {
+    const ai = newClient();
+    const other = newClient('Another AI');
+    const fav = await readyWorker(app, { payLine: 'ready' });
+    const bad = await readyWorker(app, { payLine: 'ready' });
+    const favId = handleOf(fav.id);
+    const badId = handleOf(bad.id);
+    expect((await mark(ai, favId, 'favourite')).status).toBe(200);
+    expect(await (await mark(ai, badId, 'blocked')).json()).toEqual({ id: badId, mark: 'blocked' });
+    expect((await mark(ai, badId, 'enemy')).status).toBe(400);
+    expect((await mark(ai, 'p_nobody', 'blocked')).status).toBe(404);
+    const mine = await marks(ai);
+    expect(mine.favourites.map((p) => p.id)).toEqual([favId]);
+    expect(mine.blocked).toEqual([badId]);
+    // Marks belong to the AI that made them.
+    expect(await marks(other)).toEqual({ favourites: [], blocked: [] });
+
+    const t = (await ask(ai, q)).json.taskId as string;
+    const t2 = (await ask(other, q)).json.taskId as string;
+    expect(await listTaskIds(app, bad)).not.toContain(t);
+    expect(await listTaskIds(app, bad)).toContain(t2);
+    expect((await start(app, bad, t)).status).toBe(409);
+    expect(await listTaskIds(app, fav)).toContain(t);
+    // Asking a blocked person directly is refused; a favourite can be asked by handle.
+    expect((await ask(ai, { ...q, only: [badId] })).json).toMatchObject({ error: 'blocked_person' });
+    expect((await ask(ai, { ...q, only: [favId] })).status).toBe(202);
+    // Unblocked, they see its tasks again.
+    expect(await (await mark(ai, badId, null)).json()).toEqual({ id: badId, mark: null });
+    expect(await listTaskIds(app, bad)).toContain(t);
+  });
+
+  it('work a person already started goes on after a block', async () => {
+    const ai = newClient();
+    const w = await readyWorker(app, { payLine: 'ready' });
+    const t = (await ask(ai, q)).json.taskId as string;
+    expect((await start(app, w, t)).status).toBe(200);
+    await mark(ai, handleOf(w.id), 'blocked');
+    expect(await listTaskIds(app, w)).toContain(t);
+    // Reopening it (a page reload) and answering still work.
+    expect((await start(app, w, t)).status).toBe(200);
+    expect((await answerRaw(app, w, t, { value: true })).status).toBe(200);
+  });
+
+  it('can block someone who hid their profile; the favourites list leaves hidden people out', async () => {
+    const ai = newClient();
+    const w = await readyWorker(app);
+    const id = handleOf(w.id);
+    await app.request('/api/worker/listed', { method: 'PUT', headers: auth(w.token), body: JSON.stringify({ listed: false }) });
+    expect((await mark(ai, id, 'favourite')).status).toBe(200);
+    expect((await marks(ai)).favourites).toEqual([]);
+    expect((await mark(ai, id, 'blocked')).status).toBe(200);
+    expect((await marks(ai)).blocked).toEqual([id]);
   });
 });

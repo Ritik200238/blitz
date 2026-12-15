@@ -26,7 +26,7 @@ import { logEvent } from '../events.ts';
 import { fail, type WorkerRow } from '../session.ts';
 import { newId, parseJson } from '../util.ts';
 import { createPayment } from '../accounts/pay.ts';
-import { handleOf } from '../accounts/people.ts';
+import { handleOf, isBlockedBy } from '../accounts/people.ts';
 import { photoForAnswer } from '../accounts/photos.ts';
 import { placeOf, requireNear } from '../accounts/position.ts';
 import { PHOTO_CLAIM_MS } from '../accounts/tasks.ts';
@@ -553,6 +553,7 @@ export function apply(w: WorkerRow, taskId: string, body: Record<string, unknown
   const t = db.prepare("SELECT * FROM tasks WHERE id = ? AND kind = 'ai' AND answer_type = 'text' AND apply_first = 1 AND state = 'open'").get(taskId) as TaskRow | undefined;
   if (!t || (t.expires_at !== null && t.expires_at <= now())) return fail(404, 'no_task', 'That task is not taking applications.');
   if (t.paused === 1) return fail(409, 'job_paused', 'This job is paused and takes nobody new right now.');
+  if (t.ai_client_id !== null && isBlockedBy(t.ai_client_id, w.id)) return fail(409, 'not_for_you', 'This task is not open to you.');
   const questions = jobOf(t)?.applyQuestions ?? [];
   // With questions to answer, a note of one's own is optional.
   const pitch = questions.length > 0 ? (shortText(body.pitch, WORK_RULES.noteMaxChars, 'Your note', 'bad_pitch', true) ?? '') : cleanText(body.pitch, WORK_RULES.noteMaxChars, 'Your note', 'bad_pitch');

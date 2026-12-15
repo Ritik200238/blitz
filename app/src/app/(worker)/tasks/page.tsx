@@ -36,7 +36,7 @@ type View =
   | { name: 'list' }
   // value is a string only for a written task.
   // A job also carries its private brief (only after starting) and the proof being filled in.
-  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null; redo: StartRes['redo'] | null; privateContext: string | null; proof: ProofDraft }
+  | { name: 'play'; task: TaskView; value: AnswerValue | string | null; photoId: string | null; closed: boolean; sending: boolean; error: string | null; redo: StartRes['redo'] | null; privateContext: string | null; proof: ProofDraft; reason: string }
   // A written task where the AI picks who writes: a short note about why you fit (and a job's questions).
   | { name: 'apply'; task: TaskView; pitch: string; answers: JobAnswers; sending: boolean; error: string | null }
   | { name: 'result'; task: TaskView; res: AnswerRes; answeredAt: number };
@@ -143,6 +143,7 @@ function TasksFlow() {
         redo,
         privateContext: started.privateContext ?? null,
         proof: emptyProof(),
+        reason: '',
       });
       // The task opens in place of the list: start it at the top, or its question is above the screen.
       window.scrollTo({ top: 0 });
@@ -161,16 +162,18 @@ function TasksFlow() {
   // ---- send an answer ----
   const send = async () => {
     if (view.name !== 'play' || view.sending || !readyToSend(view)) return;
-    const { task, value, photoId, closed, proof } = view;
+    const { task, value, photoId, closed, proof, reason } = view;
     setView({ ...view, sending: true, error: null });
     try {
       // A near-a-place task is checked again when answering, with where the phone is now.
       if (task.near && !closed) await withSession(() => shareLocation());
+      // A panel vote's reason goes with the answer (only when the task asks for one and something was written).
+      const why = task.askReason && reason.trim() !== '' ? { reason: reason.trim() } : {};
       const req = task.job
         ? { value: typeof value === 'string' ? value : '', proof: proofReq(task.job, proof) }
         : photoId === null
-          ? { value: value! }
-          : { value: value!, photoId };
+          ? { value: value!, ...why }
+          : { value: value!, photoId, ...why };
       const res = await withSession(() => api.answerTask(task.id, req));
       setView({ name: 'result', task, res, answeredAt: Date.now() });
       setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
@@ -349,6 +352,8 @@ function TasksFlow() {
             disabled={sending}
             sendRef={sendRef}
             redoNote={redo ? redo.note : null}
+            reason={view.reason}
+            onReason={(r) => setView((cur) => (cur.name === 'play' && cur.task.id === task.id ? { ...cur, reason: r, error: null } : cur))}
           />
 
           {task.job && (

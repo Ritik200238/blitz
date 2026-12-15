@@ -3,7 +3,7 @@
 // A written task (only where the server allows written work) gets a box to write in instead.
 
 import type { RefObject } from 'react';
-import type { AnswerValue, TaskView } from '@/lib/contract';
+import { PANEL_RULES, type AnswerValue, type TaskView } from '@/lib/contract';
 import { AnswerPad } from './answer-pad';
 import { WritePad } from './write-pad';
 import { Notice } from './ui/notice';
@@ -17,10 +17,24 @@ interface QuestionProps {
   sendRef?: RefObject<HTMLButtonElement | null>;
   /** A written task the AI sent back once: what it asks to change. Their first version is already in the box. */
   redoNote?: string | null;
+  /** A panel vote that asks why (task.askReason): the person's reason, and its setter. */
+  reason?: string;
+  onReason?(reason: string): void;
 }
 
-export function Question({ task, value, onChange, disabled, sendRef, redoNote }: QuestionProps) {
+/** The site a link goes to, so a person sees where they are sent before opening it. */
+function siteOf(link: string): string {
+  try {
+    return new URL(link).hostname.replace(/^www\./, '');
+  } catch {
+    return link;
+  }
+}
+
+export function Question({ task, value, onChange, disabled, sendRef, redoNote, reason = '', onReason }: QuestionProps) {
   const titleId = `question-${task.id}`;
+  const reasonId = `reason-${task.id}`;
+  const links = task.answerType === 'choice' && task.optionLinks ? task.optionLinks : null;
   const signoff = task.purpose === 'signoff';
   return (
     <div className="space-y-5">
@@ -48,6 +62,34 @@ export function Question({ task, value, onChange, disabled, sendRef, redoNote }:
           </a>{' '}
           (opens OpenStreetMap).
         </p>
+      )}
+      {links && task.options && (
+        <div className="rounded-control bg-sunk p-4">
+          <p className="text-sm font-semibold text-ink-3">Look at each one before you choose</p>
+          <ul className="mt-2 space-y-2">
+            {task.options.map((label, i) =>
+              links[i] ? (
+                <li key={i}>
+                  <a
+                    href={links[i]!}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    referrerPolicy="no-referrer"
+                    className="inline-flex min-h-11 flex-wrap items-baseline gap-x-2 font-semibold text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+                  >
+                    <span dir="auto" className="break-words">{label}</span>
+                    <span className="text-sm font-normal text-ink-3">opens {siteOf(links[i]!)}</span>
+                  </a>
+                </li>
+              ) : (
+                <li key={i} dir="auto" className="text-ink-2">
+                  {label} <span className="text-sm text-ink-3">(no link)</span>
+                </li>
+              ),
+            )}
+          </ul>
+          <p className="mt-2 text-xs leading-5 text-ink-3">These links come from the AI that asks. They open in a new tab; never type a password there.</p>
+        </div>
       )}
       {task.answerType === 'text' && redoNote != null && (
         <Notice tone="wait" title="What the AI asks you to change">
@@ -77,10 +119,35 @@ export function Question({ task, value, onChange, disabled, sendRef, redoNote }:
         {...(signoff ? { yesNoLabels: ['Approve', 'Don’t approve'] as [string, string] } : {})}
       />
       )}
+      {task.askReason && onReason && (
+        <div>
+          <label htmlFor={reasonId} className="text-sm font-semibold text-ink-2">
+            Why? (optional, a line or two)
+          </label>
+          <textarea
+            id={reasonId}
+            dir="auto"
+            rows={2}
+            maxLength={PANEL_RULES.reasonMaxChars}
+            value={reason}
+            disabled={disabled}
+            onChange={(e) => onReason(e.target.value)}
+            className="mt-1 w-full rounded-control border-2 border-line-strong bg-card p-3 text-base leading-6 focus:border-ink focus:outline-none"
+          />
+          <p className="text-xs text-ink-3">
+            {[...reason].length}/{PANEL_RULES.reasonMaxChars}. The AI reads it with your paid answer.
+          </p>
+        </div>
+      )}
       {task.answerType === 'text' && (
         <p className="text-sm leading-6 text-ink-3">
           The AI reads what you write before it pays. It can approve it, ask you once to change something, or turn it
           down with a reason. If it does nothing, your work is approved by itself after a day.
+        </p>
+      )}
+      {task.panel && (
+        <p className="text-sm leading-6 text-ink-3">
+          A vote of taste: there is no right answer, so every honest pick is paid, even if most people choose something else.
         </p>
       )}
       {signoff && (

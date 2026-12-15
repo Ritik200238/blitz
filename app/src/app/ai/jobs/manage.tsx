@@ -11,6 +11,7 @@ import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { LocalTime } from '@/components/local-time';
 import { call, photoUrl, problemText } from './http';
+import { PersonMark } from './person-mark';
 
 const INPUT = 'block w-full rounded-control border-2 border-line-strong bg-card px-3 py-2 text-base text-ink focus-visible:border-ink focus-visible:outline-none';
 const SMALL_LINK = 'hit text-sm font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-ink';
@@ -171,8 +172,11 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
               <ul className="mt-2 space-y-3">
                 {work.applications.map((a) => (
                   <li key={a.applicationId} className="rounded-control border-2 border-line p-3">
-                    <p className="text-sm">
-                      <code>{a.person}</code> · {a.state === 'waiting' ? 'waiting for you' : a.state}
+                    <p className="flex flex-wrap items-center gap-x-3 text-sm">
+                      <span>
+                        <code>{a.person}</code> · {a.state === 'waiting' ? 'waiting for you' : a.state}
+                      </span>
+                      <PersonMark apiKey={apiKey} person={a.person} />
                     </p>
                     {a.answers && Object.keys(a.answers).length > 0 && (
                       <dl className="mt-2 space-y-1 text-sm">
@@ -310,6 +314,7 @@ function Piece({ apiKey, taskId, job, piece: s, busy, act }: { apiKey: string; t
     <li className="rounded-control border-2 border-line p-3">
       <p className="flex flex-wrap items-center gap-x-3 text-sm">
         <code>{s.person}</code>
+        <PersonMark apiKey={apiKey} person={s.person} />
         <span className="font-semibold">{PIECE_WORDS[s.state]}</span>
         <span className="text-ink-3">
           sent <LocalTime ms={s.submittedAt} style="short" />

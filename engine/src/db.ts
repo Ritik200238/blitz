@@ -141,6 +141,8 @@ function upgrade(d: Database.Database): void {
   )`);
   // An AI key's own spending limits (flows/limits.ts): null = none.
   add('ai_clients', 'limit_per_task', 'INTEGER');
+  // Set once balance.low was sent, cleared when the balance is back above it (flows/low-balance.ts).
+  add('ai_clients', 'low_alerted', 'INTEGER NOT NULL DEFAULT 0');
   add('ai_clients', 'limit_per_day', 'INTEGER');
   d.exec(`CREATE TABLE IF NOT EXISTS webhooks (
     id TEXT PRIMARY KEY,

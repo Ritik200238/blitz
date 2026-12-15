@@ -92,3 +92,21 @@ describe('spending limits', () => {
     }
   });
 });
+
+describe('the low-balance alert', () => {
+  it('sends balance.low once when the free balance falls under 3 written tasks, and again only after it was back above', async () => {
+    const ai = newClient();
+    setPrepaid(ai.id, true);
+    const line = 3 * COINS.ckb.prices.text;
+    grantBalance(ai.id, (line + 1) / 1e8, 'test'); // just above the line
+    const lows = () => (getDb().prepare("SELECT COUNT(*) AS n FROM ai_events WHERE ai_client_id = ? AND type = 'balance.low'").get(ai.id) as { n: number }).n;
+    expect(lows()).toBe(0);
+    expect((await ask(ai, q)).status).toBeLessThan(300);
+    expect(lows()).toBe(1);
+    expect((await ask(ai, q)).status).toBeLessThan(300);
+    expect(lows()).toBe(1); // still low: not again
+    grantBalance(ai.id, 50, 'top up'); // back above: armed again
+    expect(lows()).toBe(1);
+    expect(((await (await call('GET', '/ask/inbox', ai.headers)).json()) as { balance: { low: boolean } }).balance.low).toBe(false);
+  });
+});

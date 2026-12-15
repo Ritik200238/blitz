@@ -11,6 +11,7 @@
 //   spend  - a passed answer, one per worker payment
 // Only moves in the pay coin (PAY_COIN) count. "Held" is what running questions may still spend, so two
 // questions can never spend the same balance.
+import { noteBalance } from './low-balance.ts';
 import { randomBytes } from 'node:crypto';
 import { UNITS_PER_COIN, WORK_RULES, mostPaidFor, type AnswerValue, type TopupView } from '../contract.ts';
 import { PAY } from '../coin.ts';
@@ -115,6 +116,7 @@ export function grantBalance(aiClientId: string, coins: number, note: string | n
     .prepare("INSERT INTO prepaid_moves (ai_client_id, kind, amount, coin, note, at) VALUES (?, 'grant', ?, ?, ?, ?)")
     .run(aiClientId, units, PAY.id, note, now());
   logEvent('prepaid.granted', {}, { aiClientId, amount: units, coin: PAY.id });
+  noteBalance(aiClientId);
   return prepaidBalance(aiClientId);
 }
 
@@ -263,6 +265,7 @@ export async function topupStep(): Promise<void> {
         );
         logEvent('prepaid.topped_up', {}, { aiClientId: t.ai_client_id, topupId: t.id, amount: t.amount, coin: t.coin });
       })();
+      noteBalance(t.ai_client_id);
     } else if (status === 'Expired' || status === 'Cancelled' || (status === 'Open' && now() > t.expires_at + 60_000)) {
       db.prepare("UPDATE prepaid_topups SET state = 'expired' WHERE id = ? AND state = 'open'").run(t.id);
     }

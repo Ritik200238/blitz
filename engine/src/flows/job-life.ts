@@ -4,6 +4,7 @@
 // Cancelling never takes pay from people who already worked: what they sent is still reviewed (and paid when
 // approved), a shift's check-ins so far stay paid, and only money nobody can still earn goes back to the balance,
 // at once. The quote says exactly that before anything changes.
+import { noteBalance } from './low-balance.ts';
 import { requireWithinLimits } from './limits.ts';
 import { randomBytes } from 'node:crypto';
 import { JOB_RULES, WORK_RULES, type CancelQuote, type CheckInRes, type JobSpec } from '../contract.ts';
@@ -244,6 +245,7 @@ export function editJob(aiClientId: string, taskId: string, body: Record<string,
     db.prepare('UPDATE tasks SET job = ? WHERE id = ?').run(JSON.stringify(next), task.id);
   })();
   logEvent('job.edited', { taskId: task.id }, { fields: Object.keys(body) });
+  noteBalance(aiClientId);
   return { ok: true, heldNow: held };
 }
 

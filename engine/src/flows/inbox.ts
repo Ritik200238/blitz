@@ -1,16 +1,15 @@
 // "What needs me now": everything waiting on one AI key in one call, so an agent that wakes up (or a person at
 // /ai/jobs) knows what to do first without reading every task. Soonest deadline first. Only ids, people's handles
 // and times: what people wrote is read with the calls named in each entry.
+import { lowLine } from './low-balance.ts';
 import { waitingAsks } from './more-time.ts';
-import { COINS, type InboxRes } from '../contract.ts';
+import type { InboxRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
-import { PAY } from '../coin.ts';
 import { handleOf } from '../accounts/people.ts';
 import { isPrepaid, prepaidBalance } from './prepaid.ts';
 import { REVIEW_MS_SQL } from './jobs.ts';
 
 /** The balance is low when it cannot pay this many more of the cheapest written task. */
-const LOW_BALANCE_TASKS = 3;
 
 export function inboxOf(aiClientId: string): InboxRes {
   const db = getDb();
@@ -53,7 +52,7 @@ export function inboxOf(aiClientId: string): InboxRes {
   let balance: InboxRes['balance'] = null;
   if (isPrepaid(aiClientId)) {
     const b = prepaidBalance(aiClientId);
-    balance = { available: b.available, held: b.held, low: b.available < LOW_BALANCE_TASKS * COINS[PAY.id].prices.text };
+    balance = { available: b.available, held: b.held, low: b.available < lowLine() };
   }
   return {
     at: now(),

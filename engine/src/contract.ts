@@ -1078,7 +1078,11 @@ export const AI_EVENT_TYPES = [
   'job.checkin', 'job.claim', 'job.shift_started', 'job.shift_ended',
   // A person asks for more time to send a job.
   'job.more_time',
+  // A prepaid key's free balance fell under BALANCE_LOW_TASKS written tasks' worth (once, until it is back above).
+  'balance.low',
 ] as const;
+/** A prepaid balance counts as low under this many written tasks' worth free (inbox, the balance.low event). */
+export const BALANCE_LOW_TASKS = 3;
 export type AiEventType = (typeof AI_EVENT_TYPES)[number];
 /** One event. Thin on purpose: fetch GET /api/ask/<taskId> with your key for the answers. */
 export interface AiEventView { id: number; type: AiEventType; taskId: string | null; state: string | null; at: number }

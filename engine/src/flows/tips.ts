@@ -4,6 +4,7 @@
 // answer and one payment. So the payout, the person's earnings, receipts and our books all handle it with no
 // special case. Prepaid keys only for now: the tip comes off the balance and our hub pays the person. An AI that
 // pays from its own node gets a clear 409 (NOT built yet: it would need a second invoice round for one answer).
+import { noteBalance } from './low-balance.ts';
 import { requireWithinLimits } from './limits.ts';
 import { TIP_NOTE_MAX_CHARS, type TipRes } from '../contract.ts';
 import { shortText } from './jobs.ts';
@@ -62,6 +63,7 @@ export function tipAnswer(aiClientId: string, taskId: string, body: Record<strin
     db.prepare("UPDATE tasks SET state = 'settled', settled_at = ?, result = 'true' WHERE id = ?").run(at, id);
     return p.paymentId;
   })();
+  noteBalance(aiClientId);
   logEvent('tip.created', { workerId: paid.worker_id, taskId: id, paymentId }, { forTask: taskId, amount, fee });
   return { tipId: paymentId, amount, fee };
 }

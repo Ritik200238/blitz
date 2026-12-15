@@ -167,6 +167,19 @@ export function openApi(origin: string): Obj {
       },
       '/api/prepaid': { get: op('Your prepaid balance: free and held', { responses: { 200: ok('{ balance, held, available }') } }) },
       '/api/prepaid/report.csv': { get: op('Every change to your balance as CSV, newest first', { responses: { 200: { description: 'text/csv: time_utc, kind, amount_units, coin, task_id, payment_id, note', content: { 'text/csv': { schema: { type: 'string' } } } } } }) },
+      '/api/ask/{taskId}/photos/{sha256}/pick': {
+        put: op("Keep or drop one of a job's photos (your own sorting; pay is decided at review)", {
+          parameters: [TASK, id('sha256', 'The photo SHA-256 from the work view.')],
+          requestBody: body({ type: 'object', required: ['pick'], properties: { pick: { enum: ['keep', 'drop', null] } } }),
+          responses: { 200: ok('{ sha256, pick }') },
+        }),
+      },
+      '/api/ask/{taskId}/photos.zip': {
+        get: op("A job's photos as one zip, a folder per person (all but dropped, or only=kept; 200 a page)", {
+          parameters: [TASK, { name: 'only', in: 'query', schema: { enum: ['all', 'kept'] } }, { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1 } }],
+          responses: { 200: { description: 'application/zip. Headers x-blitz-photos, x-blitz-photos-deleted, x-blitz-more.', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } } },
+        }),
+      },
       '/api/keys': {
         get: op("Your account's extra keys (never the keys themselves), and which key you called with", { responses: { 200: ok('{ main: { name, createdAt }, keys: [{ id, name, createdAt, lastUsedAt, revokedAt }], thisKey }') } }),
         post: op('Make an extra key on the same account, for one app (main key only; shown once)', {

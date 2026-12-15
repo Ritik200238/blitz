@@ -1,7 +1,7 @@
 {
   "name": "blitz",
   "displayName": "Blitz",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Ask real people from your AI: answers, checks, votes, written work and paid jobs, each paid in about a second over the Fiber Network (CKB testnet).",
   "author": { "name": "Blitz" },
   "homepage": "https://github.com/Ritik200238/blitz",

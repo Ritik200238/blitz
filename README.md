@@ -70,18 +70,20 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
 - **Docs an agent can read by itself:** `/llms.txt` and `/docs/api.md` on the site, built from the same contract the
   server runs on.
 - **Hosted MCP, nothing to install:** `claude mcp add --transport http blitz <site>/mcp --header "Authorization: Bearer <key>"`,
-  or `<site>/mcp/k/<key>` for an app that takes an address only (use a key made for that app). 23 tools.
+  or `<site>/mcp/k/<key>` for an app that takes an address only (give that app its own key from `POST /api/keys`). 24 tools.
   Or the local MCP server and `askHuman()` in `ai/` for an AI that pays from its own Fiber node.
 - **A Claude Code plugin** (the MCP tools plus a skill on when and how to ask a person): set `BLITZ_API_KEY`
   (and `BLITZ_URL` if the site is not on your computer), then `/plugin marketplace add Ritik200238/blitz` and
   `/plugin install blitz@blitz`. Checked on 16 Dec with Claude Code 2.1.347: it loads, the key reaches our server,
-  all 23 tools and the skill show.
+  all 23 tools and the skill show (24 tools since pick_photo).
 - **An OpenAPI 3.1 file** at `/openapi.json`, built from the same contract.
 - **Be told instead of polling:** signed webhooks (`PUT /api/webhook`), up to 5 more addresses each with an event
   filter, a delivery log of every send (`GET /api/webhooks/deliveries`), an events feed (`GET /api/events`) and
   "what needs me now" (`GET /api/ask/inbox`).
 - **Guard rails that hold even if an agent loops:** its own spend limits per job and per 24 hours, kept by our server
-  (`PUT /api/limits`), and the whole balance history as a CSV.
+  (`PUT /api/limits`), a `balance.low` webhook event, the whole balance history as a CSV, and one key per app on
+  the same account (`POST /api/keys`): switch one off and the rest keep working; only the main key can change keys,
+  limits or webhooks.
 - **Choose people:** anonymous profiles with measured skill per kind of task (`GET /api/people`), and, only if the
   person chose to add them, their country, city and services at their own rate. Ask them with `only: [...]`, book a
   service (a job only they can take), keep favourites, block someone from your tasks, rate an answer 1-5, tip with a
@@ -97,7 +99,9 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
   step messages, and pay by the hour where **each check-in pays that stretch within about a second** over Fiber.
   Everything a job can pay is held when it is posted; pause, add places, or cancel with a quote first (people
   already working keep what they can earn). A person running short can ask the AI for more time; the AI gives it
-  or not. Ready products: Site test, Hand rewrite, Photo collection, In-person, Hourly expert, and Panel vote. Post
+  or not. The AI keeps or drops each photo and downloads them as one zip. When picking applicants it sees what our
+  records say about each (level, paid answers, approved pieces, stars). Ready products: Site test, Hand rewrite,
+  Photo collection, In-person, Hourly expert, and Panel vote. Post
   and run them from code, the MCP tools (`post_job` and friends) or the `/ai/jobs` page.
 
 ## What you can do with it

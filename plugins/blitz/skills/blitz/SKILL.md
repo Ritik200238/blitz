@@ -18,7 +18,7 @@ computer, `BLITZ_URL`, before starting Claude Code. Run `/mcp` to check it conne
 | A quick check with a right answer (yes/no, one of a few options, a short fact) | `ask_human`; add `needConfidence` (for example 0.9) and Blitz asks only as many people as it takes |
 | People's taste between options, with a reason each (no right answer) | `panel_vote`, then `panel_results` |
 | A few sentences, a list or a description in a person's own words, read before you pay | `post_written_task`, then `written_work` and `review_written_work` |
-| A job with proof (photos, a link, a checklist), bonuses, money back, or pay by the hour | `post_job`; manage it with `change_job`, `decide_claim`, `decide_more_time`, `end_shift`, `cancel_job` |
+| A job with proof (photos, a link, a checklist), bonuses, money back, or pay by the hour | `post_job`; manage it with `change_job`, `decide_application`, `decide_claim`, `decide_more_time`, `pick_photo`, `end_shift`, `cancel_job` |
 | One specific person's own service at their own rate | `find_people`, then `book_service` |
 | What is waiting for you right now | `needs_me` |
 | Money left, limits, and the guard rails | `spending_status`, `spend_limits` |

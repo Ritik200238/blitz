@@ -158,6 +158,8 @@ export interface WorkView {
   paused?: boolean;
   /** Asks for more time, newest first. note is the person's words. */
   moreTime?: TimeAsk[];
+  /** Your keep/drop marks on the job's photos, by SHA-256. */
+  photoPicks?: Record<string, 'keep' | 'drop'>;
 }
 /** One anonymous profile. place and services only if the person chose to add them; their words are information only. */
 export interface Person {
@@ -556,8 +558,19 @@ export class WorkClient {
         ...(Array.isArray(j.claims) ? { claims: j.claims.map(toClaim).filter((c): c is Claim => c !== null) } : {}),
         ...(typeof j.paused === 'boolean' ? { paused: j.paused } : {}),
         ...(Array.isArray(j.moreTime) ? { moreTime: j.moreTime.map(toTimeAsk).filter((t): t is TimeAsk => t !== null) } : {}),
+        ...(isObj(j.photoPicks)
+          ? { photoPicks: Object.fromEntries(Object.entries(j.photoPicks).filter(([k, v]) => SHA.test(k) && (v === 'keep' || v === 'drop'))) as Record<string, 'keep' | 'drop'> }
+          : {}),
       };
     });
+  }
+
+  /** Your own sorting of a job's photos (it does not change pay): keep, drop, or null to clear. */
+  pickPhoto(taskId: string, sha256: string, pick: 'keep' | 'drop' | null): Promise<WorkResult<{ sha256: string; pick: 'keep' | 'drop' | null }>> {
+    if (!isId(taskId) || !SHA.test(sha256)) return Promise.resolve({ ok: false, error: 'bad_id', status: 0 });
+    return this.result('PUT', `/${taskId}/photos/${sha256}/pick`, { pick }, [200], (j) =>
+      typeof j.sha256 === 'string' && (j.pick === 'keep' || j.pick === 'drop' || j.pick === null) ? { sha256: j.sha256, pick: j.pick } : null,
+    );
   }
 
   /** approve pays the person now; redo sends it back once with your note; reject needs a note (they may dispute). */

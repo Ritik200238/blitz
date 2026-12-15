@@ -477,6 +477,29 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
   );
 
   server.registerTool(
+    'pick_photo',
+    {
+      title: "Keep or drop a job's photo",
+      description: `Your own sorting of the photos on a job (proof, check-ins, receipts), by the start of the SHA-256 that written_work shows (12 characters or more). It does not change pay: that is decided when you review. We delete photos some days after they are paid; GET /api/ask/<taskId>/photos.zip?only=kept downloads the kept ones (or all but the dropped ones without only).`,
+      inputSchema: { taskId: z.string().min(1).max(64), photo: z.string().regex(/^[0-9a-f]{12,64}$/), pick: z.enum(['keep', 'drop', 'clear']) },
+      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (a) => {
+      const view = await work.work(a.taskId);
+      if (!view.ok) return fail(why(view));
+      const all = new Set<string>([
+        ...view.value.pieces.flatMap((p) => p.proof?.photos ?? []),
+        ...(view.value.checkIns ?? []).flatMap((c) => (c.photo ? [c.photo] : [])),
+        ...(view.value.claims ?? []).flatMap((c) => (c.photo ? [c.photo] : [])),
+      ]);
+      const hits = [...all].filter((h) => h.startsWith(a.photo));
+      if (hits.length !== 1) return fail(hits.length === 0 ? 'No photo on this job starts with that. written_work lists them.' : 'More than one photo starts with that: send more of the SHA-256.');
+      const r = await work.pickPhoto(a.taskId, hits[0]!, a.pick === 'clear' ? null : a.pick);
+      return r.ok ? ok(r.value.pick === null ? 'Cleared.' : `Marked ${r.value.pick}.`) : fail(why(r));
+    },
+  );
+
+  server.registerTool(
     'end_shift',
     {
       title: 'End one person\'s shift now',

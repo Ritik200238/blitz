@@ -18,6 +18,7 @@
 // Every call needs `Authorization: Bearer <api key>`, and a task is only visible to the AI that asked it.
 // The answer itself never passes through here: it travels locked inside each offer and only the
 // payment's secret opens it (docs/ARCHITECTURE.md, "How money moves").
+import { photosZip, pickPhoto } from '../flows/job-photos.ts';
 import { decideMoreTime } from '../flows/more-time.ts';
 import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
@@ -157,6 +158,28 @@ askRoutes.get('/:id/photos/:sha', (c) => {
   return new Response(new Uint8Array(r.bytes), {
     status: 200,
     headers: { 'content-type': 'image/jpeg', 'x-photo-sha256': r.sha256, 'cache-control': 'private, no-store' },
+  });
+});
+// Keep or drop a job's photo (the AI's own sorting), and every photo as one zip (flows/job-photos.ts).
+askRoutes.put('/:id/photos/:sha/pick', async (c) => {
+  const client = requireAiClient(c);
+  return c.json(pickPhoto(client.id, c.req.param('id'), c.req.param('sha'), await objectBody(c)));
+});
+askRoutes.get('/:id/photos.zip', (c) => {
+  const client = requireAiClient(c);
+  const only = c.req.query('only') ?? 'all';
+  if (only !== 'kept' && only !== 'all') return fail(400, 'bad_only', 'only must be "kept" or "all".');
+  const r = photosZip(client.id, c.req.param('id'), only, Number(c.req.query('page') ?? 1));
+  return new Response(new Uint8Array(r.zip), {
+    status: 200,
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': `attachment; filename="blitz-${c.req.param('id').replace(/[^A-Za-z0-9_-]/g, '')}-photos.zip"`,
+      'cache-control': 'private, no-store',
+      'x-blitz-photos': String(r.count),
+      'x-blitz-photos-deleted': String(r.gone),
+      'x-blitz-more': r.more ? 'true' : 'false',
+    },
   });
 });
 askRoutes.post('/:id/applications/:appId', async (c) => {

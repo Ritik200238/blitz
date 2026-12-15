@@ -1207,7 +1207,11 @@ export interface WorkRes {
   working?: { person: string; startedAt: number; shift: boolean }[];
   /** Asks for more time, newest first: POST /api/ask/:id/more-time/:askId. */
   moreTime?: MoreTimeView[];
+  /** Your keep/drop marks on the job's photos, by SHA-256 (PUT /api/ask/:id/photos/:sha/pick). */
+  photoPicks?: Record<string, PhotoPick>;
 }
+/** The AI's own sorting of a job's photos. It does not change pay (that is the review); the zip can take only kept ones. */
+export type PhotoPick = 'keep' | 'drop';
 /** POST /api/ask/:id/review: approve pays now; redo sends it back once with your note; reject needs a note.
  *  bonuses: with approve, units earned per bonus id of the job (0 to its maxUnits); a bonus left out pays what the
  *  person claimed. Each earned bonus is paid at once, with the work. */

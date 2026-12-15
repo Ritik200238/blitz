@@ -474,3 +474,47 @@ describe('asking for more time', () => {
     expect((await (await askTime(w2, shiftJob, { minutes: 20 })).json()).error).toBe('is_hourly');
   });
 });
+
+describe("the job's photos", () => {
+  it('the AI keeps or drops each one, and downloads them as a zip that opens', async () => {
+    const t = (await ask(ai, job({ expensesMax: 300_000_000 }, { workers: 2 }))).json.taskId as string;
+    const shas: string[] = [];
+    for (const note of ['Bus ticket', 'Printer paper']) {
+      const w = await readyWorker(app, { payLine: 'ready' });
+      await start(app, w, t);
+      const photoId = await upload(w, t);
+      expect((await wPost(w, `/tasks/${t}/expense`, { amount: 100_000_000, photoId, note })).status).toBe(201);
+      shas.push((getDb().prepare('SELECT sha256 FROM photos WHERE id = ?').get(photoId) as { sha256: string }).sha256);
+    }
+    const zipOf = async (q = '') => {
+      const r = await app.request(`/api/ask/${t}/photos.zip${q}`, { headers: ai.headers });
+      return { r, bytes: Buffer.from(await r.arrayBuffer()) };
+    };
+    const all = await zipOf();
+    expect(all.r.status).toBe(200);
+    expect(all.r.headers.get('content-type')).toBe('application/zip');
+    expect(all.r.headers.get('x-blitz-photos')).toBe('2');
+    // A zip: local headers first, the end record last, and each photo stored whole under a person's folder.
+    expect(all.bytes.readUInt32LE(0)).toBe(0x04034b50);
+    expect(all.bytes.readUInt32LE(all.bytes.length - 22)).toBe(0x06054b50);
+    expect(all.bytes.readUInt16LE(all.bytes.length - 12)).toBe(2);
+    expect(all.bytes.toString('latin1')).toMatch(/\/receipt-\d{8}-\d{6}-[0-9a-f]{8}\.jpg/);
+    const stored = getDb().prepare('SELECT data FROM photos WHERE sha256 = ?').get(shas[0]) as { data: Buffer };
+    expect(all.bytes.includes(stored.data)).toBe(true);
+
+    expect((await zipOf('?only=kept')).r.status).toBe(404);
+    expect((await aiJson('PUT', `/ask/${t}/photos/${shas[0]}/pick`, ai, { pick: 'keep' })).json).toEqual({ sha256: shas[0], pick: 'keep' });
+    expect((await aiJson('PUT', `/ask/${t}/photos/${shas[1]}/pick`, ai, { pick: 'drop' })).status).toBe(200);
+    expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.photoPicks).toEqual({ [shas[0]]: 'keep', [shas[1]]: 'drop' });
+    expect((await zipOf('?only=kept')).r.headers.get('x-blitz-photos')).toBe('1');
+    expect((await zipOf()).r.headers.get('x-blitz-photos')).toBe('1'); // dropped ones are left out
+    expect((await aiJson('PUT', `/ask/${t}/photos/${shas[1]}/pick`, ai, { pick: null })).status).toBe(200);
+    expect((await zipOf()).r.headers.get('x-blitz-photos')).toBe('2');
+
+    expect((await aiJson('PUT', `/ask/${t}/photos/${'0'.repeat(64)}/pick`, ai, { pick: 'keep' })).status).toBe(404);
+    expect((await aiJson('PUT', `/ask/${t}/photos/${shas[0]}/pick`, ai, { pick: 'maybe' })).status).toBe(400);
+    const other = newClient('Other');
+    expect((await app.request(`/api/ask/${t}/photos.zip`, { headers: other.headers })).status).toBe(404);
+    expect((await aiJson('PUT', `/ask/${t}/photos/${shas[0]}/pick`, other, { pick: 'drop' })).status).toBe(404);
+  });
+});

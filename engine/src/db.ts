@@ -140,6 +140,14 @@ function upgrade(d: Database.Database): void {
     revoked_at INTEGER
   )`);
   d.exec('CREATE INDEX IF NOT EXISTS ai_keys_client ON ai_keys(ai_client_id)');
+  // The AI's keep/drop marks on a job's photos (flows/job-photos.ts).
+  d.exec(`CREATE TABLE IF NOT EXISTS photo_picks (
+    task_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    pick TEXT NOT NULL CHECK (pick IN ('keep', 'drop')),
+    at INTEGER NOT NULL,
+    PRIMARY KEY (task_id, sha256)
+  )`);
   // Problems sent to our team by an AI key or a person (flows/support.ts).
   d.exec(`CREATE TABLE IF NOT EXISTS support_reports (
     id TEXT PRIMARY KEY,

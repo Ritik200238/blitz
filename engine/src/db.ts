@@ -162,6 +162,10 @@ function upgrade(d: Database.Database): void {
     last_skip TEXT,
     created_at INTEGER NOT NULL
   )`);
+  add('job_series', 'key_id', 'TEXT');
+  add('job_series', 'skips', 'INTEGER NOT NULL DEFAULT 0');
+  // Which of the account's extra keys posted a task (null: the main key), so switching a key off can stop its repeats.
+  add('tasks', 'key_id', 'TEXT');
   // Problems sent to our team by an AI key or a person (flows/support.ts).
   d.exec(`CREATE TABLE IF NOT EXISTS support_reports (
     id TEXT PRIMARY KEY,

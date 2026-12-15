@@ -14,7 +14,10 @@ import { emitEvent } from './events-feed.ts';
 const DAY = 24 * 3_600_000;
 const WINDOW = 30 * DAY;
 
-interface SeriesRow { id: string; ai_client_id: string; every_days: number; monthly_max: number | null; body: string; next_at: number; stopped_at: number | null; last_skip: string | null }
+interface SeriesRow { id: string; ai_client_id: string; key_id: string | null; every_days: number; monthly_max: number | null; body: string; next_at: number; stopped_at: number | null; last_skip: string | null; skips: number }
+
+/** A series that could not post this many days running is stopped (a key no longer prepaid, a person now blocked, ...). */
+export const MAX_SKIPS = 7;
 
 /** Takes repeat out of a POST /api/ask body and checks it. The rest goes to parseAskReq as usual. */
 export function takeRepeat(body: unknown): { body: unknown; repeat: RepeatReq | null } {
@@ -37,14 +40,15 @@ export function checkRepeat(input: AskInput, repeat: RepeatReq): void {
 }
 
 /** After the first run is posted: the series starts with it. body is the request as sent, without repeat. */
-export function startSeries(aiClientId: string, first: AskRes, repeat: RepeatReq, body: unknown): void {
+export function startSeries(aiClientId: string, first: AskRes, repeat: RepeatReq, body: unknown, keyId: string | null = null): void {
   const { idempotencyKey: _k, dryRun: _d, ...rest } = body as Record<string, unknown>;
   const db = getDb();
   const at = now();
   db.transaction(() => {
-    db.prepare('INSERT INTO job_series (id, ai_client_id, every_days, monthly_max, body, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO job_series (id, ai_client_id, key_id, every_days, monthly_max, body, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
       first.taskId,
       aiClientId,
+      keyId,
       repeat.everyDays,
       repeat.monthlyMax ?? null,
       JSON.stringify(rest),
@@ -75,11 +79,17 @@ export async function repeatStep(at: number = now()): Promise<number> {
   const due = db.prepare('SELECT * FROM job_series WHERE stopped_at IS NULL AND next_at <= ? ORDER BY next_at LIMIT 50').all(at) as SeriesRow[];
   let posted = 0;
   for (const s of due) {
-    const skip = (why: string) => {
-      db.prepare('UPDATE job_series SET next_at = ?, last_skip = ? WHERE id = ?').run(at + DAY, why, s.id);
+    const skip = (why: string, stop = false) => {
+      const end = stop || s.skips + 1 >= MAX_SKIPS;
+      db.prepare('UPDATE job_series SET next_at = ?, last_skip = ?, skips = skips + 1, stopped_at = CASE WHEN ? THEN ? ELSE stopped_at END WHERE id = ?').run(at + DAY, why, end ? 1 : 0, at, s.id);
       emitEvent(s.ai_client_id, 'job.repeat_skipped', lastRun(s.id));
-      logEvent('job.repeat_skipped', { taskId: s.id }, { why });
+      logEvent('job.repeat_skipped', { taskId: s.id }, { why, stopped: end });
     };
+    // Posted by an extra key that was since switched off: that key's series end with it.
+    if (s.key_id && !(db.prepare('SELECT 1 FROM ai_keys WHERE id = ? AND revoked_at IS NULL').get(s.key_id))) {
+      skip('key_revoked', true);
+      continue;
+    }
     let input: AskInput;
     try {
       input = parseAskReq(JSON.parse(s.body));
@@ -92,12 +102,17 @@ export async function repeatStep(at: number = now()): Promise<number> {
       skip('monthly_max');
       continue;
     }
+    // Stopped while this step was waiting on an earlier one: no run. (No await from here to the write.)
+    if ((db.prepare('SELECT stopped_at FROM job_series WHERE id = ?').get(s.id) as { stopped_at: number | null }).stopped_at !== null) continue;
     try {
       const run = createAsk(s.ai_client_id, input);
-      const next = Math.max(s.next_at + s.every_days * DAY, at + DAY / 24);
+      if (s.key_id) db.prepare('UPDATE tasks SET key_id = ? WHERE id = ?').run(s.key_id, run.taskId);
+      // Whole periods from the last due time, so a series late by days (engine down, platform paused) posts once, not twice.
+      let next = s.next_at + s.every_days * DAY;
+      while (next <= at) next += s.every_days * DAY;
       db.transaction(() => {
         db.prepare('UPDATE tasks SET series_id = ? WHERE id = ?').run(s.id, run.taskId);
-        db.prepare('UPDATE job_series SET next_at = ?, last_skip = NULL WHERE id = ?').run(next, s.id);
+        db.prepare('UPDATE job_series SET next_at = ?, last_skip = NULL, skips = 0 WHERE id = ?').run(next, s.id);
       })();
       emitEvent(s.ai_client_id, 'job.repeated', run.taskId);
       logEvent('job.repeated', { taskId: run.taskId }, { series: s.id });
@@ -127,6 +142,11 @@ export function repeatView(aiClientId: string, taskId: string, at: number = now(
     stopped: s.stopped_at !== null,
     lastSkip: s.last_skip,
   };
+}
+
+/** Stops every series an extra key started (it was switched off): returns how many. */
+export function stopSeriesOfKey(keyId: string): number {
+  return getDb().prepare('UPDATE job_series SET stopped_at = ?, last_skip = ? WHERE key_id = ? AND stopped_at IS NULL').run(now(), 'key_revoked', keyId).changes;
 }
 
 /** Stops the series (from any of its runs). Runs already posted carry on. */

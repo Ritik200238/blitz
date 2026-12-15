@@ -1001,8 +1001,9 @@ export interface AskReq {
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
 /** needConfidence and maxWorkers only for a "buy until sure" question; workers is then the fewest people it can
- *  take. fee: our fee per paid answer, in units (0 when none). repeat: an earlier call with this idempotencyKey. */
-export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate; needConfidence?: number; maxWorkers?: number; fee?: number; repeat?: true }
+ *  take. fee: our fee per paid answer, in units (0 when none). repeat: true means this is a replay of an earlier call
+ *  with this idempotencyKey (not a repeating job). seriesId: the repeating job's series, when you sent repeat. */
+export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate; needConfidence?: number; maxWorkers?: number; fee?: number; repeat?: true; seriesId?: string }
 /** POST /api/ask with dryRun: true. Amounts in units of the pay coin. */
 export interface AskPreviewRes {
   dryRun: true;

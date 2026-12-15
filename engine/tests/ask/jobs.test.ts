@@ -569,3 +569,39 @@ describe('a job that repeats', () => {
     expect((await aiJson('GET', `/ask/${first}/work`, poor)).json.repeat.lastSkip).toBe('balance_low');
   });
 });
+
+describe('a job that repeats: after the review', () => {
+  it('posts once, not twice, after being late by days; and the series is told about each run', async () => {
+    const { repeatStep } = await import('../../src/flows/repeat.ts');
+    const DAY = 24 * 3_600_000;
+    const first = (await aiJson('POST', '/ask', ai, { ...job({}), repeat: { everyDays: 1 } })).json;
+    expect(first.seriesId).toBe(first.taskId);
+    at(3 * DAY + 5 * MIN); // the engine was down for two days
+    expect(await repeatStep()).toBe(1);
+    at(3 * DAY + 2 * 3_600_000); // an hour or two later: nothing new
+    expect(await repeatStep()).toBe(0);
+    expect((await aiJson('GET', `/ask/${first.taskId}/work`, ai)).json.repeat.nextAt).toBe(T0 + 4 * DAY);
+  });
+  it('switching off the extra key that started a series stops it', async () => {
+    const { repeatStep } = await import('../../src/flows/repeat.ts');
+    const k = (await aiJson('POST', '/keys', ai, { name: 'Scheduler' })).json as { id: string; apiKey: string };
+    const app = { id: ai.id, headers: { authorization: `Bearer ${k.apiKey}`, 'content-type': 'application/json' } } as Client;
+    const t = (await aiJson('POST', '/ask', app, { ...job({}), repeat: { everyDays: 1 } })).json.taskId as string;
+    expect(getDb().prepare('SELECT key_id FROM tasks WHERE id = ?').get(t)).toEqual({ key_id: k.id });
+    expect((await aiJson('DELETE', `/keys/${k.id}`, ai)).status).toBe(200);
+    expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.repeat).toMatchObject({ stopped: true, lastSkip: 'key_revoked' });
+    at(2 * 24 * 3_600_000);
+    expect(await repeatStep()).toBe(0);
+  });
+  it('a series that cannot post for 7 days running stops', async () => {
+    const { repeatStep, MAX_SKIPS } = await import('../../src/flows/repeat.ts');
+    const DAY = 24 * 3_600_000;
+    const t = (await aiJson('POST', '/ask', ai, { ...job({}), repeat: { everyDays: 1 } })).json.taskId as string;
+    setPrepaid(ai.id, false); // a key no longer prepaid can never post a job
+    for (let d = 1; d <= MAX_SKIPS; d++) {
+      at(d * DAY + d * MIN);
+      await repeatStep();
+    }
+    expect((await aiJson('GET', `/ask/${t}/work`, ai)).json.repeat).toMatchObject({ stopped: true });
+  });
+});

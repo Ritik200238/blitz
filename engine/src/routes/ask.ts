@@ -72,8 +72,11 @@ askRoutes.post('/', async (c) => {
   if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input, client.is_demo === 1), 200);
   expireOverdueAsks();
   const res = createAsk(client.id, input);
-  if (repeat && !res.repeat) startSeries(client.id, res, repeat, body);
-  return c.json<AskRes>(res, 202);
+  if (client.key_id && !res.repeat) getDb().prepare('UPDATE tasks SET key_id = ? WHERE id = ?').run(client.key_id, res.taskId);
+  if (repeat && !res.repeat) startSeries(client.id, res, repeat, body, client.key_id ?? null);
+  // seriesId: the repeating series started (or, on a replay, already started) with this run.
+  const series = repeat ? (getDb().prepare('SELECT series_id FROM tasks WHERE id = ?').get(res.taskId) as { series_id: string | null } | undefined)?.series_id : null;
+  return c.json<AskRes>(series ? { ...res, seriesId: series } : res, 202);
 });
 
 // Public: no key needed. Counts and times only, nothing about any one person or question.
@@ -179,7 +182,7 @@ askRoutes.get('/:id/photos.zip', (c) => {
   const only = c.req.query('only') ?? 'all';
   if (only !== 'kept' && only !== 'all') return fail(400, 'bad_only', 'only must be "kept" or "all".');
   const r = photosZip(client.id, c.req.param('id'), only, Number(c.req.query('page') ?? 1));
-  return new Response(new Uint8Array(r.zip), {
+  return new Response(new Uint8Array(r.zip.buffer as ArrayBuffer, r.zip.byteOffset, r.zip.byteLength), {
     status: 200,
     headers: {
       'content-type': 'application/zip',

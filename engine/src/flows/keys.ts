@@ -1,6 +1,7 @@
 // An account's extra API keys: each named, each sharing the account (its balance, limits, webhooks, people), and each
 // switched off on its own. For handing one app its own key: if it leaks, revoke that one and nothing else changes.
 // Managed with the main key only (session.ts requireMainKey).
+import { stopSeriesOfKey } from './repeat.ts';
 import { KEY_RULES, type KeysRes, type KeyView, type NewKeyRes } from '../contract.ts';
 import { getDb, now } from '../db.ts';
 import { logEvent } from '../events.ts';
@@ -39,6 +40,8 @@ export function revokeKey(aiClientId: string, keyId: string): KeyView {
   if (db.prepare('UPDATE ai_keys SET revoked_at = ? WHERE id = ? AND ai_client_id = ? AND revoked_at IS NULL').run(at, keyId, aiClientId).changes === 0) {
     fail(404, 'not_found', 'No live extra key with that id on this account.');
   }
-  logEvent('ai_key.revoked', {}, { aiClientId, keyId });
+  // Jobs that key set to repeat stop with it: a leaked key must not keep posting (and paying) after it is off.
+  const stoppedSeries = stopSeriesOfKey(keyId);
+  logEvent('ai_key.revoked', {}, { aiClientId, keyId, stoppedSeries });
   return view(db.prepare('SELECT id, name, created_at, last_used_at, revoked_at FROM ai_keys WHERE id = ?').get(keyId) as KeyRow);
 }

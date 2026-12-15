@@ -12,7 +12,7 @@ import { LanguagePicker } from '@/components/language-picker';
 import { LockedTasks } from '@/components/locked-tasks';
 import { MyWork } from '@/components/my-work';
 import { WritePad } from '@/components/write-pad';
-import { emptyProof, isHourly, JobFacts, missingAnswers, ProofForm, proofMissing, proofReq, QuestionsForm, ShiftPanel, type ProofDraft } from '@/components/job-parts';
+import { emptyProof, isHourly, JobFacts, missingAnswers, MoreTimePanel, ProofForm, proofMissing, proofReq, QuestionsForm, ShiftPanel, type ProofDraft } from '@/components/job-parts';
 import { RecoverLine } from '@/components/recover-line';
 import { StorageNotice } from '@/components/storage-notice';
 import { PhotoCapture } from '@/components/photo-capture';
@@ -379,6 +379,7 @@ function TasksFlow() {
           {task.job && (
             <>
               <JobFacts task={task} rate={rate} privateContext={privateContext} />
+              {!redo && <MoreTimePanel task={task} />}
               <ProofForm
                 task={task}
                 draft={proof}

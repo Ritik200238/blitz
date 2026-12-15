@@ -675,3 +675,87 @@ export function ShiftPanel({ task, rate, onFinished }: { task: TaskView; rate: n
     </div>
   );
 }
+
+/** The minutes a person can ask for, in plain steps (JOB_RULES.moreTime.maxMinutes is the most). */
+const MORE_TIME_STEPS = [15, 30, 60, 120, 240].filter((m) => m <= JOB_RULES.moreTime.maxMinutes);
+const MORE_TIME_REFRESH_MS = 15_000;
+
+/**
+ * A fixed-pay job being written: how long is left to send it, and asking the AI for more time. The answer comes
+ * back here (the page checks every few seconds): approved moves the time left; declined leaves it.
+ */
+export function MoreTimePanel({ task }: { task: TaskView }) {
+  const { withSession } = useSession();
+  const [mine, setMine] = useState<MyWorkView | null>(null);
+  const [minutes, setMinutes] = useState(30);
+  const [note, setNote] = useState('');
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const noteId = useId();
+  const load = useCallback(async () => {
+    try {
+      const work = (await withSession(() => api.myWork())).work;
+      setMine(work.find((w) => w.taskId === task.id) ?? null);
+    } catch {
+      // keeps what it had
+    }
+  }, [withSession, task.id]);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), MORE_TIME_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [load]);
+  const left = useSecondsLeft(mine?.sendBy ?? null);
+  if (!mine?.sendBy || left === null) return null;
+  const ask = mine.moreTime ?? null;
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await withSession(() => api.askMoreTime(task.id, { minutes, ...(note.trim() ? { note: note.trim() } : {}) }));
+      setOpen(false);
+      setNote('');
+      await load();
+    } catch (e) {
+      setError(failureMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hours = Math.floor(left / 3600);
+  return (
+    <div className="mt-4 rounded-control border-2 border-line p-3 text-sm">
+      <p className={`font-semibold ${left > 0 && left < 300 ? 'text-bad' : ''}`}>
+        {left === 0 ? 'Your time to send this ran out.' : `Send it within ${hours > 0 ? `${hours} h ${Math.floor((left % 3600) / 60)} min` : clockText(left)}.`}
+      </p>
+      {ask?.state === 'waiting' && <p className="mt-1 text-ink-2">You asked for {ask.minutes} more minutes. Waiting for the AI to answer.</p>}
+      {ask?.state === 'approved' && <p className="mt-1 text-money">The AI gave you {ask.minutes} more minutes.</p>}
+      {ask?.state === 'declined' && <p className="mt-1 text-ink-2">The AI did not give more time. Send what you have before the time runs out.</p>}
+      {left > 0 && ask?.state !== 'waiting' && (
+        open ? (
+          <div className="mt-2 space-y-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="How many more minutes">
+              {MORE_TIME_STEPS.map((m) => (
+                <button key={m} type="button" aria-pressed={minutes === m} onClick={() => setMinutes(m)} className={`min-h-10 rounded-full border-2 px-3 font-semibold ${minutes === m ? 'border-ink bg-ink text-card' : 'border-line-strong'}`}>
+                  {m < 60 ? `${m} min` : `${m / 60} h`}
+                </button>
+              ))}
+            </div>
+            <label htmlFor={noteId} className="block font-semibold">Why (optional)</label>
+            <input id={noteId} maxLength={JOB_RULES.moreTime.noteMaxChars} className={`${TEXTAREA} min-h-0 py-2`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="The site was down for a while" />
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={() => void send()} disabled={busy}>Ask the AI</Button>
+              <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy}>Not now</Button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="mt-1 font-semibold underline underline-offset-4" onClick={() => setOpen(true)}>
+            Need more time? Ask the AI
+          </button>
+        )
+      )}
+      {error && <p role="alert" className="mt-1 text-bad">{error}</p>}
+    </div>
+  );
+}

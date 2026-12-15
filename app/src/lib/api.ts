@@ -5,7 +5,7 @@
 //  2. Turn every failure into an ApiFailure with a plain message and a `kind`, so screens can tell
 //     "the server said no" (show its message) from "the server is unreachable" (keep retrying).
 
-import type { CheckInReq, CheckInRes, ExpenseReq, JobAnswers } from './contract';
+import type { CheckInReq, CheckInRes, ExpenseReq, JobAnswers, MoreTimeReq, MoreTimeView } from './contract';
 import type {
   AnswerReq,
   AnswerRes,
@@ -227,6 +227,8 @@ export const api = {
   // Written work: my pieces and how they stand, applying, the chat with the AI, disputing a rejection.
   myWork: () => call<MyWorkRes>('/worker/work'),
   /** answers: to a job's application questions, by question id. */
+  /** Ask the AI for more time to send a fixed-pay job. */
+  askMoreTime: (taskId: string, req: MoreTimeReq) => post<MoreTimeView>(`/worker/tasks/${id(taskId)}/more-time`, req),
   applyTask: (taskId: string, pitch: string, answers?: JobAnswers) =>
     post<{ applicationId: string }>(`/worker/tasks/${id(taskId)}/apply`, answers ? { pitch, answers } : { pitch }),
   // Jobs: a check-in on a shift is paid at once (settle its invoiceRequest, as with an answer).

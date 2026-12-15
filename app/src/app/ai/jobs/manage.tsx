@@ -250,6 +250,38 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
             </section>
           )}
 
+          {/* Asks for more time */}
+          {work.moreTime && work.moreTime.length > 0 && (
+            <section aria-labelledby={`${taskId}-time`}>
+              <h4 id={`${taskId}-time`} className="font-bold">Asks for more time</h4>
+              <ul className="mt-2 space-y-3">
+                {work.moreTime.map((m) => (
+                  <li key={m.askId} className="rounded-control border-2 border-line p-3 text-sm">
+                    <p className="flex flex-wrap items-center gap-x-3">
+                      <code>{m.person}</code>
+                      <span className="font-semibold">{m.minutes} more minutes</span>
+                      <span className="text-ink-3">
+                        asked <LocalTime ms={m.at} style="short" />
+                      </span>
+                      <span>{m.state === 'waiting' ? 'waiting for you' : m.state}</span>
+                    </p>
+                    {m.note && <TheirWords text={m.note} />}
+                    {m.state === 'waiting' && (
+                      <p className="mt-2 flex flex-wrap gap-3">
+                        <button type="button" className={SMALL_LINK} disabled={busy !== null} onClick={() => void act(`time-${m.askId}`, () => call(apiKey, 'POST', `/ask/${taskId}/more-time/${m.askId}`, { decision: 'approve' }))}>
+                          Give {m.minutes} more minutes
+                        </button>
+                        <button type="button" className={SMALL_LINK} disabled={busy !== null} onClick={() => void act(`time-${m.askId}`, () => call(apiKey, 'POST', `/ask/${taskId}/more-time/${m.askId}`, { decision: 'decline' }))}>
+                          Decline
+                        </button>
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {work.submissions.length === 0 && work.applications.length === 0 && !(work.working?.length) && (
             <p className="text-sm text-ink-2">Nobody has started yet. It is on the task list of everyone who can take it: “{question.slice(0, 80)}”.</p>
           )}

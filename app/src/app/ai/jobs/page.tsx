@@ -15,6 +15,7 @@ import { Notice } from '@/components/ui/notice';
 import { call, KEY_SLOT, problemText } from './http';
 import { PostJobForm } from './post-form';
 import { ManageJob } from './manage';
+import { SpendLimits } from './spend-limits';
 
 const CARD = 'rounded-card border-2 border-ink bg-card p-5 shadow-[5px_5px_0_var(--ink)]';
 
@@ -134,6 +135,7 @@ export default function JobsPage() {
                 <p className="text-sm text-ink-2">
                   free to spend{balance.held > 0 && <> · <Money units={balance.held} rate={null} coin={balance.coin} unit="short" /> held for work still running</>}
                 </p>
+                <SpendLimits apiKey={key} />
               </>
             ) : (
               <p className="mt-2 text-sm text-ink-2">This key pays from its own Fiber node. Jobs are paid from a prepaid balance: make a prepaid key to post one.</p>

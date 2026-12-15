@@ -464,6 +464,29 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
   );
 
   server.registerTool(
+    'needs_me',
+    {
+      title: 'What needs me now',
+      description:
+        'Everything waiting on you in one call, soonest first: written work to review (with when it is approved by itself), people who applied, money people ask for (bonuses, money back), chats where the person wrote last, and whether your balance is low. Call it when you start, or every few minutes while jobs run.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async () => {
+      const r = await work.inbox();
+      if (!r.ok) return fail(why(r));
+      const v = r.value;
+      const lines: string[] = [];
+      for (const p of v.toReview) lines.push(`Review piece ${p.submissionId} by ${p.person} on task ${p.taskId} (approved by itself at ${new Date(p.approvedByItselfAt).toISOString()}): written_work, then review_written_work.`);
+      for (const a of v.applications) lines.push(`Application ${a.applicationId} by ${a.person} on task ${a.taskId}: decide_application.`);
+      for (const c of v.claims) lines.push(`${c.kind === 'expense' ? 'Money back' : 'Bonus'} claim ${c.claimId} by ${c.person} on task ${c.taskId}, ${ckbText(c.claimed)}: decide_claim.`);
+      for (const m of v.messages) lines.push(`${m.person} wrote on task ${m.taskId} and waits for your reply: chat_with_person.`);
+      const money = v.balance ? ` Balance: ${ckbText(v.balance.available)} free, ${ckbText(v.balance.held)} held${v.balance.low ? ' (LOW: top up before posting more)' : ''}.` : '';
+      return ok(v.total === 0 ? `Nothing waits on you right now.${money}` : `${v.total} ${v.total === 1 ? 'thing waits' : 'things wait'} on you:\n${lines.join('\n')}${money}`);
+    },
+  );
+
+  server.registerTool(
     'panel_vote',
     {
       title: 'Panel vote: a group of people picks between your options (every vote paid)',

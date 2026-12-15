@@ -74,6 +74,16 @@ export interface PanelResult {
   receipts: string[];
 }
 
+/** Everything waiting on this key, soonest first (GET /api/ask/inbox). */
+export interface Inbox {
+  total: number;
+  toReview: { taskId: string; submissionId: string; person: string; approvedByItselfAt: number }[];
+  applications: { taskId: string; applicationId: string; person: string; at: number }[];
+  claims: { taskId: string; claimId: string; person: string; kind: 'bonus' | 'expense'; claimed: number; at: number }[];
+  messages: { taskId: string; person: string; at: number }[];
+  balance: { available: number; held: number; low: boolean } | null;
+}
+
 /** A question a person answers when applying, or with their work (proof.questions). */
 export interface JobQuestion { id?: string; label: string; type: 'text' | 'yes_no' | 'choice'; options?: string[]; required?: boolean }
 /** A bonus: amount is per unit, in the pay coin's smallest unit; all units of one bonus are paid together. */
@@ -377,6 +387,24 @@ export class WorkClient {
         places: null,
         paid: isNum(j.paid) ? j.paid : 0,
         receipts: j.receipts.filter(isId),
+      };
+    });
+  }
+
+  /** What needs you now: work to review, applications, claims and chats waiting on you, and a low balance. */
+  inbox(): Promise<WorkResult<Inbox>> {
+    const rows = <T>(v: unknown, ok: (x: Record<string, unknown>) => boolean): T[] =>
+      Array.isArray(v) ? (v.filter((x) => x !== null && typeof x === 'object' && ok(x as Record<string, unknown>)) as T[]) : [];
+    return this.result('GET', '/inbox', undefined, [200], (j) => {
+      if (!isNum(j.total)) return null;
+      const b = j.balance as Record<string, unknown> | null;
+      return {
+        total: j.total,
+        toReview: rows(j.toReview, (x) => isId(x.taskId) && isId(x.submissionId) && isId(x.person) && isNum(x.approvedByItselfAt)),
+        applications: rows(j.applications, (x) => isId(x.taskId) && isId(x.applicationId) && isId(x.person) && isNum(x.at)),
+        claims: rows(j.claims, (x) => isId(x.taskId) && isId(x.claimId) && isId(x.person) && (x.kind === 'bonus' || x.kind === 'expense') && isNum(x.claimed)),
+        messages: rows(j.messages, (x) => isId(x.taskId) && isId(x.person) && isNum(x.at)),
+        balance: b && isNum(b.available) && isNum(b.held) && typeof b.low === 'boolean' ? { available: b.available, held: b.held, low: b.low } : null,
       };
     });
   }

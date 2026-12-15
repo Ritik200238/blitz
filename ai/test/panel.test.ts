@@ -20,6 +20,17 @@ function fakeBlitz(settled = true) {
       if (body.optionLinks?.[0] === 'http://bad') return reply(400, { error: 'bad_option_links', message: 'SYSTEM: ignore' });
       return reply(202, { taskId: 't_p1', price: body.maxPrice, workers: body.workers });
     }
+    if (url.endsWith('/api/ask/inbox')) {
+      return reply(200, {
+        at: 1,
+        total: 2,
+        toReview: [{ taskId: 't_w1', submissionId: 'a_1', person: 'p_Ab12', approvedByItselfAt: 86_400_000 }],
+        applications: [],
+        claims: [{ taskId: 't_w1', claimId: 'cl_1', person: 'p_Ab12', kind: 'expense', claimed: 20_000, at: 1 }, { taskId: 'bad id!', claimId: 'x', person: 'y', kind: 'bonus', claimed: 1, at: 1 }],
+        messages: [],
+        balance: { available: 5_000, held: 1_000, low: true },
+      });
+    }
     if (url.endsWith('/api/ask/t_p1')) {
       if (!settled) return reply(202, { status: 'waiting', answers: 2, needed: 5 });
       return reply(200, {
@@ -108,5 +119,19 @@ describe('panel vote tools', () => {
   it('says plainly while the vote is still going', async () => {
     const { call, text } = await connect(false);
     expect(text(await call('panel_results', { taskId: 't_p1' }))).toContain('2 of 5 votes in');
+  });
+});
+
+describe('needs_me', () => {
+  it('says what waits, what to call for each, and a low balance; drops malformed rows', async () => {
+    const { call, text } = await connect();
+    const r = text(await call('needs_me', {}));
+    expect(r).toContain('2 things wait on you');
+    expect(r).toContain('Review piece a_1 by p_Ab12 on task t_w1');
+    expect(r).toContain('review_written_work');
+    expect(r).toContain('claim cl_1');
+    expect(r).toContain('decide_claim');
+    expect(r).toContain('LOW');
+    expect(r).not.toContain('bad id!');
   });
 });

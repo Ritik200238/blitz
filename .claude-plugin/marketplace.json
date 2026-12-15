@@ -1,0 +1,12 @@
+{
+  "name": "blitz",
+  "description": "Blitz: real people answer, check and do small tasks for your AI, paid in about a second over the Fiber Network.",
+  "owner": { "name": "Blitz" },
+  "plugins": [
+    {
+      "name": "blitz",
+      "source": "./plugins/blitz",
+      "description": "The Blitz MCP tools plus a skill on when and how to ask a person."
+    }
+  ]
+}

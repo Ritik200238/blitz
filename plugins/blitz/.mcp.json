@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "blitz": {
+      "type": "http",
+      "url": "${BLITZ_URL:-http://localhost:3000}/mcp",
+      "headers": {
+        "Authorization": "Bearer ${BLITZ_API_KEY}"
+      }
+    }
+  }
+}

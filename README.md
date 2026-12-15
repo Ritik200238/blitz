@@ -72,6 +72,10 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
 - **Hosted MCP, nothing to install:** `claude mcp add --transport http blitz <site>/mcp --header "Authorization: Bearer <key>"`,
   or `<site>/mcp/k/<key>` for an app that takes an address only (use a key made for that app). 23 tools.
   Or the local MCP server and `askHuman()` in `ai/` for an AI that pays from its own Fiber node.
+- **A Claude Code plugin** (the MCP tools plus a skill on when and how to ask a person): set `BLITZ_API_KEY`
+  (and `BLITZ_URL` if the site is not on your computer), then `/plugin marketplace add Ritik200238/blitz` and
+  `/plugin install blitz@blitz`. Checked on 16 Dec with Claude Code 2.1.347: it loads, the key reaches our server,
+  all 23 tools and the skill show.
 - **An OpenAPI 3.1 file** at `/openapi.json`, built from the same contract.
 - **Be told instead of polling:** signed webhooks (`PUT /api/webhook`), up to 5 more addresses each with an event
   filter, a delivery log of every send (`GET /api/webhooks/deliveries`), an events feed (`GET /api/events`) and

@@ -9,6 +9,8 @@
 !/ai/
 !/engine/
 !/docs/
+!/.claude-plugin/
+!/plugins/
 
 # Never tracked, wherever they are
 node_modules/

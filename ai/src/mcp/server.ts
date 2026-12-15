@@ -328,7 +328,7 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
           : ` People online now: ${estimate.online}${estimate.online === 0 && estimate.demoOnline ? ' (our demo worker answers if nobody does)' : ''}; ${
               estimate.usualMs === null ? 'not enough answers yet to say how fast' : `usually answered in about ${waitText(estimate.usualMs)}`
             }.`,
-        ` The limit lives in this server process and starts again when it restarts. ${moneyNote()}`,
+        ` This per-hour limit lives in this MCP server process and starts again when it restarts; for limits Blitz keeps for your key whatever program uses it, see spend_limits. ${moneyNote()}`,
       ].join('');
       const structured = {
         summary,

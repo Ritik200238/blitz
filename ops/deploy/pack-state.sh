@@ -17,7 +17,7 @@ node ops/stop-all.mjs
 echo "2. Turning off the start-at-login task, so this PC never starts a second copy"
 node ops/install-autostart.mjs --remove || true
 
-for port in 8427 8437 8447 8487 8460 3000 8451 8450; do
+for port in 8427 8437 8447 8487 8497 8439 8409 8460 3000 8451 8450; do
   if (exec 3<>/dev/tcp/127.0.0.1/$port) 2>/dev/null; then
     echo "Port $port still answers: something is still running. Stop it, then run this again." >&2
     exit 1
@@ -33,4 +33,8 @@ tar -czf "$OUT" \
   ops/nodes/askworker ops/nodes/fakeworker ops/nodes/faucet ops/nodes/state.json \
   $(ls engine/data/blitz.sqlite engine/data/blitz.sqlite-wal engine/data/blitz.sqlite-shm 2>/dev/null)
 ls -l "$OUT"
+# So nothing on this PC can start these node keys again by mistake (run-all.mjs, the keeper, a test script):
+# without ops/nodes they fail loudly instead of running a second copy. Logs stay in the renamed folder.
+mv ops/nodes "ops/nodes.moved-to-server.$(date +%Y%m%d)"
+echo "ops/nodes renamed: Blitz cannot start on this PC by mistake."
 echo "Done. Next: scp -i ~/.ssh/blitz_deploy \"$OUT\" ops/deploy/one-box.sh root@<server>:/root/"

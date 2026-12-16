@@ -40,7 +40,8 @@ fi
 
 echo "== 3. User and code"
 id blitz >/dev/null 2>&1 || useradd -r -m -s /bin/bash blitz
-if [ ! -d "$DIR/.git" ]; then git clone -q "$REPO" "$DIR"; else git -C "$DIR" pull -q --ff-only; fi
+# A second run pulls as blitz: the folder is theirs, and git refuses a folder owned by someone else.
+if [ ! -d "$DIR/.git" ]; then git clone -q "$REPO" "$DIR"; else as_blitz "git -C $DIR pull -q --ff-only"; fi
 if [ -f "$STATE" ] && [ ! -f "$DIR/ops/nodes/.state-unpacked" ]; then
   tar -xzf "$STATE" -C "$DIR"
   touch "$DIR/ops/nodes/.state-unpacked"
@@ -48,6 +49,9 @@ if [ -f "$STATE" ] && [ ! -f "$DIR/ops/nodes/.state-unpacked" ]; then
 fi
 [ -f "$DIR/ops/.env" ] || { echo "No ops/.env: copy the packed state first (pack-state.sh on the PC)." >&2; exit 1; }
 chown -R blitz:blitz "$DIR"
+# Node keys, the database and the settings are for the blitz user only (Nginx's user reads nothing here).
+chmod 750 "$DIR"
+chmod -R go-rwx "$DIR/ops/nodes" "$DIR/engine/data" 2>/dev/null || true
 chmod 600 "$DIR/ops/.env" "$DIR/engine/.env" "$DIR/ai/.env" "$DIR/app/.env.local" 2>/dev/null || true
 
 echo "== 4. Dependencies"
@@ -85,14 +89,17 @@ systemctl enable nginx >/dev/null
 systemctl restart nginx
 
 echo "== 10. Firewall: only SSH, 80 and 443 (the site's port 3000 is reachable only through Nginx)"
-ufw allow OpenSSH >/dev/null
+# The port SSH really listens on, so turning the firewall on never locks us out.
+for p in $(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }') 22; do ufw allow "$p/tcp" >/dev/null; done
 ufw allow 80/tcp >/dev/null
 ufw allow 443/tcp >/dev/null
 ufw --force enable >/dev/null
 ufw status | head -8
 
 echo "== 11. Start at boot, and start whatever stopped every 2 minutes"
-RUN="cd $DIR/ops && flock -n /tmp/blitz-run-all.lock env BLITZ_TRUST_REAL_IP=1 BLITZ_APP_URL=https://$HOST /usr/bin/node run-all.mjs >> $DIR/ops/nodes/cron-run-all.log 2>&1"
+# flock -o: the lock is not passed on to what run-all starts (engine, site, nodes keep running), so the next
+# run is blocked only while a run is in progress, not for as long as those parts live.
+RUN="cd $DIR/ops && flock -n -o /run/lock/blitz-run-all.lock env BLITZ_TRUST_REAL_IP=1 BLITZ_APP_URL=https://$HOST /usr/bin/node run-all.mjs >> $DIR/ops/nodes/cron-run-all.log 2>&1"
 printf '@reboot %s\n*/2 * * * * %s\n' "$RUN" "$RUN" | crontab -u blitz -
 as_blitz "cd $DIR/ops && BLITZ_TRUST_REAL_IP=1 BLITZ_APP_URL=https://$HOST node run-all.mjs"
 

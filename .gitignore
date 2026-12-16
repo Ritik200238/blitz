@@ -31,6 +31,8 @@ playwright-report/
 *.sqlite-*
 *.log
 /ops/nodes/
+# ops/deploy/pack-state.sh renames ops/nodes after moving to a server: same keys, never in git.
+/ops/nodes.moved-to-server.*/
 /ops/bin/
 /app/data/
 .DS_Store

@@ -265,12 +265,14 @@ describe('paid while you work', () => {
     expect((await start(app, w2, t)).status).toBe(200);
   });
   it('standby: a backup does not move up while a long shift still holds its place, and does once it ends empty', async () => {
-    const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR, applyFirst: true }))).json.taskId as string;
+    const t = (await ask(ai, job({ ...shift, messages: { onAccepted: 'Use the test card 4242 at checkout.' } }, { maxPrice: PER_HOUR, applyFirst: true }))).json.taskId as string;
     const [w1, w2] = [await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' })];
     await wPost(w1, `/tasks/${t}/apply`, { pitch: 'I can test it on my phone today.' });
     await wPost(w2, `/tasks/${t}/apply`, { pitch: 'Backup: I have two phones to test on.' });
     const apps = (await aiJson('GET', `/ask/${t}/work`, ai)).json.applications as { applicationId: string; pitch: string }[];
     const id = (p: string) => apps.find((x) => x.pitch.startsWith(p))!.applicationId;
+    // While the place is free, a backup makes no sense: pick them or leave them waiting.
+    expect((await aiJson('POST', `/ask/${t}/applications/${id('Backup')}`, ai, { decision: 'standby' })).json).toMatchObject({ error: 'place_free' });
     expect((await aiJson('POST', `/ask/${t}/applications/${id('I can')}`, ai, { decision: 'accept' })).status).toBe(200);
     expect((await aiJson('POST', `/ask/${t}/applications/${id('Backup')}`, ai, { decision: 'standby' })).status).toBe(200);
     goOnline(w1);
@@ -283,8 +285,39 @@ describe('paid while you work', () => {
     expect((await wPost(w1, `/tasks/${t}/end-shift`)).status).toBe(200);
     workStep();
     expect(await state()).toBe('accepted');
+    // Told twice: that a place opened, and the AI's own words for someone picked.
+    const texts = ((await wGet(w2, `/tasks/${t}/messages`)).messages as { text: string }[]).map((m) => m.text);
+    expect(texts).toEqual([expect.stringContaining('A place opened up'), 'Use the test card 4242 at checkout.']);
     goOnline(w2);
     expect((await start(app, w2, t)).status).toBe(200);
+  });
+  it('standby: a shift whose time ran out with check-ins keeps its place until it is closed', async () => {
+    const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR, applyFirst: true }))).json.taskId as string;
+    const [w1, w2] = [await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' })];
+    await wPost(w1, `/tasks/${t}/apply`, { pitch: 'I can test it on my phone today.' });
+    await wPost(w2, `/tasks/${t}/apply`, { pitch: 'Backup: I have two phones to test on.' });
+    const apps = (await aiJson('GET', `/ask/${t}/work`, ai)).json.applications as { applicationId: string; pitch: string }[];
+    const id = (p: string) => apps.find((x) => x.pitch.startsWith(p))!.applicationId;
+    await aiJson('POST', `/ask/${t}/applications/${id('I can')}`, ai, { decision: 'accept' });
+    await aiJson('POST', `/ask/${t}/applications/${id('Backup')}`, ai, { decision: 'standby' });
+    goOnline(w1);
+    await start(app, w1, t);
+    at(10 * MIN);
+    expect((await wPost(w1, `/tasks/${t}/checkin`, { note: 'Went through the whole checkout.' })).status).toBe(201);
+    // Far past the shift and its grace, before the job ticker closed it: the work tick must not hand the place on.
+    at(3 * 60 * MIN);
+    workStep();
+    expect(((await aiJson('GET', `/ask/${t}/work`, ai)).json.applications as { applicationId: string; state: string }[]).find((x) => x.applicationId === id('Backup'))!.state).toBe('standby');
+  });
+  it('an empty shift with money back claimed keeps its place: the claim is still paid from the job', async () => {
+    const t = (await ask(ai, job({ ...shift, expensesMax: 300_000_000 }, { maxPrice: PER_HOUR }))).json.taskId as string;
+    const [w1, w2] = [await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' })];
+    await start(app, w1, t);
+    const photoId = await upload(w1, t);
+    expect((await wPost(w1, `/tasks/${t}/expense`, { amount: 100_000_000, photoId, note: 'Bus ticket to the shop' })).status).toBe(201);
+    expect((await wPost(w1, `/tasks/${t}/end-shift`)).status).toBe(200);
+    goOnline(w2);
+    expect((await start(app, w2, t)).status).toBe(409);
   });
   it('a shift whose time is over ends by itself and waits for review', async () => {
     const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR }))).json.taskId as string;

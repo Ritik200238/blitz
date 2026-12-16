@@ -463,7 +463,13 @@ export function workStep(at: number = now()): number {
   for (const t of open) finishIfDone(t.id);
   // A place freed by a reject, a rewrite that ran out, a shift ended with nothing done or a held time that ran
   // out: the next standby person moves up.
-  const standby = db.prepare("SELECT DISTINCT task_id FROM work_applications WHERE state = 'standby' LIMIT 100").all() as { task_id: string }[];
+  const standby = db
+    .prepare(
+      `SELECT DISTINCT ap.task_id FROM work_applications ap JOIN tasks t ON t.id = ap.task_id
+       WHERE ap.state = 'standby' AND t.state = 'open' AND t.apply_first = 1 AND t.paused = 0 AND (t.expires_at IS NULL OR t.expires_at > ?)
+       LIMIT 100`,
+    )
+    .all(at) as { task_id: string }[];
   for (const s of standby) promoteStandby(s.task_id, at);
   return done;
 }
@@ -610,6 +616,8 @@ export function decideApplication(aiClientId: string, taskId: string, applicatio
     if (d === 'remove' && db.prepare('SELECT 1 FROM answers WHERE task_id = ? AND worker_id = ?').get(taskId, ap!.worker_id)) {
       fail(409, 'already_started', 'They already started: review what they send instead.');
     }
+    // A backup waits for a place to free. While one is free already, pick them or leave them waiting.
+    if (d === 'standby' && freePlaces(task, now()) > 0) fail(409, 'place_free', 'A place is free right now: pick them, or leave them waiting. Keep backups once every place is taken.');
     const state = d === 'accept' ? 'accepted' : d === 'standby' ? 'standby' : d === 'decline' ? 'declined' : 'removed';
     db.prepare('UPDATE work_applications SET state = ?, decided_at = ? WHERE id = ?').run(state, now(), applicationId);
     if (d === 'accept') db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)').run(taskId, ap!.worker_id);
@@ -621,7 +629,7 @@ export function decideApplication(aiClientId: string, taskId: string, applicatio
     if (d === 'decline') sendJobMessage(task, ap!.worker_id, 'onDeclined');
     logEvent(`work.application_${state}`, { workerId: ap!.worker_id, taskId });
   })();
-  if (d === 'remove' || d === 'standby') promoteStandby(taskId);
+  if (d === 'remove') promoteStandby(taskId);
   return workOf(aiClientId, taskId).applications.find((a) => a.applicationId === applicationId)!;
 }
 
@@ -629,19 +637,23 @@ export function decideApplication(aiClientId: string, taskId: string, applicatio
  * Places on an apply-first task that nobody holds: not taken by work in progress, sent or paid, and not promised to
  * someone picked who has not started yet. A standby person moves up into each, first picked first.
  */
+function freePlaces(t: TaskRow, at: number): number {
+  // Someone picked who has not started yet is promised a place too.
+  const { promised } = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS promised FROM work_applications ap WHERE ap.task_id = ? AND ap.state = 'accepted'
+         AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = ap.task_id AND a.worker_id = ap.worker_id)`,
+    )
+    .get(t.id) as { promised: number };
+  return t.workers_needed - placesHeld(t, at) - promised;
+}
+
 export function promoteStandby(taskId: string, at: number = now()): number {
   const db = getDb();
   return db.transaction(() => {
     const t = db.prepare("SELECT * FROM tasks WHERE id = ? AND apply_first = 1 AND state = 'open'").get(taskId) as TaskRow | undefined;
     if (!t || t.paused === 1 || (t.expires_at !== null && t.expires_at <= at)) return 0;
-    // Someone picked who has not started yet is promised a place too.
-    const { promised } = db
-      .prepare(
-        `SELECT COUNT(*) AS promised FROM work_applications ap WHERE ap.task_id = ? AND ap.state = 'accepted'
-           AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = ap.task_id AND a.worker_id = ap.worker_id)`,
-      )
-      .get(taskId) as { promised: number };
-    const free = t.workers_needed - placesHeld(t, at) - promised;
+    const free = freePlaces(t, at);
     if (free <= 0) return 0;
     const next = db
       .prepare("SELECT id, worker_id FROM work_applications WHERE task_id = ? AND state = 'standby' ORDER BY decided_at, rowid LIMIT ?")
@@ -650,6 +662,8 @@ export function promoteStandby(taskId: string, at: number = now()): number {
       db.prepare("UPDATE work_applications SET state = 'accepted', decided_at = ? WHERE id = ? AND state = 'standby'").run(at, ap.id);
       db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)').run(taskId, ap.worker_id);
       db.prepare("INSERT INTO work_messages (task_id, worker_id, sender, text, at) VALUES (?, ?, 'ai', ?, ?)").run(taskId, ap.worker_id, STANDBY_MOVED_UP, at);
+      // The AI's own words for someone picked (often the instructions), as a direct pick sends them.
+      sendJobMessage(t, ap.worker_id, 'onAccepted');
       logEvent('work.standby_moved_up', { workerId: ap.worker_id, taskId });
     }
     if (next.length > 0 && t.ai_client_id) emitEvent(t.ai_client_id, 'work.standby_moved_up', taskId);

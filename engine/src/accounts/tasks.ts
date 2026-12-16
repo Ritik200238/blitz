@@ -68,22 +68,28 @@ export const setTooFastForTests = (on: boolean): void => { tooFastOn = on; };
 /** Answers that take a place on a task: handed in, and not thrown out for being too fast. */
 // A rejected piece of written work frees its seat for someone else, and stays freed if our team later pays the
 // dispute (that pay is held on its own). A rewrite the AI asked for keeps its seat while the person writes it. A
-// shift ended before any check-in frees its seat too (job-life.ts closeShift).
+// shift ended before any check-in frees its seat too (job-life.ts closeShift), unless money back was claimed on it:
+// that claim is still paid from the job, so the seat stays taken and the job never pays more than it held.
 const counts = (a = ''): string =>
-  `(${a}check_state != 'started' OR ${a}check_reason = '${REDO_REASON}') AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired', '${DISPUTE_PAID_REASON}', 'shift_ended')`;
+  `(${a}check_state != 'started' OR ${a}check_reason = '${REDO_REASON}') AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired', '${DISPUTE_PAID_REASON}')
+   AND NOT (COALESCE(${a}check_reason, '') = 'shift_ended'
+     AND NOT EXISTS (SELECT 1 FROM job_claims c WHERE c.task_id = ${a || 'answers.'}task_id AND c.worker_id = ${a || 'answers.'}worker_id))`;
 
-/** Places on a task held right now: answers that count, plus people inside their held time. The same count
- *  startTask checks, so a place it would give to a newcomer is exactly a place counted free here. */
+/** Places on a task held right now: answers that count, plus people inside their held time (the count startTask
+ *  checks), plus a shift whose time ran out with check-ins that the job ticker has not closed yet: it becomes a
+ *  report waiting for review, so its place is not free. */
 export function placesHeld(task: TaskRow, at: number): number {
   const c = getDb()
     .prepare(
       `SELECT
          (SELECT COUNT(*) FROM answers WHERE task_id = @t AND ${counts()}) AS submitted,
          (SELECT COUNT(*) FROM answers WHERE task_id = @t AND check_state = 'started' AND started_at > @cutoff
-            AND COALESCE(check_reason, '') != '${REDO_REASON}') AS working`,
+            AND COALESCE(check_reason, '') != '${REDO_REASON}') AS working,
+         (SELECT COUNT(*) FROM answers a WHERE a.task_id = @t AND a.check_state = 'started' AND a.started_at <= @cutoff
+            AND a.shift_ended_at IS NULL AND EXISTS (SELECT 1 FROM job_checkins ci WHERE ci.answer_id = a.id)) AS closing`,
     )
-    .get({ t: task.id, cutoff: at - claimMs(task) }) as { submitted: number; working: number };
-  return c.submitted + c.working;
+    .get({ t: task.id, cutoff: at - claimMs(task) }) as { submitted: number; working: number; closing: number };
+  return c.submitted + c.working + c.closing;
 }
 
 /** May one more person take this task? A "buy until sure" question collects answers_wanted answers at a time. */

@@ -1233,7 +1233,8 @@ export interface ReviewReq { submissionId: string; decision: 'approve' | 'redo' 
  *  rejection, a rewrite that ran out, a shift ended with nothing done, or someone picked you removed before they
  *  started. removed: you took the place back before they started. */
 export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'standby' | 'declined' | 'removed'; at: number; answers?: JobAnswers; profile: ApplicantProfile }
-/** POST /api/ask/:id/applications/:appId. A waiting application: accept, standby or decline. A standby one: accept
+/** POST /api/ask/:id/applications/:appId. A waiting application: accept, standby (only once every place is taken;
+ *  409 place_free otherwise) or decline. A standby one: accept
  *  or decline. An accepted one whose person has not started: remove (the place goes to the next standby). */
 export interface ApplicationDecisionReq { decision: 'accept' | 'standby' | 'decline' | 'remove' }
 /** What our records say about an applicant, to pick by: their level, paid answers, written pieces approved, stars,

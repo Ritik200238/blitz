@@ -10,11 +10,13 @@ const CLIENT_IP_HEADER = 'x-blitz-client-ip';
 const PROXY_SECRET_HEADER = 'x-blitz-proxy-secret';
 
 /**
- * On Vercel the platform sets x-real-ip itself from the connection, overwriting anything the caller sent.
+ * On Vercel the platform sets x-real-ip itself from the connection, overwriting anything the caller sent. On our
+ * own server (ops/deploy/one-box.sh) Nginx does the same (proxy_set_header X-Real-IP $remote_addr), and the
+ * firewall lets nobody reach this site except through Nginx: BLITZ_TRUST_REAL_IP=1 says so.
  * Locally there is no trustworthy address in a proxy, and the only caller is the person at this machine.
  */
 function callerAddress(request: NextRequest): string {
-  if (process.env.VERCEL) return request.headers.get('x-real-ip')?.trim() || 'unknown';
+  if (process.env.VERCEL || process.env.BLITZ_TRUST_REAL_IP === '1') return request.headers.get('x-real-ip')?.trim() || 'unknown';
   return 'local';
 }
 

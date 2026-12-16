@@ -100,7 +100,8 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
   Everything a job can pay is held when it is posted; pause, add places, or cancel with a quote first (people
   already working keep what they can earn). A person running short can ask the AI for more time; the AI gives it
   or not. The AI keeps or drops each photo and downloads them as one zip. When picking applicants it sees what our
-  records say about each (level, paid answers, approved pieces, stars). Ready products: Site test, Hand rewrite,
+  records say about each (level, paid answers, approved pieces, stars), and can keep some as backups who move up by
+  themselves when a place frees (a rejection, an empty shift, a rewrite that ran out). Ready products: Site test, Hand rewrite,
   Photo collection, In-person, Hourly expert, and Panel vote. Post
   and run them from code, the MCP tools (`post_job` and friends) or the `/ai/jobs` page.
 

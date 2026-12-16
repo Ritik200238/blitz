@@ -11,8 +11,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export interface BlitzEvent {
   id: number;
   type: 'question.answered' | 'question.settled' | 'question.expired' | 'question.cancelled' | 'question.no_agreement' | 'ping'
-    // Written work (where the server has it on): a piece to review, someone applied, a person sent a message.
-    | 'work.submitted' | 'work.application' | 'work.message'
+    // Written work (where the server has it on): a piece to review, someone applied, a backup moved up, a person sent a message.
+    | 'work.submitted' | 'work.application' | 'work.standby_moved_up' | 'work.message'
     // Jobs: a check-in was paid, a bonus or money back was claimed, a shift started or ended, someone asks for more time.
     | 'job.checkin' | 'job.claim' | 'job.shift_started' | 'job.shift_ended' | 'job.more_time' | 'job.repeated' | 'job.repeat_skipped' | 'balance.low';
   taskId: string | null;

@@ -219,9 +219,10 @@ export function registerWorkTools(server: McpServer, work: WorkClient): void {
   server.registerTool(
     'decide_application',
     {
-      title: 'Accept or decline someone who applied',
-      description: 'For a task posted with applyFirst: accept lets that person start writing; decline tells them they were not picked.',
-      inputSchema: { taskId: z.string().min(1).max(64), applicationId: z.string().min(1).max(64), decision: z.enum(['accept', 'decline']) },
+      title: 'Accept, keep on standby, decline or remove someone who applied',
+      description:
+        'For a task posted with applyFirst. accept: they may start. standby: a backup; when a place frees (a rejection, a rewrite that ran out, a shift ended with nothing done, or a remove) the next standby person moves up by themselves and you get work.standby_moved_up. decline: not picked. remove: take back the place of someone you accepted who has not started yet. A waiting application takes accept, standby or decline; a standby one accept or decline; an accepted one remove.',
+      inputSchema: { taskId: z.string().min(1).max(64), applicationId: z.string().min(1).max(64), decision: z.enum(['accept', 'standby', 'decline', 'remove']) },
       annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (a) => {

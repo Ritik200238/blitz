@@ -142,7 +142,8 @@ export interface Application {
   person: string;
   pitch: string;
   untrusted: true;
-  state: 'waiting' | 'accepted' | 'declined';
+  /** standby: a backup who moves up by themselves when a place frees. removed: you took the place back before they started. */
+  state: 'waiting' | 'accepted' | 'standby' | 'declined' | 'removed';
   at: number;
   /** Their answers to the job's application questions (their words). */
   answers?: Record<string, string | boolean | number>;
@@ -306,7 +307,7 @@ function toClaim(raw: unknown): Claim | null {
     at: raw.at,
   };
 }
-const APP_STATES = new Set(['waiting', 'accepted', 'declined']);
+const APP_STATES = new Set(['waiting', 'accepted', 'standby', 'declined', 'removed']);
 
 function toPiece(raw: unknown): Piece | null {
   if (raw === null || typeof raw !== 'object') return null;
@@ -646,7 +647,9 @@ export class WorkClient {
     return this.result('POST', `/${taskId}/end-shift`, { person }, [200], (j) => (j.ended === true ? { ended: true as const } : null));
   }
 
-  decideApplication(taskId: string, applicationId: string, decision: 'accept' | 'decline'): Promise<WorkResult<Application>> {
+  /** waiting: accept, standby or decline. standby: accept or decline. accepted, not started yet: remove (the place
+   *  goes to the next standby person). */
+  decideApplication(taskId: string, applicationId: string, decision: 'accept' | 'standby' | 'decline' | 'remove'): Promise<WorkResult<Application>> {
     if (!isId(taskId) || !isId(applicationId)) return Promise.resolve({ ok: false, error: 'bad_id', status: 0 });
     return this.result('POST', `/${taskId}/applications/${applicationId}`, { decision }, [200], toApplication);
   }

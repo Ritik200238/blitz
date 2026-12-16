@@ -187,7 +187,7 @@ export function listTasks(w: WorkerRow): TasksRes {
            -- a paused job takes nobody new; whoever is on it (or rewriting) still sees it
            AND (COALESCE(t.paused, 0) = 0 OR EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w))
            -- the AI declined my application: the task is not for me
-           AND NOT EXISTS (SELECT 1 FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w AND ap.state = 'declined')
+           AND NOT EXISTS (SELECT 1 FROM work_applications ap WHERE ap.task_id = t.id AND ap.worker_id = @w AND ap.state IN ('declined', 'removed'))
            AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started'
                              AND NOT (a.check_state = 'pending' AND COALESCE(a.check_reason, '') = '${REDO_REASON}'))`,
       )

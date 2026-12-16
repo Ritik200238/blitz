@@ -1074,7 +1074,7 @@ export interface PrepaidMoveView {
 export const AI_EVENT_TYPES = [
   'question.answered', 'question.settled', 'question.expired', 'question.cancelled', 'question.no_agreement', 'ping',
   // Written work: a piece to review, someone applied, a person sent a message.
-  'work.submitted', 'work.application', 'work.message',
+  'work.submitted', 'work.application', 'work.standby_moved_up', 'work.message',
   // Jobs: a check-in was paid, a bonus or an expense was claimed, a shift started or ended.
   'job.checkin', 'job.claim', 'job.shift_started', 'job.shift_ended',
   // A person asks for more time to send a job.
@@ -1229,7 +1229,13 @@ export type PhotoPick = 'keep' | 'drop';
 export interface ReviewReq { submissionId: string; decision: 'approve' | 'redo' | 'reject'; note?: string; bonuses?: Record<string, number> }
 /** A person asking to do an applyFirst task: a short pitch, information only. Accept to let them start. */
 /** answers: to the job's application questions, by question id. */
-export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'declined'; at: number; answers?: JobAnswers; profile: ApplicantProfile }
+/** state: standby: a backup, who moves up by themselves (first put on standby, first) when a place frees: a
+ *  rejection, a rewrite that ran out, a shift ended with nothing done, or someone picked you removed before they
+ *  started. removed: you took the place back before they started. */
+export interface ApplicationView { applicationId: string; person: string; pitch: string; untrusted: true; state: 'waiting' | 'accepted' | 'standby' | 'declined' | 'removed'; at: number; answers?: JobAnswers; profile: ApplicantProfile }
+/** POST /api/ask/:id/applications/:appId. A waiting application: accept, standby or decline. A standby one: accept
+ *  or decline. An accepted one whose person has not started: remove (the place goes to the next standby). */
+export interface ApplicationDecisionReq { decision: 'accept' | 'standby' | 'decline' | 'remove' }
 /** What our records say about an applicant, to pick by: their level, paid answers, written pieces approved, stars,
  *  and whether you keep them as a favourite. From our records, not their words. */
 export interface ApplicantProfile { levelName: string; paidAnswers: number; writtenApproved: number; rating: { stars: number; count: number } | null; favourite: boolean }
@@ -1240,9 +1246,9 @@ export interface MyWorkView {
   taskId: string;
   question: string;
   price: number;
-  /** applied / accepted / declined: an apply-first task they have not written for yet. ended: they were picked,
-   *  and the task ended before they wrote. */
-  state: WorkSubmissionView['state'] | 'writing' | 'applied' | 'accepted' | 'declined' | 'ended';
+  /** applied / accepted / declined: an apply-first task they have not written for yet. standby: a backup, told
+   *  when a place opens. ended: they were picked, and the task ended before they wrote. */
+  state: WorkSubmissionView['state'] | 'writing' | 'applied' | 'accepted' | 'standby' | 'declined' | 'ended';
   note: string | null;
   submittedAt: number | null;
   /** Until when a rejection can be disputed. */

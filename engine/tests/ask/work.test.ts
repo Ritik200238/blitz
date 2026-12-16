@@ -586,6 +586,52 @@ describe('what a person sees about their applications', () => {
     workStep();
     expect((await workerGet(yes, '/work')).work[0]).toMatchObject({ taskId: t, state: 'ended' });
   });
+  it('standby: a backup moves up when a place frees, first put on standby first; remove gives a place back', async () => {
+    const t = (await ask(ai, task({ applyFirst: true, workers: 1, deadlineSeconds: 7 * 24 * 3600 }))).json.taskId as string;
+    const [first, backup1, backup2] = [await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' })];
+    for (const [w, pitch] of [[first, 'A'], [backup1, 'B'], [backup2, 'C']] as const) await workerPost(w, `/tasks/${t}/apply`, { pitch: `${pitch}: I know this market well.` });
+    const apps = (await work(ai, t)).applications as { applicationId: string; pitch: string; state: string }[];
+    const id = (p: string) => apps.find((x) => x.pitch.startsWith(p))!.applicationId;
+    const decide = (appId: string, decision: string) => call('POST', `/ask/${t}/applications/${appId}`, ai.headers, { decision });
+    expect((await decide(id('A'), 'accept')).status).toBe(200);
+    expect((await decide(id('B'), 'standby')).status).toBe(200);
+    vi.setSystemTime(Date.now() + 1000);
+    expect((await decide(id('C'), 'standby')).status).toBe(200);
+    // The one place is promised to A: nobody moves up yet, and a standby person cannot start.
+    expect(workStep()).toBe(0);
+    expect((await workerGet(backup1, '/work')).work[0]).toMatchObject({ taskId: t, state: 'standby' });
+    goOnline(backup1);
+    expect((await start(app, backup1, t)).status).toBe(409);
+    // A had not started: the AI takes the place back, and B (first on standby) moves up and is told.
+    expect((await decide(id('A'), 'remove')).json()).resolves.toMatchObject({ state: 'removed' });
+    expect((await work(ai, t)).applications.find((x: { applicationId: string }) => x.applicationId === id('B'))).toMatchObject({ state: 'accepted' });
+    expect((await work(ai, t)).applications.find((x: { applicationId: string }) => x.applicationId === id('C'))).toMatchObject({ state: 'standby' });
+    goOnline(first);
+    expect(await listTaskIds(app, first)).not.toContain(t);
+    expect((await workerGet(first, '/work')).work[0]).toMatchObject({ taskId: t, state: 'declined' });
+    // B writes, the AI rejects it: the place frees and C moves up at the next tick.
+    goOnline(backup1);
+    await write(backup1, t);
+    expect((await decide(id('B'), 'remove')).status).toBe(409); // B is no longer just picked
+    const sub = (await work(ai, t)).submissions[0].submissionId as string;
+    expect((await reviewIt(ai, t, { submissionId: sub, decision: 'reject', note: 'Not about this market.' })).status).toBe(200);
+    workStep();
+    expect((await work(ai, t)).applications.find((x: { applicationId: string }) => x.applicationId === id('C'))).toMatchObject({ state: 'accepted' });
+    expect((await workerGet(backup2, '/work')).work[0]).toMatchObject({ taskId: t, state: 'accepted' });
+    goOnline(backup2);
+    expect((await start(app, backup2, t)).status).toBe(200);
+  });
+  it('decisions only fit the state an application is in', async () => {
+    const t = (await ask(ai, task({ applyFirst: true, workers: 1 }))).json.taskId as string;
+    const w = await readyWorker(app, { payLine: 'ready' });
+    await workerPost(w, `/tasks/${t}/apply`, { pitch: 'I can do this today.' });
+    const appId = (await work(ai, t)).applications[0].applicationId as string;
+    const decide = (decision: string) => call('POST', `/ask/${t}/applications/${appId}`, ai.headers, { decision });
+    expect((await decide('remove')).status).toBe(409);
+    expect((await decide('maybe')).status).toBe(400);
+    expect((await decide('decline')).status).toBe(200);
+    expect((await decide('accept')).status).toBe(409);
+  });
   it('a first draft never sent on a task that has ended is not shown as “writing”', async () => {
     const t = (await ask(ai, task({ deadlineSeconds: 600 }))).json.taskId as string;
     const w = await readyWorker(app, { payLine: 'ready' });

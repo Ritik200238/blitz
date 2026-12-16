@@ -275,6 +275,8 @@ function upgrade(d: Database.Database): void {
   d.exec('CREATE INDEX IF NOT EXISTS job_claims_task ON job_claims(task_id, state)');
   d.exec(`CREATE TABLE IF NOT EXISTS job_cancel_quotes (
     token TEXT PRIMARY KEY, task_id TEXT NOT NULL, ai_client_id TEXT NOT NULL, returned INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
+  // When the AI last decided an application: standby people move up in the order they were put on standby.
+  add('work_applications', 'decided_at', 'INTEGER');
   fillMissingFees(d);
 }
 

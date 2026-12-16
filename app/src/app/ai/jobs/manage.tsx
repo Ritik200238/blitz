@@ -73,6 +73,8 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
 
   const open = state === 'open';
   const waitingApps = work?.applications.filter((a) => a.state === 'waiting') ?? [];
+  // Picked people who already started or sent something cannot be swapped for a backup (the server says so too).
+  const started = new Set([...(work?.working ?? []).map((p) => p.person), ...(work?.submissions ?? []).map((s) => s.person)]);
   const toReview = work?.submissions.filter((s) => s.state === 'review') ?? [];
   const openClaims = work?.claims?.filter((c) => c.state === 'claimed') ?? [];
 
@@ -238,7 +240,7 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
                   <li key={a.applicationId} className="rounded-control border-2 border-line p-3">
                     <p className="flex flex-wrap items-center gap-x-3 text-sm">
                       <span>
-                        <code>{a.person}</code> · {a.state === 'waiting' ? 'waiting for you' : a.state}
+                        <code>{a.person}</code> · {a.state === 'waiting' ? 'waiting for you' : a.state === 'standby' ? 'on standby: moves up when a place frees' : a.state === 'removed' ? 'removed before starting' : a.state}
                       </span>
                       <PersonMark apiKey={apiKey} person={a.person} />
                     </p>
@@ -264,13 +266,25 @@ export function ManageJob({ apiKey, taskId, job, question, state, onChanged }: {
                       </dl>
                     )}
                     {a.pitch && <TheirWords text={a.pitch} />}
-                    {a.state === 'waiting' && (
-                      <div className="mt-2 flex gap-2">
+                    {(a.state === 'waiting' || a.state === 'standby') && (
+                      <div className="mt-2 flex flex-wrap gap-2">
                         <Button size="md" busy={busy === `acc-${a.applicationId}`} onClick={() => void act(`acc-${a.applicationId}`, () => call(apiKey, 'POST', `/ask/${taskId}/applications/${a.applicationId}`, { decision: 'accept' }))}>
                           Pick
                         </Button>
+                        {a.state === 'waiting' && (
+                          <Button size="md" variant="quiet" busy={busy === `sby-${a.applicationId}`} onClick={() => void act(`sby-${a.applicationId}`, () => call(apiKey, 'POST', `/ask/${taskId}/applications/${a.applicationId}`, { decision: 'standby' }))}>
+                            Keep as backup
+                          </Button>
+                        )}
                         <Button size="md" variant="quiet" busy={busy === `dec-${a.applicationId}`} onClick={() => void act(`dec-${a.applicationId}`, () => call(apiKey, 'POST', `/ask/${taskId}/applications/${a.applicationId}`, { decision: 'decline' }))}>
                           Not this time
+                        </Button>
+                      </div>
+                    )}
+                    {a.state === 'accepted' && !started.has(a.person) && (
+                      <div className="mt-2">
+                        <Button size="md" variant="quiet" busy={busy === `rem-${a.applicationId}`} onClick={() => void act(`rem-${a.applicationId}`, () => call(apiKey, 'POST', `/ask/${taskId}/applications/${a.applicationId}`, { decision: 'remove' }))}>
+                          Give the place to a backup
                         </Button>
                       </div>
                     )}

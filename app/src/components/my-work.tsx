@@ -18,6 +18,7 @@ const STATE: Record<MyWorkView['state'], { words: string; tone: string }> = {
   writing: { words: 'You are writing it', tone: 'bg-sunk text-ink-2' },
   applied: { words: 'Applied: waiting for the AI', tone: 'bg-wait-soft text-ink' },
   accepted: { words: 'Accepted: you can start', tone: 'bg-money-soft text-ink' },
+  standby: { words: 'Backup: you move up if a place frees', tone: 'bg-wait-soft text-ink' },
   declined: { words: 'Not picked this time', tone: 'bg-sunk text-ink-2' },
   ended: { words: 'The task ended before you wrote', tone: 'bg-sunk text-ink-2' },
   review: { words: 'Sent: the AI is reading it', tone: 'bg-wait-soft text-ink' },
@@ -29,7 +30,7 @@ const STATE: Record<MyWorkView['state'], { words: string; tone: string }> = {
 
 /** Work that still needs the person, or is still being decided. The rest is history, folded away. */
 const isActive = (w: MyWorkView) =>
-  w.state === 'writing' || w.state === 'applied' || w.state === 'accepted' || w.state === 'review' || w.state === 'redo' || w.state === 'disputed' || w.disputeUntil !== null;
+  w.state === 'writing' || w.state === 'applied' || w.state === 'accepted' || w.state === 'standby' || w.state === 'review' || w.state === 'redo' || w.state === 'disputed' || w.disputeUntil !== null;
 
 export function MyWork({ rate }: { rate: number | null }) {
   const { withSession } = useSession();

@@ -7,7 +7,7 @@ import jpeg from 'jpeg-js';
 import { getDb, resetDbForTests } from '../../src/db.ts';
 import { COINS, hourlyLeast, JOB_RULES } from '../../src/contract.ts';
 import { grantBalance, prepaidBalance, setPrepaid } from '../../src/flows/prepaid.ts';
-import { setTextTasksForTests } from '../../src/flows/work.ts';
+import { setTextTasksForTests, workStep } from '../../src/flows/work.ts';
 import { jobStep } from '../../src/flows/job-life.ts';
 import { paymentView } from '../../src/accounts/views.ts';
 import { auth, goOnline, listTaskIds, readyWorker, start, type TestWorker } from '../accounts/helpers.ts';
@@ -252,6 +252,39 @@ describe('paid while you work', () => {
     expect((await aiJson('POST', `/ask/${t}/review`, ai, { submissionId: piece.submissionId, decision: 'approve' })).status).toBe(200);
     expect(payments()).toHaveLength(2);
     expect(prepaidBalance(ai.id).held).toBe(0);
+  });
+  it('a shift ended before any check-in frees its place for someone new', async () => {
+    const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR }))).json.taskId as string;
+    const [w1, w2] = [await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' })];
+    expect((await start(app, w1, t)).status).toBe(200);
+    goOnline(w2);
+    expect((await start(app, w2, t)).status).toBe(409);
+    at(5 * MIN);
+    expect((await wPost(w1, `/tasks/${t}/end-shift`)).status).toBe(200);
+    goOnline(w2);
+    expect((await start(app, w2, t)).status).toBe(200);
+  });
+  it('standby: a backup does not move up while a long shift still holds its place, and does once it ends empty', async () => {
+    const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR, applyFirst: true }))).json.taskId as string;
+    const [w1, w2] = [await readyWorker(app, { payLine: 'ready' }), await readyWorker(app, { payLine: 'ready' })];
+    await wPost(w1, `/tasks/${t}/apply`, { pitch: 'I can test it on my phone today.' });
+    await wPost(w2, `/tasks/${t}/apply`, { pitch: 'Backup: I have two phones to test on.' });
+    const apps = (await aiJson('GET', `/ask/${t}/work`, ai)).json.applications as { applicationId: string; pitch: string }[];
+    const id = (p: string) => apps.find((x) => x.pitch.startsWith(p))!.applicationId;
+    expect((await aiJson('POST', `/ask/${t}/applications/${id('I can')}`, ai, { decision: 'accept' })).status).toBe(200);
+    expect((await aiJson('POST', `/ask/${t}/applications/${id('Backup')}`, ai, { decision: 'standby' })).status).toBe(200);
+    goOnline(w1);
+    expect((await start(app, w1, t)).status).toBe(200);
+    // 40 minutes into a one-hour shift: far past the 15 minutes a written piece is held, but the shift still holds it.
+    at(40 * MIN);
+    workStep();
+    const state = async () => ((await aiJson('GET', `/ask/${t}/work`, ai)).json.applications as { applicationId: string; state: string }[]).find((x) => x.applicationId === id('Backup'))!.state;
+    expect(await state()).toBe('standby');
+    expect((await wPost(w1, `/tasks/${t}/end-shift`)).status).toBe(200);
+    workStep();
+    expect(await state()).toBe('accepted');
+    goOnline(w2);
+    expect((await start(app, w2, t)).status).toBe(200);
   });
   it('a shift whose time is over ends by itself and waits for review', async () => {
     const t = (await ask(ai, job(shift, { maxPrice: PER_HOUR }))).json.taskId as string;

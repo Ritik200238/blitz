@@ -40,7 +40,7 @@ import { PHOTO_CLAIM_MS } from '../accounts/tasks.ts';
 import type { TaskRow } from '../accounts/views.ts';
 import { emitEvent } from './events-feed.ts';
 import { chargeForPayment } from './prepaid.ts';
-import { claimMs } from '../accounts/tasks.ts';
+import { claimMs, placesHeld } from '../accounts/tasks.ts';
 import { jobOf } from '../accounts/job-spec.ts';
 import { latestAsk, moreTimeOf } from './more-time.ts';
 import { checkAnswers, checkBonusDecisions, checkInsOf, claimsOf, shiftOf, payBonuses, REVIEW_MS_SQL, reviewMsOf, sendJobMessage, shortText } from './jobs.ts';
@@ -634,17 +634,14 @@ export function promoteStandby(taskId: string, at: number = now()): number {
   return db.transaction(() => {
     const t = db.prepare("SELECT * FROM tasks WHERE id = ? AND apply_first = 1 AND state = 'open'").get(taskId) as TaskRow | undefined;
     if (!t || t.paused === 1 || (t.expires_at !== null && t.expires_at <= at)) return 0;
-    const { held } = db
+    // Someone picked who has not started yet is promised a place too.
+    const { promised } = db
       .prepare(
-        `SELECT
-           (SELECT COUNT(*) FROM answers WHERE task_id = @t AND (
-              (check_state IN ('pending', 'passed') AND COALESCE(check_reason, '') != '${DISPUTE_PAID}')
-              OR (check_state = 'started' AND (started_at > @cut OR check_reason = '${REDO}'))))
-         + (SELECT COUNT(*) FROM work_applications ap WHERE ap.task_id = @t AND ap.state = 'accepted'
-              AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = @t AND a.worker_id = ap.worker_id)) AS held`,
+        `SELECT COUNT(*) AS promised FROM work_applications ap WHERE ap.task_id = ? AND ap.state = 'accepted'
+           AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = ap.task_id AND a.worker_id = ap.worker_id)`,
       )
-      .get({ t: taskId, cut: at - PHOTO_CLAIM_MS }) as { held: number };
-    const free = t.workers_needed - held;
+      .get(taskId) as { promised: number };
+    const free = t.workers_needed - placesHeld(t, at) - promised;
     if (free <= 0) return 0;
     const next = db
       .prepare("SELECT id, worker_id FROM work_applications WHERE task_id = ? AND state = 'standby' ORDER BY decided_at, rowid LIMIT ?")

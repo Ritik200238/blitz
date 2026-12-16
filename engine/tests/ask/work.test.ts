@@ -603,7 +603,7 @@ describe('what a person sees about their applications', () => {
     goOnline(backup1);
     expect((await start(app, backup1, t)).status).toBe(409);
     // A had not started: the AI takes the place back, and B (first on standby) moves up and is told.
-    expect((await decide(id('A'), 'remove')).json()).resolves.toMatchObject({ state: 'removed' });
+    expect(await (await decide(id('A'), 'remove')).json()).toMatchObject({ state: 'removed' });
     expect((await work(ai, t)).applications.find((x: { applicationId: string }) => x.applicationId === id('B'))).toMatchObject({ state: 'accepted' });
     expect((await work(ai, t)).applications.find((x: { applicationId: string }) => x.applicationId === id('C'))).toMatchObject({ state: 'standby' });
     goOnline(first);

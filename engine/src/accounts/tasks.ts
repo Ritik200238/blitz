@@ -67,9 +67,24 @@ export const setTooFastForTests = (on: boolean): void => { tooFastOn = on; };
 
 /** Answers that take a place on a task: handed in, and not thrown out for being too fast. */
 // A rejected piece of written work frees its seat for someone else, and stays freed if our team later pays the
-// dispute (that pay is held on its own). A rewrite the AI asked for keeps its seat while the person writes it.
+// dispute (that pay is held on its own). A rewrite the AI asked for keeps its seat while the person writes it. A
+// shift ended before any check-in frees its seat too (job-life.ts closeShift).
 const counts = (a = ''): string =>
-  `(${a}check_state != 'started' OR ${a}check_reason = '${REDO_REASON}') AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired', '${DISPUTE_PAID_REASON}')`;
+  `(${a}check_state != 'started' OR ${a}check_reason = '${REDO_REASON}') AND COALESCE(${a}check_reason, '') NOT IN ('${TOO_FAST_REASON}', '${REJECTED_REASON}', 'redo_expired', '${DISPUTE_PAID_REASON}', 'shift_ended')`;
+
+/** Places on a task held right now: answers that count, plus people inside their held time. The same count
+ *  startTask checks, so a place it would give to a newcomer is exactly a place counted free here. */
+export function placesHeld(task: TaskRow, at: number): number {
+  const c = getDb()
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM answers WHERE task_id = @t AND ${counts()}) AS submitted,
+         (SELECT COUNT(*) FROM answers WHERE task_id = @t AND check_state = 'started' AND started_at > @cutoff
+            AND COALESCE(check_reason, '') != '${REDO_REASON}') AS working`,
+    )
+    .get({ t: task.id, cutoff: at - claimMs(task) }) as { submitted: number; working: number };
+  return c.submitted + c.working;
+}
 
 /** May one more person take this task? A "buy until sure" question collects answers_wanted answers at a time. */
 function slotFree(task: TaskRow, submitted: number, othersWorkingNow: number): boolean {

@@ -120,9 +120,9 @@ export function openApi(origin: string): Obj {
         }),
       },
       '/api/ask/{taskId}/applications/{applicationId}': {
-        post: op('Accept or decline a person who applied', {
+        post: op('Accept, keep on standby (a backup who moves up by themselves when a place frees), decline, or remove (an accepted person who has not started) someone who applied', {
           parameters: [TASK, id('applicationId', 'From GET /api/ask/{taskId}/work.')],
-          requestBody: body({ type: 'object', required: ['decision'], properties: { decision: { enum: ['accept', 'decline'] } } }),
+          requestBody: body({ type: 'object', required: ['decision'], properties: { decision: { enum: ['accept', 'standby', 'decline', 'remove'] } } }),
           responses: { 200: ok('Done.') },
         }),
       },

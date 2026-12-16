@@ -11,7 +11,7 @@
 //   GET    /api/ask/:id/work                       the pieces written so far and the applications
 //   POST   /api/ask/:id/review                     approve (pays now) | redo (once, with a note) | reject (with a note)
 //   GET    /api/ask/:id/work/:submissionId/photo   the photo sent with a piece, to review it before paying
-//   POST   /api/ask/:id/applications/:appId        accept (they may start) | decline
+//   POST   /api/ask/:id/applications/:appId        accept (they may start) | standby | decline | remove
 //   GET    /api/ask/:id/messages?person=p_...      the chat with one person
 //   POST   /api/ask/:id/messages                   { person, text }
 //

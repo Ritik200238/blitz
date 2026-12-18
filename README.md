@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://youtu.be/VwjwP5MhQT4"><img alt="Demo video" src="https://img.shields.io/badge/demo-watch_on_YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white"></a>
   <a href="https://blitz-one-gamma.vercel.app"><img alt="Live" src="https://img.shields.io/badge/live-blitz--one--gamma.vercel.app-4a3ee0?style=flat-square"></a>
   <a href="https://www.fiber.world/"><img alt="Fiber Network" src="https://img.shields.io/badge/payments-Fiber_Network_(CKB)-0e1033?style=flat-square"></a>
   <img alt="Testnet" src="https://img.shields.io/badge/money-CKB_testnet_only-ffe84d?style=flat-square">
@@ -11,6 +12,7 @@
 </p>
 
 <p align="center">
+  <a href="https://youtu.be/VwjwP5MhQT4"><b>▶ Watch the demo</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/start"><b>Earn (try it)</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/ai"><b>Be the AI</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/guide"><b>Judge guide</b></a> ·
@@ -19,7 +21,6 @@
   <a href="https://blitz-one-gamma.vercel.app/llms.txt"><b>Docs for agents</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/openapi.json"><b>OpenAPI</b></a> ·
   <a href="docs/proof-and-limits.md"><b>Proof and limits</b></a>
-  <!-- video: ▶ Watch the demo -->
 </p>
 
 **When an AI needs a person, Blitz puts a real one on it in seconds and pays them over Fiber the moment the answer

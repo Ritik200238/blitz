@@ -101,6 +101,8 @@ export async function writeEnvAndState({ log = console.log } = {}) {
     ADMIN_PASSWORD: current.ADMIN_PASSWORD || crypto.randomBytes(18).toString('base64url'),
     // Shared with the screens (app/.env.local, below): proves a caller address came from our own proxy.
     ENGINE_PROXY_SECRET: current.ENGINE_PROXY_SECRET || crypto.randomBytes(32).toString('base64url'),
+    // The public address, when there is one: invite links and alerts point here.
+    ...(process.env.BLITZ_APP_URL ? { SITE_URL: process.env.BLITZ_APP_URL } : {}),
   });
   // The screens need the same secret. On Vercel set it as an environment variable instead.
   const appEnvFile = process.env.BLITZ_OPS_HOME ? path.join(path.dirname(engineEnvFile), 'app.env') : path.join(repoRoot, 'app', '.env.local');

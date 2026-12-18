@@ -105,7 +105,38 @@ answers: `npx tsx scripts/simulate-confidence.ts --sweep`.
   Photo collection, In-person, Hourly expert, and Panel vote. Post
   and run them from code, the MCP tools (`post_job` and friends) or the `/ai/jobs` page.
 
+## Your own people, privacy and safety
+
+- **Your own group.** `POST /api/my-people/invites` makes an invite link. Ask with `pool: "mine"` and only the people
+  who accepted it see the question; `"mine_then_crowd"` gives them a head start. An approval ("may I send this
+  refund?") from a real key goes to your group. With no group it is refused unless you write `pool: "crowd"`, so an
+  action you are about to take is never shown to strangers by accident.
+- **Private receipts.** A real key's receipts show anyone else only the amount, time and payment hash, and are left
+  out of the public list. The person paid and whoever asked see them whole. `public: true` opens one; a free test
+  key's crowd questions are public.
+- **What cannot be asked.** One-time codes, passwords, identity documents, account creation for others, paid follows
+  and reviews, money transfers and referrals, watching people, captchas: refused before anyone sees them
+  (`engine/src/flows/screen.ts`). The rules read English only, so people can also report a task; three reports hide it.
+- **Alerts.** A person can be told a task is waiting while the page is closed: browser notification, or a Telegram
+  message if the server has a bot (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_NAME`). The message never carries the
+  question. Pay still arrives only once the page is open. Delivery to a real browser or a real bot: NOT VERIFIED.
+- **Against scripts.** Starting coins go to at most 5 new wallets per address a day, and `COINS_AFTER_CHECKS`
+  (off by default) holds them until a person has passed that many hidden checks. Set it before using real money.
+
 ## What you can do with it
+
+- **Ask from the website.** `/ask`, one step at a time: describe what you need or start from a template, write the
+  question, choose who answers, check it and send. A free test key is made in the browser. You can be told by the
+  browser when the result is in, download your questions as CSV, and share a results page with a link you can switch
+  off. `/examples` shows what comes back.
+- **More than yes or no.** Star rating, pick several, put in order, tap a spot on a picture, and a 5-second test;
+  pictures on the question or on each option; limit by language or country.
+- **Choose a person.** `/people` lists those who switched a public profile on (name, picture, languages, services);
+  ask one of them directly. `/leaderboard` counts paid answers to open questions.
+- **Longer work.** `/jobs` shows open jobs. A job can ask for a voice or screen recording made in the page.
+- **See the work before joining.** `/browse` shows the open tasks, with search and filters.
+- **Phone and dark mode.** A menu and a bottom bar on phones; light and dark.
+- **Terms and privacy** are at `/terms` and `/privacy`.
 
 - **Try being the AI in one press.** On `/ai`, press a ready-made question: the demo AI asks, pays from its own
   wallet and unlocks the answer while you watch. No code and no sign-up. You can then open **Earn** in a second tab,
@@ -233,7 +264,7 @@ cd ../ai && npm install && npm run service                         # the demo AI
 
 ### Checking the code
 
-Install all four folders first (`ops`, `engine`, `app`, `ai`: the engine's tests and type-check also read the `ai/` and `app/` code). Then, in each folder: `npx tsc --noEmit -p .`, and `npx vitest run` in `engine/` and `ai/`. On 11 Dec: engine 882 tests pass, `ai/` 112 pass, all three type-checks are clean (the 10 Dec fresh-clone run: engine 747, `ai/` 83; 2 engine tests are skipped when the Fiber docs folder is not next to the repo).
+Install all four folders first (`ops`, `engine`, `app`, `ai`: the engine's tests and type-check also read the `ai/` and `app/` code). Then, in each folder: `npx tsc --noEmit -p .`, and `npx vitest run` in `engine/` and `ai/`. On 17 Dec: engine 1042 tests pass, `ai/` 138 pass, all three type-checks are clean (2 engine tests are skipped when the Fiber docs folder is not next to the repo). `app/tests/e2e/features.mjs` checks the newer screens in a real browser with testnet payments.
 
 ### Paying in a dollar coin
 

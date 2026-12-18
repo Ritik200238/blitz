@@ -34,8 +34,8 @@ upset customer?), and human taste (which name would you trust?).
 
 **Status, 18 December 2026.** Live at [blitz-one-gamma.vercel.app](https://blitz-one-gamma.vercel.app) on the Fiber
 testnet. **Test money only, nothing here is worth anything yet.** So far <!--f:paid-->598<!--/f--> tasks have been
-paid over Fiber (<!--f:paid-people-->519<!--/f--> to people, <!--f:paid-demo-->79<!--/f--> to our labelled demo
-robot); a person's pay takes <!--f:median-ms-->170<!--/f--> ms in the middle (counted <!--f:facts-date-->2026-12-18<!--/f-->
+paid over Fiber (<!--f:paid-people-->519<!--/f--> into browser wallets, most of them our own test runs; <!--f:paid-demo-->79<!--/f-->
+to our labelled demo robot); a person's pay takes <!--f:median-ms-->170<!--/f--> ms in the middle (counted <!--f:facts-date-->2026-12-18<!--/f-->
 from the [public list of every payment](https://blitz-one-gamma.vercel.app/receipts)). Built from nothing for the
 Fiber Network Product Hackathon; the first commit is 7 December 2026 and the whole history is in this repository.
 
@@ -187,7 +187,7 @@ on <!--f:facts-date-->2026-12-18<!--/f--> by `node ops/readme-facts.mjs`:
 | | |
 |---|---|
 | Tasks paid over Fiber | <!--f:paid-->598<!--/f--> |
-| ... to people | <!--f:paid-people-->519<!--/f--> |
+| ... into browser wallets (most of them our own live test runs, not outside users yet) | <!--f:paid-people-->519<!--/f--> |
 | ... to our demo robot (labelled on every receipt) | <!--f:paid-demo-->79<!--/f--> |
 | A person's pay, middle time | <!--f:median-ms-->170<!--/f--> ms |
 

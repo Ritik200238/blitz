@@ -112,7 +112,7 @@ export function LiveFigures() {
   const shown = t?.totals ?? SAVED_TOTALS;
   const tiles: { big: string; label: string }[] = [
     { big: shown.paid.toLocaleString('en'), label: 'tasks paid over Fiber' },
-    { big: shown.byPeople.toLocaleString('en'), label: 'of them paid to real people' },
+    { big: shown.byPeople.toLocaleString('en'), label: 'into browser wallets, most from our own test runs' },
     { big: `${shown.medianPayMs} ms`, label: 'a person’s pay, middle time' },
     { big: '1,182', label: 'automated tests passing' },
   ];

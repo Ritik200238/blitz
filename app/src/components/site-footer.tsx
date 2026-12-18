@@ -44,6 +44,7 @@ const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
       { href: '/privacy', label: 'Privacy' },
       { href: '/judge', label: 'For judges' },
       { href: '/inside', label: 'Inside view' },
+      { href: 'https://github.com/Ritik200238/blitz', label: 'Code on GitHub' },
     ],
   },
 ];

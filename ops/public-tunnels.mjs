@@ -20,6 +20,7 @@
 // Safety: only these four ports are reachable. Fiber RPC ports (which can move money) stay on 127.0.0.1. The engine
 // still checks keys, passwords and judge codes itself; anyone can reach it straight through its tunnel, as they could
 // through the site.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -176,13 +177,22 @@ if (withVercel) {
   say(`5. Vercel project ${project}`);
   const secret = engineEnv.ENGINE_PROXY_SECRET;
   if (!secret) throw new Error('engine/.env has no ENGINE_PROXY_SECRET: run node write-env.mjs once');
-  const vars = { ENGINE_URL: open.engine.url, MCP_URL: open.mcp.url, ENGINE_PROXY_SECRET: secret };
+  // NEXT_PUBLIC_PAY_COIN: the browser wallet's token list is built from it. Without it a wallet refuses a pay line
+  // in the token ("Invalid UDT type script") and no worker can be paid.
+  const coin = readEnv(path.join(repoRoot, 'app', '.env.local')).NEXT_PUBLIC_PAY_COIN || engineEnv.PAY_COIN;
+  if (!coin) throw new Error('no pay coin found in app/.env.local: run node write-env.mjs once');
+  const vars = { ENGINE_URL: open.engine.url, MCP_URL: open.mcp.url, ENGINE_PROXY_SECRET: secret, NEXT_PUBLIC_PAY_COIN: coin };
+  const previous = readEnv(opsEnvFile).VERCEL_SYNCED;
+  // What was last sent, as a hash (the secret is not written down a second time).
+  const synced = crypto.createHash('sha256').update(JSON.stringify(vars)).digest('hex').slice(0, 16);
   for (const [k, v] of Object.entries(vars)) {
     // The value goes in on stdin, never on the command line (where other programs on this machine could read it).
     vercel(['env', 'add', k, 'production', '--force', '--yes', '--project', project, ...(k === 'ENGINE_PROXY_SECRET' ? ['--sensitive'] : [])], v);
     say(`  ${k} set`);
   }
-  if (changed || process.argv.includes('--rebuild')) {
+  upsertEnv(opsEnvFile, { VERCEL_SYNCED: synced });
+  // Settings are read when the site is built, so a change of any of them needs a rebuild.
+  if (changed || previous !== synced || process.argv.includes('--rebuild')) {
     // The addresses are read when the site is built (next.config.mjs rewrites), so the live site is rebuilt.
     // Rebuilt from its GitHub source, never uploaded from this folder: this folder holds node keys and .env files.
     const list = vercel(['api', `/v6/deployments?projectId=${encodeURIComponent(project)}&target=production&state=READY&limit=1`]);

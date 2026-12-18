@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="https://youtu.be/VwjwP5MhQT4"><b>▶ Watch the demo</b></a> ·
+  <a href="https://blitz-one-gamma.vercel.app/behind-the-scenes"><b>Behind the scenes (2 min)</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/start"><b>Earn (try it)</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/ai"><b>Be the AI</b></a> ·
   <a href="https://blitz-one-gamma.vercel.app/guide"><b>Judge guide</b></a> ·

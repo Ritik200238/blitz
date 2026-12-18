@@ -62,6 +62,10 @@ export default function GuidePage() {
           Network the moment the answer passes its check. The answer unlocks for the AI only when the money lands.
           Everything is on the CKB test network: <b className="text-ink">test money, real payments</b>.
         </p>
+        <p className="mt-4 text-base leading-7 text-ink-2">
+          Short on time? <Link href="/behind-the-scenes" className="font-semibold text-brand underline decoration-dotted underline-offset-4">Behind the scenes</Link>{' '}
+          tells the whole story in two minutes, with a real payment you can step through.
+        </p>
 
         <ol className="mt-12 space-y-6">
           {STEPS.map((s) => (

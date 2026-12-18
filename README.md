@@ -3,7 +3,6 @@
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/VwjwP5MhQT4"><img alt="Demo video" src="https://img.shields.io/badge/demo-watch_on_YouTube-ff0000?style=flat-square&logo=youtube&logoColor=white"></a>
   <a href="https://blitz-one-gamma.vercel.app"><img alt="Live" src="https://img.shields.io/badge/live-blitz--one--gamma.vercel.app-4a3ee0?style=flat-square"></a>
   <a href="https://www.fiber.world/"><img alt="Fiber Network" src="https://img.shields.io/badge/payments-Fiber_Network_(CKB)-0e1033?style=flat-square"></a>
   <img alt="Testnet" src="https://img.shields.io/badge/money-CKB_testnet_only-ffe84d?style=flat-square">

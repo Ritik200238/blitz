@@ -91,6 +91,8 @@ describe('sign-offs', () => {
     answerType: 'yes_no',
     maxPrice: YES,
     purpose: 'signoff',
+    // This key has no people of its own, so it says strangers may decide (accounts/group.ts).
+    pool: 'crowd',
   };
 
   it('uses the default deadline, and the worker sees purpose and the end time', async () => {

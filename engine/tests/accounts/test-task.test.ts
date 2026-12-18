@@ -50,7 +50,7 @@ describe('GET /api/worker/test', () => {
     const text = await res.text();
     const t = JSON.parse(text) as TestGetRes;
     for (const q of t.questions) {
-      expect(Object.keys(q).sort()).toEqual(['answerType', 'applied', 'applyFirst', 'askReason', 'context', 'estSeconds', 'expiresAt', 'fromAi', 'hourlyUsd', 'id', 'job', 'language', 'level', 'near', 'optionLinks', 'options', 'panel', 'photo', 'picked', 'price', 'purpose', 'question', 'workersNeeded']);
+      expect(Object.keys(q).sort()).toEqual(['answerType', 'applied', 'applyFirst', 'askReason', 'context', 'estSeconds', 'expiresAt', 'format', 'fromAi', 'glance', 'hourlyUsd', 'id', 'image', 'job', 'language', 'level', 'near', 'optionImages', 'optionLinks', 'options', 'panel', 'photo', 'picked', 'price', 'purpose', 'question', 'workersNeeded']);
     }
     expect(text).not.toMatch(/"(answer|known|kind|use|result|ai_guess|aiGuess)"/);
   });

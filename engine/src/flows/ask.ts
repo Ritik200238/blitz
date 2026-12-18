@@ -6,6 +6,10 @@
 // "The database is the meeting point"). The only payments it changes are payer = 'ai' rows: to record a
 // proof the AI sent, and to hand our server the pay of an answer the AI no longer waits for.
 import { noteBalance, rearmBalance } from './low-balance.ts';
+import { requireAllowed } from './screen.ts';
+import { memberIds } from '../accounts/group.ts';
+import { requireOwnImages } from './images.ts';
+import { isCountry } from '../accounts/profile.ts';
 import { requireWithinLimits } from './limits.ts';
 import { PAY, payLineMost } from '../coin.ts';
 import path from 'node:path';
@@ -13,7 +17,12 @@ import { fileURLToPath } from 'node:url';
 import { HTTPException } from 'hono/http-exception';
 import {
   apiError,
+  ASK_POOLS,
+  ANSWER_FORMATS,
+  type AnswerFormat,
   CONFIDENCE_RULES,
+  POOL_RULES,
+  type AskPool,
   LANGUAGE_CODES,
   NEAR_RULES,
   PANEL_RULES,
@@ -76,7 +85,7 @@ export const ASK_LIMITS = {
 } as const;
 
 const ANSWER_TYPES: readonly AnswerType[] = ['yes_no', 'choice', 'number'];
-const ASK_FIELDS = new Set(['panel', 'stopWhenClear', 'optionLinks', 'askReason', 'question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst', 'job']);
+const ASK_FIELDS = new Set(['panel', 'stopWhenClear', 'optionLinks', 'askReason', 'question', 'context', 'answerType', 'options', 'maxPrice', 'workers', 'guess', 'coin', 'language', 'purpose', 'deadlineSeconds', 'photo', 'near', 'needConfidence', 'maxBudget', 'idempotencyKey', 'dryRun', 'only', 'applyFirst', 'job', 'pool', 'crowdAfterSeconds', 'public', 'format', 'image', 'optionImages', 'glance', 'country']);
 
 /** One row of `tasks`, as this part reads it. */
 export interface AskTaskRow {
@@ -186,6 +195,17 @@ export interface AskInput {
   /** A panel vote: every vote is paid; it may stop once the winner cannot change. */
   panel: boolean;
   stopWhenClear: boolean;
+  format: AnswerFormat | null;
+  image: string | null;
+  optionImages: (string | null)[] | null;
+  glance: boolean;
+  country: string | null;
+  /** Who may answer; null: left out (createAsk decides). */
+  pool: AskPool | null;
+  /** mine_then_crowd: seconds before everyone may answer. */
+  crowdAfterSeconds: number | null;
+  /** Whether the public receipt shows the question and answer; null: left out. */
+  isPublic: boolean | null;
 }
 
 /**
@@ -245,8 +265,13 @@ export function parseAskReq(body: unknown): AskInput {
   }
   const answerType = b.answerType as AnswerType;
 
+  if (b.format !== undefined && !(ANSWER_FORMATS.includes(b.format as AnswerFormat) && answerType === 'number' && b.panel === true)) {
+    fail(400, 'bad_format', `format is ${ANSWER_FORMATS.join(', ')}, with answerType number and panel: true.`);
+  }
+  const format = (b.format as AnswerFormat | undefined) ?? null;
+  const ordered = format === 'multi' || format === 'rank';
   let options: string[] | null = null;
-  if (answerType === 'choice') {
+  if (answerType === 'choice' || ordered) {
     if (!Array.isArray(b.options)) fail(400, 'bad_options', 'A choice question needs options.');
     const raw = b.options as unknown[];
     if (raw.length < ASK_LIMITS.optionsMin || raw.length > ASK_LIMITS.optionsMax) {
@@ -262,7 +287,7 @@ export function parseAskReq(body: unknown): AskInput {
     // Two options that read the same would make the answer (an option number) meaningless.
     if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) fail(400, 'bad_options', 'Options must be different from each other.');
   } else if (b.options !== undefined) {
-    fail(400, 'bad_options', 'Only a choice question can have options.');
+    fail(400, 'bad_options', 'Only a choice question, or a multi or rank panel, can have options.');
   }
 
   if (typeof b.maxPrice !== 'number' || !Number.isSafeInteger(b.maxPrice) || b.maxPrice <= 0) {
@@ -287,7 +312,10 @@ export function parseAskReq(body: unknown): AskInput {
     if (b.guess !== undefined) fail(400, 'bad_guess', 'A written task takes no guess.');
   } else if (b.panel === true) {
     // A panel vote: as many people as the AI wants opinions from, each paid.
-    const { min, max } = PANEL_RULES.people;
+    // People you chose (your team, or one person) may be a vote of one; strangers are asked at least two.
+    const chosen = b.only !== undefined || b.pool === 'mine';
+    const { max } = PANEL_RULES.people;
+    const min = chosen ? 1 : PANEL_RULES.people.min;
     if (b.workers !== undefined && (typeof b.workers !== 'number' || !Number.isSafeInteger(b.workers) || b.workers < min || b.workers > max)) {
       fail(400, 'bad_workers', `A panel vote takes ${min} to ${max} people.`);
     }
@@ -425,18 +453,69 @@ export function parseAskReq(body: unknown): AskInput {
     const links = (b.optionLinks as unknown[]).map((l, i) => panelLink(l, i));
     if (links.some((l) => l !== null)) optionLinks = links;
   }
-  if (b.askReason !== undefined && (typeof b.askReason !== 'boolean' || (b.askReason && answerType !== 'choice'))) {
+  if (b.askReason !== undefined && (typeof b.askReason !== 'boolean' || (b.askReason && answerType !== 'choice' && format === null))) {
     fail(400, 'bad_ask_reason', 'askReason is true or false, and only for a choice question.');
   }
   const askReason = b.askReason === true;
-  if (b.panel !== undefined && (typeof b.panel !== 'boolean' || (b.panel && answerType !== 'choice'))) fail(400, 'bad_panel', 'panel is true or false, and only for a choice question.');
+  if (b.panel !== undefined && (typeof b.panel !== 'boolean' || (b.panel && answerType !== 'choice' && format === null))) fail(400, 'bad_panel', 'panel is true or false, and only for a choice question or an opinion format.');
   const panel = b.panel === true;
   if (panel && needConfidence !== null) fail(400, 'bad_panel', 'A panel vote has no right answer, so it cannot be "sure": use stopWhenClear instead of needConfidence.');
   if (panel && b.guess !== undefined) fail(400, 'bad_panel', 'A panel vote takes no guess: there is no right answer.');
-  if (b.stopWhenClear !== undefined && (typeof b.stopWhenClear !== 'boolean' || (b.stopWhenClear && !panel))) fail(400, 'bad_panel', 'stopWhenClear is true or false, and only with panel.');
+  if (b.stopWhenClear !== undefined && (typeof b.stopWhenClear !== 'boolean' || (b.stopWhenClear && (!panel || format !== null)))) fail(400, 'bad_panel', 'stopWhenClear is true or false, and only with a choice panel.');
   const stopWhenClear = b.stopWhenClear === true;
 
-  return { question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo: jobPhoto, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst: jobApply, dryRun: b.dryRun === true, job, optionLinks, askReason, panel, stopWhenClear };
+  if (b.pool !== undefined && !ASK_POOLS.includes(b.pool as AskPool)) fail(400, 'bad_pool', `pool must be ${ASK_POOLS.join(', ')}.`);
+  const pool = (b.pool as AskPool | undefined) ?? null;
+  if (pool !== null && pool !== 'crowd' && only !== null) fail(400, 'bad_pool', 'only already names the people: leave pool out, or use one of the two.');
+  let crowdAfterSeconds: number | null = null;
+  if (b.crowdAfterSeconds !== undefined) {
+    const { min, max } = POOL_RULES.crowdAfterSeconds;
+    const d = b.crowdAfterSeconds;
+    if (pool !== 'mine_then_crowd' || typeof d !== 'number' || !Number.isSafeInteger(d) || d < min || d > max) {
+      fail(400, 'bad_pool', `crowdAfterSeconds goes with pool mine_then_crowd: a whole number from ${min} to ${max}.`);
+    }
+    crowdAfterSeconds = d as number;
+  }
+  if (b.image !== undefined && typeof b.image !== 'string') fail(400, 'bad_image', 'image is the id of an uploaded picture.');
+  const image = (b.image as string | undefined) ?? null;
+  let optionImages: (string | null)[] | null = null;
+  if (b.optionImages !== undefined) {
+    const list = b.optionImages;
+    if (!options || !Array.isArray(list) || list.length !== options.length || !list.every((x) => x === null || typeof x === 'string')) {
+      fail(400, 'bad_image', 'optionImages has one entry per option: a picture id, or null.');
+    }
+    if ((list as (string | null)[]).some(Boolean)) optionImages = list as (string | null)[];
+  }
+  if (b.glance !== undefined && typeof b.glance !== 'boolean') fail(400, 'bad_image', 'glance is true or false.');
+  const glance = b.glance === true;
+  if (glance && !(panel && answerType === 'choice' && image)) fail(400, 'bad_image', 'glance is for a choice panel with a picture.');
+  if (format === 'tap' && !image) fail(400, 'bad_image', 'A tap question needs a picture to tap on.');
+  let country: string | null = null;
+  if (b.country !== undefined) {
+    if (typeof b.country !== 'string' || !isCountry(b.country)) fail(400, 'bad_country', 'country is a two-letter code, for example "BR".');
+    country = b.country as string;
+  }
+  if (b.public !== undefined && typeof b.public !== 'boolean') fail(400, 'bad_public', 'public must be true or false.');
+  const isPublic = (b.public as boolean | undefined) ?? null;
+
+  // What people are asked to do, and what they are asked to judge (flows/screen.ts).
+  requireAllowed(
+    [
+      question,
+      // A written task's context is its brief (a booking's note too): it is what the person is asked to do.
+      isText ? context : null,
+      ...(job?.applyQuestions ?? []).flatMap((q) => [q.label, ...(q.options ?? [])]),
+      ...(job?.proof?.checklist ?? []).map((s) => s.title),
+      ...(job?.proof?.questions ?? []).flatMap((q) => [q.label, ...(q.options ?? [])]),
+      ...(job?.bonuses ?? []).flatMap((x) => [x.title, x.condition]),
+      ...Object.values(job?.messages ?? {}),
+    ],
+    [isText ? null : context, ...(options ?? []), job?.privateContext],
+    // yes/no and a choice cannot hand a secret back; a number, written work and a photo can.
+    { answerCarries: isText || answerType === 'number' || jobPhoto },
+  );
+
+  return { format, image, optionImages, glance, country, pool, crowdAfterSeconds, isPublic, question, context, answerType, options, maxPrice, workers, guess, language, purpose, ttlMs, deadlineSet: b.deadlineSeconds !== undefined, photo: jobPhoto, near, needConfidence, maxBudget, idempotencyKey, only, applyFirst: jobApply, dryRun: b.dryRun === true, job, optionLinks, askReason, panel, stopWhenClear };
 }
 
 /** How long a free test key's "buy until sure" question waits for people by default (createAsk): as on /ai. */
@@ -480,7 +559,7 @@ export function openAskCount(aiClientId: string): number {
  * How many people a question takes, and what that costs. A "buy until sure" question starts with the fewest
  * people that could be enough (`workers`) and may go up to `maxWorkers`, which its budget sets.
  */
-export function planAsk(input: AskInput): { price: number; fee: number; workers: number; maxWorkers: number; confidence: boolean } {
+export function planAsk(input: AskInput, peopleCap = Infinity): { price: number; fee: number; workers: number; maxWorkers: number; confidence: boolean } {
   if (input.answerType === 'text') {
     // Written work: the AI sets the pay, from our least up to WORK_RULES.maxTimesMinimum times it.
     // A job paid by the hour has its own least: our written-task rate for a whole hour (JOB_RULES.hourlyLeastTimesText).
@@ -501,7 +580,7 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
   }
   const budget = input.maxBudget ?? input.maxPrice * CONFIDENCE_RULES.maxWorkers + fee * CONFIDENCE_RULES.maxWorkers;
   // Asking chosen people: never more than were chosen.
-  const cap = Math.min(CONFIDENCE_RULES.maxWorkers, input.only?.length ?? Infinity);
+  const cap = Math.min(CONFIDENCE_RULES.maxWorkers, input.only?.length ?? Infinity, peopleCap);
   const maxWorkers = Math.min(cap, Math.floor(budget / (price + fee)));
   if (maxWorkers < 1) {
     throw new HTTPException(422, {
@@ -520,8 +599,10 @@ export function planAsk(input: AskInput): { price: number; fee: number; workers:
 export const jobHold = (price: number, workers: number, job: JobSpec): number => workers * mostCostPerPerson(price, job, feeFor);
 
 /** dryRun: what the question would cost and how long it usually takes. Nothing is stored. */
-export function previewAsk(input: AskInput, demoAi = false): AskPreviewRes {
+export function previewAsk(input: AskInput, demoAi = false, aiClientId: string | null = null): AskPreviewRes {
   const plan = planAsk(input);
+  // Who the count is about: the people named, or the account's own people when only they may answer.
+  const audience = input.only ? workersForHandles(input.only) : input.pool === 'mine' && aiClientId ? memberIds(aiClientId) : null;
   const each = plan.price + plan.fee;
   if (input.job) {
     // A job holds everything it can pay; the least is its base pay for every place (bonuses and expenses unused).
@@ -536,7 +617,7 @@ export function previewAsk(input: AskInput, demoAi = false): AskPreviewRes {
       maxWorkers: plan.maxWorkers,
       minCost: input.workers * (base + feeFor(base)),
       maxCost: held,
-      estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null, demoAi }),
+      estimate: askEstimate(input.answerType, now(), { country: input.country, language: input.language, photo: input.photo, near: input.near, only: audience, demoAi: demoAi && !input.format && !input.image }),
       job: { mostPerPerson: mostPerPerson(plan.price, input.job), held },
     };
   }
@@ -551,8 +632,33 @@ export function previewAsk(input: AskInput, demoAi = false): AskPreviewRes {
     // Only answers that agree are paid, and a plain question stops at its first majority: a 3-person question may
     // ask 5 people but never pays more than 3 (contract.ts mostPaidFor). The same number the balance must cover.
     maxCost: each * (plan.confidence || input.answerType === 'text' ? plan.maxWorkers : input.panel ? input.workers : mostPaidFor(input.workers, input.answerType)),
-    estimate: askEstimate(input.answerType, now(), { language: input.language, photo: input.photo, near: input.near, only: input.only ? workersForHandles(input.only) : null, demoAi }),
+    estimate: askEstimate(input.answerType, now(), { country: input.country, language: input.language, photo: input.photo, near: input.near, only: audience, demoAi: demoAi && !input.format && !input.image }),
   };
+}
+
+/**
+ * Who a question goes to. Left out, a sign-off goes to the account's own people; a key with none must say "crowd"
+ * to show an action it is about to take to strangers (free test keys are only trying things out).
+ */
+export function poolFor(aiClientId: string, input: AskInput, freeKey: boolean): { pool: AskPool; mine: string[] } {
+  const mine = memberIds(aiClientId);
+  let pool = input.pool;
+  if (pool === null) {
+    if (input.purpose !== 'signoff' || input.only !== null) pool = 'crowd';
+    else if (mine.length > 0) pool = 'mine';
+    else if (freeKey) pool = 'crowd';
+    else fail(422, 'signoff_needs_pool', 'A sign-off shows strangers what you are about to do. Invite your people (POST /api/my-people/invites), or send pool: "crowd".');
+  }
+  if (pool !== 'crowd') {
+    // Applications are open to anyone, which would show your group's question to strangers.
+    if (input.applyFirst) fail(400, 'bad_pool', 'applyFirst (and application questions) go with pool crowd: your own people start straight away.');
+    if (mine.length === 0) fail(422, 'no_people', 'Nobody has joined your group yet. Invite people with POST /api/my-people/invites.');
+    // More places than people who could ever fill them would leave the question waiting for nothing.
+    if (pool === 'mine' && input.needConfidence === null && input.workers > mine.length) {
+      fail(422, 'no_people', `Your group has ${mine.length} ${mine.length === 1 ? 'person' : 'people'}, and this asks for ${input.workers}.`);
+    }
+  }
+  return { pool: pool!, mine };
 }
 
 /** The reply of the call that first asked with this key, marked as a repeat. */
@@ -568,6 +674,7 @@ function repeatOf(aiClientId: string, key: string): AskRes | null {
     coin: t.coin as AskRes['coin'],
     ...(t.prepaid === 1 ? { prepaid: true as const } : {}),
     ...(t.need_confidence === null ? {} : { needConfidence: t.need_confidence, maxWorkers: t.max_workers ?? 1 }),
+    ...((t as unknown as { pool: AskPool | null }).pool ? { pool: (t as unknown as { pool: AskPool }).pool } : {}),
     fee: t.fee,
     repeat: true,
   };
@@ -579,22 +686,32 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
     const again = repeatOf(aiClientId, input.idempotencyKey);
     if (again) return again;
   }
-  const plan = planAsk(input);
-  const { price, fee } = plan;
-  if (openAskCount(aiClientId) >= ASK_LIMITS.maxOpenPerClient) {
-    fail(429, 'too_many_open', `You already have ${ASK_LIMITS.maxOpenPerClient} questions waiting. Let some finish first.`);
-  }
-  const id = newId('t');
-  const at = now();
   const db = getDb();
   // A free test key's "buy until sure" question waits 3 minutes for people unless it says otherwise, as on our
   // /ai page. Often only our demo robot is there to answer it, and its one low-weight answer can never reach the
   // target alone: the AI should get the best answer with its real confidence, not wait half an hour for it.
   const freeKey = (db.prepare('SELECT is_demo FROM ai_clients WHERE id = ?').get(aiClientId) as { is_demo: number } | undefined)?.is_demo === 1;
+  const { pool, mine } = poolFor(aiClientId, input, freeKey);
+  const plan = planAsk(input, pool === 'mine' ? mine.length : Infinity);
+  const { price, fee } = plan;
+  if (openAskCount(aiClientId) >= ASK_LIMITS.maxOpenPerClient) {
+    fail(429, 'too_many_open', `You already have ${ASK_LIMITS.maxOpenPerClient} questions waiting. Let some finish first.`);
+  }
+  requireOwnImages(aiClientId, [input.image, ...(input.optionImages ?? [])]);
+  const id = newId('t');
+  const at = now();
   const ttlMs = plan.confidence && !input.deadlineSet && freeKey ? FREE_KEY_SURE_WAIT_S * 1000 : input.ttlMs;
   const prepaid = isPrepaid(aiClientId);
-  const invited = input.only ? workersForHandles(input.only) : null;
-  if (invited?.some((id) => isBlockedBy(aiClientId, id))) fail(422, 'blocked_person', 'You blocked one of these people. Unblock them first (PUT /api/people/<id>/mark), or leave them out.');
+  const invited = input.only ? workersForHandles(input.only) : pool === 'crowd' ? null : mine;
+  let crowdAt: number | null = null;
+  if (pool === 'mine_then_crowd') {
+    // Never so late that strangers get no time to answer.
+    const wait = Math.min((input.crowdAfterSeconds ?? POOL_RULES.crowdAfterSeconds.default) * 1000, Math.floor(ttlMs / 2));
+    crowdAt = at + wait;
+  }
+  // Chosen people only: nobody else sees it, on the public pages either.
+  const hidden = !(input.isPublic ?? (freeKey && pool === 'crowd' && input.only === null));
+  if (input.only && invited?.some((id) => isBlockedBy(aiClientId, id))) fail(422, 'blocked_person', 'You blocked one of these people. Unblock them first (PUT /api/people/<id>/mark), or leave them out.');
   // Written work is read before it is paid: only a prepaid balance can hold the pay while the AI reads.
   // A panel vote pays each vote as it comes in, which only a prepaid balance can do.
   if (input.panel && !prepaid) fail(409, 'not_prepaid', 'A panel vote pays every vote as it comes in, from a prepaid balance. Use a prepaid key.');
@@ -637,6 +754,12 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
       input.idempotencyKey,
       fee,
     );
+  db.prepare('UPDATE tasks SET private = ?, crowd_at = ?, pool = ? WHERE id = ?').run(hidden ? 1 : 0, crowdAt, pool === 'crowd' ? null : pool, id);
+  if (input.format || input.image || input.optionImages || input.country) {
+    db.prepare('UPDATE tasks SET format = ?, image = ?, option_images = ?, glance = ?, country = ? WHERE id = ?').run(
+      input.format, input.image, input.optionImages ? JSON.stringify(input.optionImages) : null, input.glance ? 1 : 0, input.country, id,
+    );
+  }
   if (input.applyFirst) db.prepare('UPDATE tasks SET apply_first = 1 WHERE id = ?').run(id);
   if (input.optionLinks || input.askReason || input.panel) {
     db.prepare('UPDATE tasks SET option_links = ?, ask_reason = ?, panel = ?, stop_when_clear = ? WHERE id = ?').run(
@@ -648,7 +771,7 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
     );
   }
   if (input.job) db.prepare('UPDATE tasks SET job = ?, claim_ms = ?, hold_total = ? WHERE id = ?').run(JSON.stringify(input.job), claimMsOf(input.job), hold, id);
-  if (invited) {
+  if (invited && pool === 'crowd') {
     const invite = db.prepare('INSERT OR IGNORE INTO task_invites (task_id, worker_id) VALUES (?, ?)');
     for (const w of invited) invite.run(id, w);
   }
@@ -661,7 +784,8 @@ export function createAsk(aiClientId: string, input: AskInput): AskRes {
     workers: plan.workers,
     coin: PAY.id,
     ...(prepaid ? { prepaid: true as const } : {}),
-    estimate: askEstimate(input.answerType, at, { language: input.language, photo: input.photo, near: input.near, only: invited, demoAi: freeKey }),
+    estimate: askEstimate(input.answerType, at, { country: input.country, language: input.language, photo: input.photo, near: input.near, only: pool === 'mine_then_crowd' ? null : invited, demoAi: freeKey && !input.format && !input.image }),
+    ...(pool === 'crowd' ? {} : { pool }),
     ...(plan.confidence ? { needConfidence: input.needConfidence!, maxWorkers: plan.maxWorkers } : {}),
     fee,
   };
@@ -905,7 +1029,7 @@ function settledStatus(taskId: string): AskStatus {
   const task = getDb().prepare('SELECT prepaid FROM tasks WHERE id = ?').get(taskId) as { prepaid: number } | undefined;
   if (task?.prepaid === 1) {
     const done = prepaidAnswers(taskId);
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, ...reasonsOf(taskId, done.receipts), prepaid: true, ...confidenceOf(taskId), ...feeOf(taskId) } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, demo: done.demo, ...reasonsOf(taskId, done.receipts), prepaid: true, ...confidenceOf(taskId), ...feeOf(taskId) } };
   }
   // What it paid in all, as on a prepaid question: the prices and the fee our hub took to forward them.
   const paid = paymentsOf(taskId).filter((p) => p.state === 'paid');
@@ -983,7 +1107,7 @@ function prepaidStatus(task: AskTaskRow): AskStatus {
         .run(now(), task.id);
       if (moved.changes > 0) logEvent('ask.settled', { taskId: task.id }, { aiClientId: task.ai_client_id, prepaid: true, charged: done.charged });
     }
-    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, ...reasonsOf(task.id, done.receipts), prepaid: true, ...confidenceOf(task.id), ...feeOf(task.id) } };
+    return { http: 200, body: { status: 'settled', paid: done.charged, receipts: done.receipts, answers: done.values, photos: done.photos, distances: done.distances, demo: done.demo, ...reasonsOf(task.id, done.receipts), prepaid: true, ...confidenceOf(task.id), ...feeOf(task.id) } };
   }
   if (now() >= (task.expires_at ?? task.created_at + ASK_LIMITS.ttlMs)) {
     if (settleChargedPrepaid(task)) return settledStatus(task.id);

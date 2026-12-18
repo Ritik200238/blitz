@@ -328,6 +328,7 @@ describe('GET /api/config (public)', () => {
       usdPerCkb: config.USD_PER_CKB,
       paused: false,
       textTasks: false,
+      draft: false,
     });
     expect(text).not.toContain('very-secret');
   });

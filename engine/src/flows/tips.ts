@@ -5,6 +5,7 @@
 // special case. Prepaid keys only for now: the tip comes off the balance and our hub pays the person. An AI that
 // pays from its own node gets a clear 409 (NOT built yet: it would need a second invoice round for one answer).
 import { noteBalance, rearmBalance } from './low-balance.ts';
+import { requireAllowed } from './screen.ts';
 import { requireWithinLimits } from './limits.ts';
 import { TIP_NOTE_MAX_CHARS, type TipRes } from '../contract.ts';
 import { shortText } from './jobs.ts';
@@ -24,6 +25,7 @@ export function tipAnswer(aiClientId: string, taskId: string, body: Record<strin
   const { receiptId, amount } = body;
   for (const k of Object.keys(body)) if (!['receiptId', 'amount', 'note'].includes(k)) fail(400, 'unknown_field', `"${k.slice(0, 40)}" is not part of a tip.`);
   const note = shortText(body.note, TIP_NOTE_MAX_CHARS, 'note', 'bad_note', true) ?? null;
+  requireAllowed([note]);
   if (typeof receiptId !== 'string') return fail(400, 'bad_receipt', 'Send receiptId: one of the receipts of this question.');
   const db = getDb();
   const paid = db
@@ -57,6 +59,8 @@ export function tipAnswer(aiClientId: string, taskId: string, body: Record<strin
       `INSERT INTO tasks (id, kind, question, context, answer_type, price, workers_needed, ai_client_id, state, created_at, coin, prepaid, fee, notified_state)
        VALUES (?, 'tip', 'A tip from the AI', ?, 'yes_no', ?, 1, ?, 'answered', ?, ?, 1, ?, 'settled')`,
     ).run(id, note, amount, aiClientId, at, PAY.id, fee);
+    // A tip on a private question is as private as the question.
+    db.prepare('UPDATE tasks SET private = COALESCE((SELECT private FROM tasks WHERE id = ?), 1) WHERE id = ?').run(taskId, id);
     db.prepare(
       "INSERT INTO answers (id, task_id, worker_id, value, check_state, check_reason, started_at, submitted_at, duration_ms) VALUES (?, ?, ?, 'true', 'passed', 'tip', ?, ?, 0)",
     ).run(answerId, id, paid.worker_id, at, at);

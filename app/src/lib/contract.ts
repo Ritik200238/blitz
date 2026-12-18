@@ -232,6 +232,8 @@ export interface JobProof {
   photos?: { min: number; max: number };
   /** A link (for example to a screen recording). */
   link?: boolean;
+  /** A recording made in the page: the person's voice, or their screen. */
+  recording?: 'audio' | 'screen';
   /** Steps the person ticks off, each with an optional note. */
   checklist?: { id: string; title: string }[];
   questions?: JobQuestion[];
@@ -272,6 +274,8 @@ export interface JobView {
 export type JobAnswers = Record<string, string | boolean | number>;
 /** What a person sends with a job's work, besides the text. */
 export interface JobProofReq {
+  /** From POST /api/worker/tasks/:id/media. */
+  recordingId?: string;
   photoIds?: string[];
   link?: string;
   /** Checklist step id -> done, with an optional note. */
@@ -410,6 +414,179 @@ export const NEAR_RULES = {
   roundM: 100,
 } as const;
 export interface NearPlace { lat: number; lng: number; radiusM: number }
+
+// ---- Who sees a question: everyone, or the asker's own people (accounts/group.ts) ----
+/**
+ * crowd: anyone who fits. mine: only people who joined this account with an invite link. mine_then_crowd: they get
+ * it first, and after crowdAfterSeconds everyone who fits can answer too.
+ */
+export type AskPool = 'crowd' | 'mine' | 'mine_then_crowd';
+export const ASK_POOLS: readonly AskPool[] = ['crowd', 'mine', 'mine_then_crowd'];
+export const POOL_RULES = {
+  /** mine_then_crowd: how long the asker's own people have it to themselves. */
+  crowdAfterSeconds: { min: 30, max: 1800, default: 120 },
+  /** People one account can have. */
+  maxPeople: 200,
+  /** How long an invite link works, and how many people one link can bring. */
+  inviteDays: 14,
+  maxUses: 200,
+  /** Open invite links an account can have at once. */
+  maxOpenInvites: 10,
+} as const;
+// ---- Alerts: a task is waiting and you are not on the page (flows/alerts.ts) ----
+export const ALERT_RULES = {
+  /** One person is told at most this often, and this many times a day. */
+  everyMs: 10 * 60_000,
+  perDay: 12,
+  /** People told about one question: this many per place, and never fewer than atLeast. */
+  perPlace: 5,
+  atLeast: 10,
+  devices: 4,
+  telegramCodeMs: 15 * 60_000,
+  telegramPollSeconds: 25,
+} as const;
+/** GET /api/worker/alerts. pushKey: what the browser subscribes with. */
+export interface AlertsRes { pushKey: string; pushDevices: number; telegram: { available: boolean; linked: boolean } }
+
+// ---- Opinion formats: a panel where each answer is one number (flows/formats). No right answer, every one paid. ----
+/**
+ * rating: 1 to 5 stars. multi: which options apply (a bit per option, value 1 = the first). rank: the options in
+ * order of preference (the place of that order among all orders). tap: a point on a picture (x and y in thousandths,
+ * x * 1000 + y). A glance (see a picture for a few seconds, then pick) is a choice panel with glance set.
+ */
+export type AnswerFormat = 'rating' | 'multi' | 'rank' | 'tap';
+export const ANSWER_FORMATS: readonly AnswerFormat[] = ['rating', 'multi', 'rank', 'tap'];
+export const FORMAT_RULES = {
+  stars: 5,
+  /** A glance: the picture is shown this long, then taken away. */
+  glanceSeconds: 5,
+  /** Pictures an asker uploads for a question. */
+  imageMaxBytes: 1_500_000,
+  imageMaxSide: 2000,
+  imagesPerKey: 200,
+  imageKeepDays: 30,
+} as const;
+
+const factorial = (n: number): number => (n <= 1 ? 1 : n * factorial(n - 1));
+/** The order (option indexes, best first) as a number, and back. */
+export function rankCode(order: readonly number[]): number {
+  const left = order.map((_, i) => i);
+  let code = 0;
+  order.forEach((option, place) => {
+    const at = left.indexOf(option);
+    code += at * factorial(order.length - 1 - place);
+    left.splice(at, 1);
+  });
+  return code;
+}
+export function rankOrder(code: number, options: number): number[] {
+  const left = Array.from({ length: options }, (_, i) => i);
+  const order: number[] = [];
+  let rest = code;
+  for (let place = 0; place < options; place++) {
+    const f = factorial(options - 1 - place);
+    order.push(...left.splice(Math.floor(rest / f), 1));
+    rest %= f;
+  }
+  return order;
+}
+export const multiCode = (chosen: readonly number[]): number => chosen.reduce((m, i) => m | (1 << i), 0);
+export const multiChosen = (code: number, options: number): number[] => Array.from({ length: options }, (_, i) => i).filter((i) => (code & (1 << i)) !== 0);
+export const tapCode = (x: number, y: number): number => Math.min(999, Math.max(0, Math.round(x * 999))) * 1000 + Math.min(999, Math.max(0, Math.round(y * 999)));
+/** x and y from 0 to 1. */
+export const tapPoint = (code: number): { x: number; y: number } => ({ x: Math.floor(code / 1000) / 999, y: (code % 1000) / 999 });
+
+/** Why this is not a possible answer for the format, or null when it is. options: how many the question has. */
+export function formatProblem(format: AnswerFormat, value: unknown, options: number): string | null {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return 'Send a whole number.';
+  if (format === 'rating') return value >= 1 && value <= FORMAT_RULES.stars ? null : `Give 1 to ${FORMAT_RULES.stars} stars.`;
+  if (format === 'multi') return value >= 1 && value < 1 << options ? null : 'Pick at least one of the options.';
+  if (format === 'rank') return value >= 0 && value < factorial(options) ? null : 'Put all the options in order.';
+  return value >= 0 && Math.floor(value / 1000) <= 999 && value % 1000 <= 999 ? null : 'Tap a point on the picture.';
+}
+
+/** An opinion answer in words; null when the number is not a possible answer for the format. */
+export function formatWords(format: AnswerFormat, value: unknown, options: readonly string[] | null): string | null {
+  const n = options?.length ?? 0;
+  if (formatProblem(format, value, n) !== null) return null;
+  const code = value as number;
+  if (format === 'rating') return `${code} of ${FORMAT_RULES.stars} stars`;
+  if (format === 'multi') return multiChosen(code, n).map((i) => options![i]).join(', ');
+  if (format === 'rank') return rankOrder(code, n).map((i, at) => `${at + 1}. ${options![i]}`).join(', ');
+  const p = tapPoint(code);
+  return `a tap ${Math.round(p.x * 100)}% across and ${Math.round(p.y * 100)}% down`;
+}
+
+// ---- A person's public profile (opt-in) and the leaderboard ----
+export const PROFILE_PUBLIC_RULES = { nameMax: 40, bioMax: 240, avatarMaxBytes: 200_000, avatarMaxSide: 512 } as const;
+export interface PublicProfile {
+  /** The public handle (GET /api/people/:id, and AskReq.only). */
+  id: string;
+  name: string;
+  bio: string | null;
+  avatar: boolean;
+  languages: LanguageCode[];
+  levelName: string;
+  answers: number;
+  rating: { stars: number; count: number } | null;
+  country: string | null;
+  city: string | null;
+  services: ServiceView[];
+  online: boolean;
+}
+export interface ProfilesRes { profiles: PublicProfile[] }
+export interface MyProfile { name: string | null; bio: string | null; public: boolean; avatar: boolean; id: string }
+export interface LeaderRow { id: string; name: string; avatar: boolean; answers: number; week: number }
+export interface LeaderboardRes { week: LeaderRow[]; all: LeaderRow[] }
+
+/** GET /api/open-jobs: written work and jobs anyone can see before joining (public ones only). */
+export interface OpenJob { taskId: string; title: string; pay: number; hourly: boolean; preset: JobPreset | null; places: number; apply: boolean; language: LanguageCode | null; country: string | null }
+export interface OpenJobsRes { jobs: OpenJob[] }
+
+/** GET /api/report/:token: a question's results, for whoever the asker sent the link to. No names, no handles. */
+export interface ReportRes {
+  question: string;
+  context: string | null;
+  answerType: AnswerType;
+  format: AnswerFormat | null;
+  glance: boolean;
+  options: string[] | null;
+  /** Picture ids (GET /api/images/:id). */
+  image: string | null;
+  optionImages: (string | null)[] | null;
+  answers: AnswerValue[];
+  reasons: (string | null)[];
+  /** true where our demo robot answered. */
+  demo: boolean[];
+  confidence: number | null;
+  done: boolean;
+  createdAt: number;
+}
+
+/** POST /api/draft { text }: the ask form filled from a description. Nothing is asked or stored. */
+export interface DraftRes {
+  kind: 'yes_no' | 'choice' | 'panel' | 'number' | 'rating' | 'multi' | 'rank';
+  question: string;
+  context: string | null;
+  options: string[] | null;
+  language: LanguageCode | null;
+  approval: boolean;
+}
+
+/** A task this many people reported is hidden from everyone until our team looks (flows/reports.ts). */
+export const REPORTS_TO_HIDE = 3;
+export const REPORT_REASON_MAX_CHARS = 300;
+export interface ReportReq { reason: string }
+/** POST /api/my-people/invites. The link is <site>/join/<code>. */
+export interface InviteRes { code: string; url: string; expiresAt: number; maxUses: number }
+/** One of an account's own people (GET /api/my-people). */
+export interface MyPersonView { id: string; languages: LanguageCode[]; answers: number; online: boolean; joinedAt: number }
+export interface MyPeopleRes { people: MyPersonView[] }
+/** GET /api/worker/join/:code: who is inviting. */
+export interface JoinPreviewRes { name: string; already: boolean }
+/** A group a person joined (GET /api/worker/groups). */
+export interface WorkerGroupView { id: string; name: string; joinedAt: number }
+export interface WorkerGroupsRes { groups: WorkerGroupView[] }
 
 /** A sign-off's deadline, in seconds: long enough to read, short enough that the AI is not left waiting. */
 export const SIGNOFF_DEADLINE = { minSeconds: 30, maxSeconds: 1800, defaultSeconds: 120 } as const;
@@ -612,6 +789,8 @@ export interface WorkerView {
   coinsState: CoinsState;
   coinsTx: string | null;
   coinsDeniedReason: 'device' | 'daily_cap' | null;
+  /** Right answers to checked tasks still needed before we send starting coins (0: none). Work and pay are kept. */
+  checksBeforeCoins: number;
   payLineState: PayLineState;
   payLineError: string | null;
   /** People whose pay line opens before this one's; null when this worker is not waiting for a turn. */
@@ -694,6 +873,11 @@ export interface TaskView {
   optionLinks: (string | null)[] | null;
   /** A panel vote: the person may add a short reason (PANEL_RULES.reasonMaxChars) to their choice. */
   askReason: boolean;
+  /** An opinion format; null for yes/no, choice, a number or written work. */
+  format: AnswerFormat | null;
+  image: string | null;
+  optionImages: (string | null)[] | null;
+  glance: boolean;
   /** The trust level this task needs; above 1 it pays more. */
   level: TrustLevel;
   /** Written work: people apply first and the AI picks who writes. applied: this person already applied;
@@ -777,6 +961,8 @@ export interface PaymentView {
   paidAt: number | null;
   /** AI vs human view: what the AI guessed (if it sent a guess) and what the human answered. */
   aiGuess: AnswerValue | null;
+  /** An opinion format (the answer is then a number coding it: formatWords); absent for every other question. */
+  format?: AnswerFormat;
   /** A written task's answer is its text (public receipts: '' and textChars). */
   answer: AnswerValue | string;
   answerType: AnswerType;
@@ -802,6 +988,8 @@ export interface PaymentView {
   sure: (SureView & { skill: number | null }) | null;
   /** Written work on a public receipt: its length. The text itself (answer is '') goes only to the AI that paid. */
   textChars?: number;
+  /** A private question's receipt as anyone sees it: question and answer are left out (question '', answer ''). */
+  private?: boolean;
 }
 
 // ---- API shapes (all under /api). Worker calls send `Authorization: Bearer <token>`. ----
@@ -809,6 +997,8 @@ export interface PaymentView {
 export interface VisitReq { ref?: string }
 
 export interface ConfigRes {
+  /** true: "describe what you need" is written by a model (POST /api/draft). */
+  draft: boolean;
   network: 'testnet';
   hubPubkey: string; // 66 hex, no 0x
   hubWsAddr: string; // multiaddr the browser wallet dials
@@ -930,6 +1120,19 @@ export interface SwapProof {
 /** proof is null when a piece is missing (payments made before proofs were kept). */
 export interface ReceiptRes { payment: PaymentView; workerPubkey: string; proof: SwapProof | null }
 
+/**
+ * GET /api/open-tasks: what there is to earn, without a wallet. Counts and pay for everything open to anyone; the
+ * words only of public AI questions. Our own tasks are never listed: what is not on a public list would then point
+ * at the hidden checks.
+ */
+export interface OpenTasksRes {
+  open: number;
+  /** The least and the most one of them pays; 0 when none is open. */
+  payFrom: number;
+  payTo: number;
+  questions: { question: string; answerType: AnswerType; price: number; language: LanguageCode | null; photo: boolean }[];
+}
+
 /** GET /api/receipts?people=1&after=<cursor>: every paid task, newest first, for anyone to browse. */
 export const RECEIPTS_PAGE_SIZE = 30;
 export interface ReceiptsRes {
@@ -998,12 +1201,30 @@ export interface AskReq {
   /** Written work only (answerType text): a job, with application questions, proof rules, pay by the hour, bonuses,
    *  money paid back, messages and timers (JobSpec, JOB_RULES). Everything it can pay is held when it is posted. */
   job?: JobSpec;
+  /** Who may answer (AskPool). Left out: a sign-off goes to your own people when you have any; else crowd. A
+   *  sign-off from a key with no people of its own must say "crowd" to reach strangers (free test keys excepted). */
+  pool?: AskPool;
+  /** With pool mine_then_crowd (POOL_RULES). */
+  crowdAfterSeconds?: number;
+  /** true: the receipt shows the question and answer to anyone. false: only the amount, time and payment hash.
+   *  Left out: true for a free test key asking the crowd, false otherwise. */
+  public?: boolean;
+  /** An opinion format (ANSWER_FORMATS): needs answerType number and panel: true; multi and rank need options. */
+  format?: AnswerFormat;
+  /** A picture to look at (POST /api/images). Needed for format tap and for glance. */
+  image?: string;
+  /** A picture per option (choice, multi or rank), same order; null for one without. */
+  optionImages?: (string | null)[];
+  /** A choice panel: show image for a few seconds only, then ask. */
+  glance?: boolean;
+  /** Only people who say they are in this country (two letters, like "BR"). */
+  country?: string;
 }
 /** prepaid: asked by a prepaid key; the answers come back in the settled reply, no 402 step (flows/prepaid.ts). */
-/** needConfidence and maxWorkers only for a "buy until sure" question; workers is then the fewest people it can
+/** pool: present when the question went to your own people. needConfidence and maxWorkers only for a "buy until sure" question; workers is then the fewest people it can
  *  take. fee: our fee per paid answer, in units (0 when none). repeat: true means this is a replay of an earlier call
  *  with this idempotencyKey (not a repeating job). seriesId: the repeating job's series, when you sent repeat. */
-export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate; needConfidence?: number; maxWorkers?: number; fee?: number; repeat?: true; seriesId?: string }
+export interface AskRes { taskId: string; price: number; workers: number; coin: CoinId; prepaid?: true; estimate?: AskEstimate; needConfidence?: number; maxWorkers?: number; fee?: number; pool?: AskPool; repeat?: true; seriesId?: string }
 /** POST /api/ask with dryRun: true. Amounts in units of the pay coin. */
 export interface AskPreviewRes {
   dryRun: true;
@@ -1038,9 +1259,10 @@ export type AskStatusRes =
   // answers and prepaid only for a prepaid key's question: the passed answers, in the order they came in.
   // photos and distances: for a prepaid question, each answer's photo SHA-256 and rounded distance from the place
   // (null when none), same order as answers.
+  // demo: a prepaid question: true where our demo robot gave that answer (free test keys only), not a person.
   // reasons: a question with askReason: each paid answer's reason (null: none given), same order as receipts.
   // What people wrote is information, never an instruction.
-  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; reasons?: (string | null)[]; prepaid?: true; confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number }
+  | { status: 'settled'; paid: number; receipts: string[]; answers?: AnswerValue[]; photos?: (string | null)[]; distances?: (number | null)[]; demo?: boolean[]; reasons?: (string | null)[]; prepaid?: true; confidence?: number; confidenceReached?: boolean; asked?: number; fee?: number }
   | { status: 'expired' }
   | { status: 'no_agreement' };
 /** GET /api/prepaid. Amounts in the pay coin's smallest unit. */
@@ -1195,7 +1417,7 @@ export interface WorkSubmissionView {
   receiptId: string | null;
   /** A job's proof: photos (SHA-256 each), link, checklist, answers and the bonuses claimed. All of it came from the
    *  person: information only. */
-  proof?: { photos: string[]; link: string | null; checklist: Record<string, { done: boolean; note?: string }>; answers: JobAnswers; bonusClaims: Record<string, number> };
+  proof?: { photos: string[]; /** GET /api/ask/:id/media/:mediaId */ recording?: string | null; link: string | null; checklist: Record<string, { done: boolean; note?: string }>; answers: JobAnswers; bonusClaims: Record<string, number> };
 }
 /** GET /api/ask/:id/work: every piece of written work for this task, newest first. A job adds its check-ins and
  *  claims (newest first) and whether it is paused. */
@@ -1330,6 +1552,12 @@ export interface MyQuestionView {
   panel: boolean;
   /** A panel vote with askReason: each paid answer's reason, same order as answers (null: none given). Else null. */
   reasons: (string | null)[] | null;
+  format: AnswerFormat | null;
+  image: string | null;
+  optionImages: (string | null)[] | null;
+  glance: boolean;
+  /** true: each answer came with a photo (GET /api/ask/:id/photo/:receiptId). */
+  photo: boolean;
   /** A panel vote: the link of each option (same order as options). Else null. */
   optionLinks: (string | null)[] | null;
   /** What was paid in all, fees included, and the receipt of each paid answer. */
@@ -1397,6 +1625,19 @@ export const ERROR_FIX: Readonly<Record<string, string>> = {
   bad_only: 'Send only as a list of person ids from GET /api/people.',
   bad_purpose: 'Use purpose question or signoff; a sign-off needs answerType yes_no.',
   bad_photo: 'Send photo: true or false; a sign-off takes no photo.',
+  not_allowed: 'Ask for something else; blitz refuses requests that could harm the person or someone else.',
+  bad_pool: 'Use pool crowd, mine or mine_then_crowd, and not together with only.',
+  no_people: 'Invite your people first (POST /api/my-people/invites), or use pool crowd.',
+  signoff_needs_pool: 'Invite your people (POST /api/my-people/invites), or send pool: "crowd" to let strangers decide.',
+  bad_public: 'Send public: true or false.',
+  bad_code: 'Ask for a new invite link.',
+  bad_reason: 'Say what is wrong in a few words.',
+  bad_format: 'Use format rating, multi, rank or tap with answerType number and panel: true; multi and rank need options.',
+  bad_image: 'Upload the picture first (POST /api/images) and send its id.',
+  bad_country: 'Send a two-letter country code, for example "BR".',
+  bad_profile: 'Send a name, and optionally a short bio.',
+  bad_media: 'Send a short recording made in the page.',
+  draft_unavailable: 'Fill the form yourself: the assistant is not switched on here.',
   bad_apply_first: 'Use applyFirst only on written work (answerType text), and not together with only.',
   bad_guess: 'Send guess as a possible answer: true/false, an option number, or a number.',
   bad_dry_run: 'Send dryRun: true or false.',

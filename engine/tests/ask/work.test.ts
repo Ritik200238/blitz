@@ -109,7 +109,7 @@ describe('the switch and the rules', () => {
 
 describe('review before pay', () => {
   it('a piece waits for the AI, marked untrusted; approving pays it from the balance at once', async () => {
-    const t = (await ask(ai, task({ workers: 2 }))).json.taskId as string;
+    const t = (await ask(ai, task({ workers: 2, public: true }))).json.taskId as string;
     const w = await readyWorker(app, { payLine: 'ready' });
     const sent = await write(w, t);
     expect(sent.status).toBe(200);

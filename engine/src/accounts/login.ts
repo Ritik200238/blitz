@@ -77,7 +77,8 @@ function deviceIdFor(c: Context): string {
 /** We never store the address itself, only a salted hash (enough to spot many sign-ups from one place). */
 function ipHashFor(c: Context): string | null {
   const ip = clientIp(c);
-  if (ip === 'unknown') return null;
+  // Our own machine or a proxy that does not say: not an address to count people by.
+  if (ip === 'unknown' || ip === 'local' || ip === '::1' || /^(::ffff:)?127\./.test(ip)) return null;
   const db = getDb();
   let salt = (db.prepare("SELECT value FROM settings WHERE key = 'ip_salt'").get() as { value: string } | undefined)?.value;
   if (!salt) {

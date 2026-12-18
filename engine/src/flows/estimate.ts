@@ -27,6 +27,7 @@ export interface EstimateFit {
   only: readonly string[] | null;
   /** Asked with a free test key: the only questions our demo robot ever answers. */
   demoAi: boolean;
+  country?: string | null;
 }
 
 /**
@@ -36,8 +37,8 @@ export interface EstimateFit {
  */
 function onlineNow(at: number, fit: EstimateFit | null, type: AnswerType | null): { people: number; demo: boolean } {
   const rows = getDb()
-    .prepare("SELECT id, is_demo, languages, judge_code FROM workers WHERE test_state = 'passed' AND blocked = 0 AND channel_state = 'ready'")
-    .all() as { id: string; is_demo: number; languages: string | null; judge_code: string | null }[];
+    .prepare("SELECT id, is_demo, languages, judge_code, country FROM workers WHERE test_state = 'passed' AND blocked = 0 AND channel_state = 'ready'")
+    .all() as { id: string; is_demo: number; languages: string | null; judge_code: string | null; country: string | null }[];
   let people = 0;
   let demo = false;
   for (const w of rows) {
@@ -48,6 +49,7 @@ function onlineNow(at: number, fit: EstimateFit | null, type: AnswerType | null)
     }
     if (fit) {
       if (fit.only !== null && !fit.only.includes(w.id)) continue;
+      if (fit.country && w.country !== fit.country) continue;
       if (fit.language !== null && !(workerLanguages(w) as string[]).includes(fit.language)) continue;
       if (fit.photo && !mayTakePhotoTasks(w, levelOfWorker(w.id))) continue;
       if (fit.near !== null) {

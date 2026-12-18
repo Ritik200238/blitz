@@ -90,13 +90,17 @@ function questions(raw: unknown, field: string, max: number): JobQuestion[] {
 }
 
 function proofOf(raw: unknown): JobProof {
-  const o = object(raw, 'job.proof', ['photos', 'link', 'checklist', 'questions']);
+  const o = object(raw, 'job.proof', ['photos', 'link', 'recording', 'checklist', 'questions']);
   const proof: JobProof = {};
   if (o.photos !== undefined) {
     const p = object(o.photos, 'job.proof.photos', ['min', 'max']);
     const max = whole(p.max, 1, JOB_RULES.maxPhotos, 'job.proof.photos.max');
     const min = whole(p.min ?? 1, 0, max, 'job.proof.photos.min');
     proof.photos = { min, max };
+  }
+  if (o.recording !== undefined) {
+    if (o.recording !== 'audio' && o.recording !== 'screen') bad('job.proof.recording is "audio" or "screen".');
+    proof.recording = o.recording as 'audio' | 'screen';
   }
   if (o.link !== undefined) {
     if (typeof o.link !== 'boolean') bad('job.proof.link must be true or false.');

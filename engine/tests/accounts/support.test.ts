@@ -5,7 +5,10 @@ import { config } from '../../src/config.ts';
 import { readyWorker } from './helpers.ts';
 import { app, call, newClient } from '../ask/helpers.ts';
 
-beforeEach(() => resetDbForTests());
+beforeEach(() => {
+  resetDbForTests();
+  config.ADMIN_PASSWORD = 'test-admin-password';
+});
 const admin = () => ({ authorization: `Bearer ${config.ADMIN_PASSWORD}`, 'content-type': 'application/json' });
 
 describe('support reports', () => {

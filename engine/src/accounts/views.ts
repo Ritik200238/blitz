@@ -5,6 +5,8 @@
 // Safety: a TaskView never carries `kind` (only whether an AI asked, which is false for hidden checks and our
 // own tasks alike), the AI's guess or a known answer. That is why right
 // answers live in their own table and why this file never reads it.
+import type { AnswerFormat } from '../contract.ts';
+import { checksBeforeCoins } from '../flows/onboarding.ts';
 import { personPlace, servicesOf } from './profile.ts';
 import { jobViewOf } from './job-spec.ts';
 import {
@@ -96,6 +98,11 @@ export interface TaskRow {
   paused?: number;
   parent_task_id?: string | null;
   item?: string | null;
+  format?: string | null;
+  image?: string | null;
+  option_images?: string | null;
+  glance?: number;
+  country?: string | null;
 }
 
 /** A worker's languages as stored (JSON list); anything unknown is dropped. */
@@ -131,6 +138,7 @@ export function workerView(w: WorkerRow): WorkerView {
     coinsState: w.coins_state as CoinsState,
     coinsTx: w.coins_tx,
     coinsDeniedReason: deniedReason,
+    checksBeforeCoins: w.coins_state === 'none' ? checksBeforeCoins(w) : 0,
     payLineState: w.channel_state as PayLineState,
     payLineError: w.channel_error,
     payLineAhead: payLineAhead(w),
@@ -156,7 +164,11 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     question: t.question,
     context: t.context,
     answerType,
-    options: answerType === 'choice' ? parseJson<string[]>(t.options) : null,
+    options: answerType === 'choice' || t.format === 'multi' || t.format === 'rank' ? parseJson<string[]>(t.options) : null,
+    format: (t.format ?? null) as AnswerFormat | null,
+    image: t.image ?? null,
+    optionImages: parseJson<(string | null)[]>(t.option_images ?? null),
+    glance: t.glance === 1,
     price: t.price,
     estSeconds: EST_SECONDS_BY_TYPE[answerType],
     hourlyUsd: t.photo === 1 ? null : hourlyUsd(t.price, EST_SECONDS_BY_TYPE[answerType] * 1000, COINS[t.coin as CoinId]?.asDollarsPerCoin ?? usdPerCoin(t.coin as CoinId)),
@@ -170,7 +182,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
     near: place ? { ...place, distanceM } : null,
     panel: answerType === 'choice' && t.panel === 1,
     optionLinks: answerType === 'choice' && t.option_links ? parseJson<(string | null)[]>(t.option_links) : null,
-    askReason: answerType === 'choice' && t.ask_reason === 1,
+    askReason: (answerType === 'choice' || t.format != null) && t.ask_reason === 1,
     level: (t.min_level ?? 1) as TrustLevel,
     applyFirst: t.apply_first === 1,
     applied: false,
@@ -180,6 +192,7 @@ export function taskView(t: TaskRow, distanceM: number | null = null): TaskView 
 }
 
 interface PaymentJoinRow {
+  format: AnswerFormat | null;
   id: string;
   task_context: string | null;
   coin: string;
@@ -216,7 +229,7 @@ interface PaymentJoinRow {
 }
 
 const PAYMENT_JOIN = `
-  SELECT p.id, p.coin, p.task_id, p.answer_id, p.amount,
+  SELECT t.format, p.id, p.coin, p.task_id, p.answer_id, p.amount,
          -- what the AI paid on top: on a prepaid question, what its balance was charged for THIS answer beyond the
          -- price (our fee; none when nothing was charged, e.g. a screen-out our server pays); else what the AI's own
          -- payment carried (the fee our hub took to forward it)
@@ -276,7 +289,8 @@ function toPaymentView(r: PaymentJoinRow): PaymentView | null {
     aiGuess: parseJson<AnswerValue>(r.ai_guess),
     answer,
     answerType,
-    options: answerType === 'choice' ? parseJson<string[]>(r.options) : null,
+    options: answerType === 'choice' || r.format === 'multi' || r.format === 'rank' ? parseJson<string[]>(r.options) : null,
+    ...(r.format ? { format: r.format } : {}),
     isDemoWorker: r.is_demo === 1,
     basis:
       r.task_kind === 'tip'
@@ -308,6 +322,24 @@ export function paymentView(paymentId: string): PaymentView | null {
   return r ? toPaymentView(r) : null;
 }
 
+/** SQL on `t`: the question is private, itself or through the job or question this payment is an extra on. */
+// Hidden after reports counts too: its words leave the public pages (the asker and the person paid still see them).
+const PRIVATE = '(COALESCE(t.private, 0) = 1 OR COALESCE(t.hidden, 0) = 1 OR EXISTS (SELECT 1 FROM tasks pt WHERE pt.id = t.parent_task_id AND pt.private = 1))';
+
+/** Whose private receipt this is: the person paid, and the account that asked. Null when it is not private. */
+export function privateOwners(paymentId: string): { workerId: string; aiClientId: string | null } | null {
+  const r = getDb()
+    .prepare(`SELECT p.worker_id, t.ai_client_id FROM payments p JOIN tasks t ON t.id = p.task_id WHERE p.id = ? AND ${PRIVATE}`)
+    .get(paymentId) as { worker_id: string; ai_client_id: string | null } | undefined;
+  return r ? { workerId: r.worker_id, aiClientId: r.ai_client_id } : null;
+}
+
+/** A private receipt as a stranger sees it: that a payment was made, when and how fast, and nothing about the question. */
+export function masked(p: PaymentView): PaymentView {
+  const { tipNote: _note, forJob: _job, ...rest } = p;
+  return { ...rest, private: true, question: '', answer: '', options: null, aiGuess: null, sure: null };
+}
+
 /**
  * Every paid payment, newest paid first, for the public receipts list. The cursor is "<paidAt>.<id>" of the
  * last row shown. Only what each receipt page already shows publicly.
@@ -316,6 +348,7 @@ export function paidPaymentViews(opts: { peopleOnly: boolean; after: { paidAt: n
   const where = [
     "p.state = 'paid'",
     opts.peopleOnly ? 'w.is_demo = 0' : '1',
+    `NOT ${PRIVATE}`,
     opts.after ? '(p.paid_at < @at OR (p.paid_at = @at AND p.id < @id))' : '1',
   ].join(' AND ');
   const rows = getDb()

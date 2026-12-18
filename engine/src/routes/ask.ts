@@ -23,6 +23,9 @@ import { photosZip, pickPhoto } from '../flows/job-photos.ts';
 import { decideMoreTime } from '../flows/more-time.ts';
 import { myQuestions } from '../flows/my-questions.ts';
 import { rateAnswer } from '../accounts/people.ts';
+import { shareReport, unshareReport } from '../flows/report-link.ts';
+import { mediaForAsker } from '../flows/media.ts';
+import { config } from '../config.ts';
 import { tipAnswer } from '../flows/tips.ts';
 import { cancelJob, cancelQuote, decideClaim, editJob, endShift, setPaused } from '../flows/job-life.ts';
 import { aiSend, aiThread, decideApplication, jobPhotoBySha, review, workerOfHandle, workOf, workPhoto } from '../flows/work.ts';
@@ -69,7 +72,7 @@ askRoutes.post('/', async (c) => {
   const input = parseAskReq(body);
   if (repeat) checkRepeat(input, repeat);
   // A preview asks nobody and costs nothing.
-  if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input, client.is_demo === 1), 200);
+  if (input.dryRun) return c.json<AskPreviewRes>(previewAsk(input, client.is_demo === 1, client.id), 200);
   expireOverdueAsks();
   const res = createAsk(client.id, input);
   if (client.key_id && !res.repeat) getDb().prepare('UPDATE tasks SET key_id = ? WHERE id = ?').run(client.key_id, res.taskId);
@@ -247,6 +250,15 @@ askRoutes.post('/:id/rate', async (c) => {
   }
   if (typeof body !== 'object' || body === null) return fail(400, 'bad_json', 'The request body must be a JSON object.');
   return c.json(rateAnswer(client.id, c.req.param('id'), body as Record<string, unknown>));
+});
+
+// A results page to send to others (flows/report-link.ts), and the recording sent with a piece of work.
+askRoutes.post('/:id/share', (c) => c.json(shareReport(requireAiClient(c).id, c.req.param('id'), config.SITE_URL), 201));
+askRoutes.delete('/:id/share', (c) => c.json(unshareReport(requireAiClient(c).id, c.req.param('id'))));
+askRoutes.get('/:id/media/:mediaId', (c) => {
+  const m = mediaForAsker(requireAiClient(c).id, c.req.param('id'), c.req.param('mediaId'));
+  if (!m) return fail(404, 'not_found', 'No such recording, or it was deleted.');
+  return new Response(new Uint8Array(m.bytes), { status: 200, headers: { 'content-type': m.mime, 'cache-control': 'private, no-store' } });
 });
 
 askRoutes.delete('/:id', (c) => {

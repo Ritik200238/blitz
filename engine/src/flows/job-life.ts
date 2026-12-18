@@ -4,6 +4,7 @@
 // Cancelling never takes pay from people who already worked: what they sent is still reviewed (and paid when
 // approved), a shift's check-ins so far stay paid, and only money nobody can still earn goes back to the balance,
 // at once. The quote says exactly that before anything changes.
+import { requireAllowed } from './screen.ts';
 import { noteBalance, rearmBalance } from './low-balance.ts';
 import { requireWithinLimits } from './limits.ts';
 import { randomBytes } from 'node:crypto';
@@ -162,6 +163,7 @@ export function decideClaim(aiClientId: string, taskId: string, claimId: string,
   const task = aiJob(aiClientId, taskId);
   if (body.decision !== 'approve' && body.decision !== 'decline') return fail(400, 'bad_decision', 'decision must be approve or decline.');
   const reason = body.decision === 'decline' ? shortText(body.reason, WORK_RULES.noteMaxChars, 'reason', 'bad_note', false)! : (shortText(body.reason, WORK_RULES.noteMaxChars, 'reason', 'bad_note', true) ?? null);
+  if (reason !== null) requireAllowed([reason]);
   const db = getDb();
   return db.transaction(() => {
     const c = db.prepare("SELECT * FROM job_claims WHERE id = ? AND task_id = ? AND state = 'claimed'").get(claimId, task.id) as { worker_id: string; claimed: number; note: string } | undefined;
@@ -205,6 +207,7 @@ export function editJob(aiClientId: string, taskId: string, body: Record<string,
   db.transaction(() => {
     if (body.context !== undefined) {
       const c = shortText(body.context, 2000, 'context', 'bad_context', true) ?? null;
+      requireAllowed([], [c]);
       db.prepare('UPDATE tasks SET context = ? WHERE id = ?').run(c, task.id);
     }
     if (body.deadlineSeconds !== undefined) {
@@ -234,6 +237,7 @@ export function editJob(aiClientId: string, taskId: string, body: Record<string,
         const t = shortText(m![k], JOB_RULES.messageMaxChars, `messages.${k}`, 'bad_job', true);
         if (t) out[k] = t;
       }
+      requireAllowed(Object.values(out));
       next.messages = Object.keys(out).length > 0 ? out : undefined;
     }
     if (body.reviewHours !== undefined) {

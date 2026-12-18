@@ -1,5 +1,13 @@
 // Worker routes, mounted at /api/worker. Thin on purpose: each handler finds out who is calling,
 // reads the body, and hands over to ../accounts. All rules live there and in ../checks.
+import { alertsOf, subscribePush, telegramLink, unlinkTelegram, unsubscribePush } from '../flows/alerts.ts';
+import type { AlertsRes } from '../contract.ts';
+import { myProfile, saveAvatar, saveProfile } from '../accounts/public-profile.ts';
+import { saveMedia } from '../flows/media.ts';
+import type { MyProfile } from '../contract.ts';
+import { groupsOf, join, requireStillInGroup, leaveGroup, previewJoin } from '../accounts/group.ts';
+import { reportTask } from '../flows/reports.ts';
+import type { JoinPreviewRes, WorkerGroupsRes } from '../contract.ts';
 import { fileReport } from '../flows/support.ts';
 import { addService, removeService, servicesOf, setPlace } from '../accounts/profile.ts';
 import { setListed } from '../accounts/people.ts';
@@ -50,6 +58,37 @@ workerRoutes.put('/languages', async (c) => {
 workerRoutes.put('/listed', async (c) => c.json(setListed(requireWorker(c), await readJsonObject(c))));
 // What a person adds to their profile, by choice: where they are, and the services they offer (accounts/profile.ts).
 // A problem for our team (flows/support.ts).
+// Every step on a task (start, photo, answer, check-in, chat) is closed to someone taken out of the group it was
+// sent to. Reporting it and disputing a decision on their own work stay open.
+workerRoutes.use('/tasks/:id/*', async (c, next) => {
+  if (!/\/(report|dispute)$/.test(c.req.path)) requireStillInGroup(c.req.param('id'), requireWorker(c).id);
+  await next();
+});
+
+// A public page, if the person wants one (accounts/public-profile.ts).
+workerRoutes.get('/profile', (c) => c.json<MyProfile>(myProfile(requireWorker(c))));
+workerRoutes.put('/profile', async (c) => c.json<MyProfile>(saveProfile(requireWorker(c), await readJsonObject(c))));
+workerRoutes.post('/avatar', async (c) => {
+  const w = requireWorker(c);
+  return c.json<MyProfile>(saveAvatar(w, new Uint8Array(await c.req.arrayBuffer())), 201);
+});
+workerRoutes.post('/tasks/:id/media', async (c) => {
+  const w = requireWorker(c);
+  return c.json(saveMedia(w, c.req.param('id'), new Uint8Array(await c.req.arrayBuffer())), 201);
+});
+
+// Telling you about work while you are away (flows/alerts.ts).
+workerRoutes.get('/alerts', (c) => c.json<AlertsRes>(alertsOf(requireWorker(c))));
+workerRoutes.post('/alerts/push', async (c) => c.json<AlertsRes>(subscribePush(requireWorker(c), await readJsonObject(c)), 201));
+workerRoutes.delete('/alerts/push', async (c) => c.json<AlertsRes>(unsubscribePush(requireWorker(c), await readJsonObject(c))));
+workerRoutes.post('/alerts/telegram', (c) => c.json(telegramLink(requireWorker(c)), 201));
+workerRoutes.delete('/alerts/telegram', (c) => c.json<AlertsRes>(unlinkTelegram(requireWorker(c))));
+// The groups of people who asked you to join (accounts/group.ts).
+workerRoutes.get('/join/:code', (c) => c.json<JoinPreviewRes>(previewJoin(requireWorker(c), c.req.param('code'))));
+workerRoutes.post('/join/:code', (c) => c.json<JoinPreviewRes>(join(requireWorker(c), c.req.param('code'))));
+workerRoutes.get('/groups', (c) => c.json<WorkerGroupsRes>({ groups: groupsOf(requireWorker(c)) }));
+workerRoutes.delete('/groups/:id', (c) => c.json(leaveGroup(requireWorker(c), c.req.param('id'))));
+workerRoutes.post('/tasks/:id/report', async (c) => c.json(reportTask(requireWorker(c), c.req.param('id'), await readJsonObject(c)), 201));
 workerRoutes.post('/support', async (c) => c.json(fileReport({ workerId: requireWorker(c).id }, await readJsonObject(c)), 201));
 workerRoutes.put('/place', async (c) => c.json({ place: setPlace(requireWorker(c), await readJsonObject(c)) }));
 workerRoutes.post('/services', async (c) => c.json(addService(requireWorker(c), await readJsonObject(c)), 201));

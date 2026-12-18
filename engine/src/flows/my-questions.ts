@@ -1,7 +1,7 @@
 // What one AI key can look back on: its questions (GET /api/ask) and every change to its balance (GET /api/prepaid).
 // Only the key's own rows. An answer shows only once it is paid: before that it is locked to the AI's payment.
 import { jobViewOf } from '../accounts/job-spec.ts';
-import type { AnswerType, AnswerValue, AskPurpose, LanguageCode, MyQuestionView, PrepaidMoveView } from '../contract.ts';
+import type { AnswerFormat, AnswerType, AnswerValue, AskPurpose, LanguageCode, MyQuestionView, PrepaidMoveView } from '../contract.ts';
 import { getDb } from '../db.ts';
 import { parseJson } from '../util.ts';
 import { feesPaid, prepaidAnswers } from './prepaid.ts';
@@ -14,17 +14,19 @@ interface Row {
   prepaid: number; workers_needed: number; need_confidence: number | null; confidence: number | null;
   confidence_reached: number | null; asked: number | null; ai_guess: string | null; job: string | null; paused: number | null;
   option_links: string | null; ask_reason: number; panel: number;
+  format: string | null; image: string | null; option_images: string | null; glance: number; photo: number;
 }
 
-export function myQuestions(aiClientId: string): MyQuestionView[] {
+export function myQuestions(aiClientId: string, onlyTask: string | null = null): MyQuestionView[] {
   const db = getDb();
   const rows = db
     .prepare(
       `SELECT id, question, context, answer_type, options, language, purpose, state, created_at, settled_at, price, fee, prepaid,
-              workers_needed, need_confidence, confidence, confidence_reached, asked, ai_guess, job, paused, option_links, ask_reason, panel
-       FROM tasks WHERE kind = 'ai' AND ai_client_id = ? ORDER BY created_at DESC LIMIT ?`,
+              workers_needed, need_confidence, confidence, confidence_reached, asked, ai_guess, job, paused, option_links, ask_reason, panel,
+              format, image, option_images, glance, photo
+       FROM tasks WHERE kind = 'ai' AND ai_client_id = ? AND (? IS NULL OR id = ?) ORDER BY created_at DESC LIMIT ?`,
     )
-    .all(aiClientId, LIMIT) as Row[];
+    .all(aiClientId, onlyTask, onlyTask, LIMIT) as Row[];
   const paidOf = db.prepare(
     `SELECT a.value, a.reason, p.id, p.amount, p.payer, p.fee FROM payments p JOIN answers a ON a.id = p.answer_id
      WHERE p.task_id = ? AND p.state = 'paid' AND p.payer = 'ai' AND p.amount > 0 AND a.check_state = 'passed' ORDER BY a.submitted_at`,
@@ -40,11 +42,16 @@ export function myQuestions(aiClientId: string): MyQuestionView[] {
       question: t.question,
       context: t.context,
       answerType: t.answer_type as AnswerType,
-      options: t.answer_type === 'choice' ? parseJson<string[]>(t.options) : null,
+      options: t.answer_type === 'choice' || t.format === 'multi' || t.format === 'rank' ? parseJson<string[]>(t.options) : null,
+      format: t.format as AnswerFormat | null,
+      image: t.image,
+      optionImages: parseJson<(string | null)[]>(t.option_images),
+      glance: t.glance === 1,
       language: t.language as LanguageCode | null,
       purpose: (t.purpose === 'signoff' ? 'signoff' : 'question') as AskPurpose,
       state: t.state,
       createdAt: t.created_at,
+      photo: t.photo === 1,
       settledAt: t.settled_at,
       price: t.price,
       fee: t.fee,

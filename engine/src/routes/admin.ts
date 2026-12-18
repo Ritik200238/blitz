@@ -2,6 +2,8 @@
 // (config.ADMIN_PASSWORD) as a Bearer token. A judge code is never enough here.
 // The work is in engine/src/judge/: tasks.ts, codes.ts, flags.ts, budget.ts.
 import { closeReport, openReports } from '../flows/support.ts';
+import { decideReported, reportedTasks } from '../flows/reports.ts';
+import { hideProfile } from '../accounts/public-profile.ts';
 import { decideDispute, disputes } from '../flows/work.ts';
 import { Hono, type Context } from 'hono';
 import { getDb, now } from '../db.ts';
@@ -69,6 +71,10 @@ function setPaused(paused: boolean): AdminStatusRes {
 adminRoutes.get('/status', (c) => c.json(status()));
 // Disputed rejections of written work (flows/work.ts): read both sides, then pay or keep the rejection.
 adminRoutes.get('/disputes', (c) => c.json({ disputes: disputes() }));
+adminRoutes.post('/profiles/:id/hide', (c) => c.json(hideProfile(c.req.param('id'))));
+adminRoutes.get('/reported', (c) => c.json({ tasks: reportedTasks() }));
+adminRoutes.post('/reported/:id/remove', (c) => c.json(decideReported(c.req.param('id'), 'remove')));
+adminRoutes.post('/reported/:id/restore', (c) => c.json(decideReported(c.req.param('id'), 'restore')));
 adminRoutes.get('/support', (c) => c.json({ reports: openReports() }));
 adminRoutes.post('/support/:id/close', (c) => c.json(closeReport(c.req.param('id'))));
 adminRoutes.post('/disputes/:answerId', async (c) => c.json(decideDispute(c.req.param('answerId'), await jsonBody(c))));

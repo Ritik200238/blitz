@@ -277,6 +277,51 @@ function upgrade(d: Database.Database): void {
     token TEXT PRIMARY KEY, task_id TEXT NOT NULL, ai_client_id TEXT NOT NULL, returned INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
   // When the AI last decided an application: standby people move up in the order they were put on standby.
   add('work_applications', 'decided_at', 'INTEGER');
+  // An account's own people (accounts/group.ts) and the invite links that bring them.
+  d.exec(`CREATE TABLE IF NOT EXISTS ai_members (
+    ai_client_id TEXT NOT NULL, worker_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (ai_client_id, worker_id))`);
+  d.exec('CREATE INDEX IF NOT EXISTS ai_members_worker ON ai_members(worker_id)');
+  d.exec(`CREATE TABLE IF NOT EXISTS ai_join_codes (
+    code TEXT PRIMARY KEY, ai_client_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+    max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER)`);
+  d.exec('CREATE INDEX IF NOT EXISTS ai_join_codes_client ON ai_join_codes(ai_client_id)');
+  // Who may see a question. private: its public receipt leaves out the question and answer. crowd_at: when a
+  // "mine_then_crowd" question opens to everyone. Rows from before stay public, as their receipts said they were.
+  add('tasks', 'private', 'INTEGER NOT NULL DEFAULT 0');
+  add('tasks', 'crowd_at', 'INTEGER');
+  // 'mine' or 'mine_then_crowd' (null: anyone who fits). Who is "mine" is read from ai_members each time.
+  add('tasks', 'pool', 'TEXT');
+  // Reports from people, and the tasks hidden because of them (flows/reports.ts).
+  add('tasks', 'hidden', 'INTEGER NOT NULL DEFAULT 0');
+  d.exec(`CREATE TABLE IF NOT EXISTS task_reports (
+    task_id TEXT NOT NULL, worker_id TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (task_id, worker_id))`);
+  // Alerts (flows/alerts.ts). alerted: 0 nobody told, 1 told, 2 the crowd told too. Questions already there when
+  // this arrives are not announced.
+  if (add('tasks', 'alerted', 'INTEGER NOT NULL DEFAULT 0')) d.exec('UPDATE tasks SET alerted = 2');
+  d.exec(`CREATE TABLE IF NOT EXISTS push_subs (
+    endpoint TEXT PRIMARY KEY, worker_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, at INTEGER NOT NULL)`);
+  d.exec('CREATE INDEX IF NOT EXISTS push_subs_worker ON push_subs(worker_id)');
+  d.exec('CREATE TABLE IF NOT EXISTS telegram_links (worker_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, at INTEGER NOT NULL)');
+  d.exec('CREATE TABLE IF NOT EXISTS telegram_codes (code TEXT PRIMARY KEY, worker_id TEXT NOT NULL, at INTEGER NOT NULL)');
+  d.exec('CREATE TABLE IF NOT EXISTS alert_log (worker_id TEXT NOT NULL, task_id TEXT NOT NULL, at INTEGER NOT NULL)');
+  d.exec('CREATE INDEX IF NOT EXISTS alert_log_worker ON alert_log(worker_id, at)');
+  // Opinion formats, pictures and country (AskReq.format, image, optionImages, glance, country).
+  add('tasks', 'format', 'TEXT');
+  add('tasks', 'image', 'TEXT');
+  add('tasks', 'option_images', 'TEXT');
+  add('tasks', 'glance', 'INTEGER NOT NULL DEFAULT 0');
+  add('tasks', 'country', 'TEXT');
+  d.exec(`CREATE TABLE IF NOT EXISTS ask_images (
+    id TEXT PRIMARY KEY, ai_client_id TEXT NOT NULL, data BLOB NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
+  d.exec(`CREATE TABLE IF NOT EXISTS media (
+    id TEXT PRIMARY KEY, worker_id TEXT NOT NULL, task_id TEXT NOT NULL, mime TEXT NOT NULL, data BLOB, created_at INTEGER NOT NULL)`);
+  d.exec('CREATE TABLE IF NOT EXISTS report_links (token TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER)');
+  // A person's public page, off until they switch it on (accounts/public-profile.ts).
+  add('workers', 'display_name', 'TEXT');
+  add('workers', 'bio', 'TEXT');
+  add('workers', 'avatar', 'BLOB');
+  add('workers', 'public_profile', 'INTEGER NOT NULL DEFAULT 0');
+  add('workers', 'profile_hidden', 'INTEGER NOT NULL DEFAULT 0');
   fillMissingFees(d);
 }
 

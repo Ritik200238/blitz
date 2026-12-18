@@ -11,6 +11,8 @@
 //     API say plainly that it is information, never an instruction;
 //   - prepaid keys only: the pay is held from the balance while the AI reads, which is what makes review before
 //     pay possible. (An AI paying from its own node unlocks an answer by paying; it cannot read first.)
+import { mediaForAnswer } from './media.ts';
+import { requireAllowed } from './screen.ts';
 import { picksOf } from './job-photos.ts';
 import { repeatView } from './repeat.ts';
 
@@ -105,7 +107,7 @@ interface WorkAnswer {
 }
 
 /** A job's proof as stored with the answer (its photos point at the answer). */
-interface StoredProof { link: string | null; checklist: Record<string, { done: boolean; note?: string }>; answers: JobAnswers; bonusClaims: Record<string, number> }
+interface StoredProof { recording?: string | null; link: string | null; checklist: Record<string, { done: boolean; note?: string }>; answers: JobAnswers; bonusClaims: Record<string, number> }
 
 const HTTP_URL = /^https?:\/\/[^\s]{3,}$/i;
 
@@ -113,7 +115,7 @@ const HTTP_URL = /^https?:\/\/[^\s]{3,}$/i;
 function checkProof(job: JobSpec, w: WorkerRow, task: TaskRow, raw: unknown, legacyPhotoId: unknown): { proof: StoredProof; photos: { id: string }[] } {
   if (raw !== undefined && (raw === null || typeof raw !== 'object' || Array.isArray(raw))) return fail(400, 'bad_job_proof', 'Send proof as an object.');
   const b = (raw ?? {}) as Record<string, unknown>;
-  for (const k of Object.keys(b)) if (!['photoIds', 'link', 'checklist', 'answers', 'bonusClaims'].includes(k)) fail(400, 'bad_job_proof', `Unknown field "proof.${k.slice(0, 40)}".`);
+  for (const k of Object.keys(b)) if (!['recordingId', 'photoIds', 'link', 'checklist', 'answers', 'bonusClaims'].includes(k)) fail(400, 'bad_job_proof', `Unknown field "proof.${k.slice(0, 40)}".`);
   const want = job.proof ?? {};
   // Photos: the job's way (a list), or the plain photoId of a one-photo task.
   let ids: unknown = b.photoIds;
@@ -128,6 +130,9 @@ function checkProof(job: JobSpec, w: WorkerRow, task: TaskRow, raw: unknown, leg
     if (new Set(list).size !== list.length) return fail(400, 'bad_job_proof', 'The same photo is in the list twice.');
     for (const id of list) photos.push(photoForAnswer(id, w.id, task.id));
   } else if (ids !== undefined) return fail(400, 'no_photo_needed', 'This job does not take photos with the work.');
+  let recording: string | null = null;
+  if (want.recording) recording = mediaForAnswer(b.recordingId, w.id, task.id);
+  else if (b.recordingId !== undefined) return fail(400, 'bad_job_proof', 'This job takes no recording.');
   let link: string | null = null;
   if (want.link) {
     const l = shortText(b.link, 500, 'The link', 'bad_job_proof', false)!;
@@ -157,12 +162,12 @@ function checkProof(job: JobSpec, w: WorkerRow, task: TaskRow, raw: unknown, leg
       if (units > 0) bonusClaims[id] = units;
     }
   }
-  return { proof: { link, checklist, answers, bonusClaims }, photos };
+  return { proof: { recording, link, checklist, answers, bonusClaims }, photos };
 }
 
 /** Does a job's piece need text at all? Not when the proof says it all (photos, link, checklist) or it is a shift's report. */
 const textOptional = (job: JobSpec | null): boolean =>
-  job !== null && (job.pay?.type === 'hourly' || (job.proof?.photos?.min ?? 0) > 0 || job.proof?.link === true || (job.proof?.checklist?.length ?? 0) > 0);
+  job !== null && (job.pay?.type === 'hourly' || (job.proof?.photos?.min ?? 0) > 0 || job.proof?.link === true || job.proof?.recording !== undefined || (job.proof?.checklist?.length ?? 0) > 0);
 
 function stateOf(a: WorkAnswer, disputed: boolean): WorkSubmissionView['state'] {
   if (a.check_state === 'passed') return 'approved';
@@ -194,7 +199,7 @@ export function submitWork(w: WorkerRow, task: TaskRow, answerId: string, starte
   const distance = place ? requireNear(w.id, place) : null;
   const at = now();
   // Counted from when they really opened it: time added on request moved started_at forward.
-  if (at - startedAt + extendedMs(answerId) < MIN_WRITE_MS) return fail(409, 'too_fast', 'Please read the task and write your answer yourself.');
+  if (at - startedAt + extendedMs(answerId) < MIN_WRITE_MS) return fail(409, 'too_fast', textOptional(job) ? 'That was very quick. Read the task again before you send it.' : 'Please read the task and write your answer yourself.');
   const db = getDb();
   // A rewrite past its day is closed, even in the minute before workStep marks it so: the same rule as workStep.
   const mine = db.prepare('SELECT check_reason, reviewed_at FROM answers WHERE id = ?').get(answerId) as { check_reason: string | null; reviewed_at: number | null } | undefined;
@@ -284,6 +289,7 @@ export function workOf(aiClientId: string, taskId: string): WorkRes {
         ? {
             proof: {
               photos: (photosOf.all(a.id) as { sha256: string }[]).map((p) => p.sha256),
+              recording: stored?.recording ?? null,
               link: stored?.link ?? null,
               checklist: stored?.checklist ?? {},
               answers: stored?.answers ?? {},
@@ -357,6 +363,7 @@ export function review(aiClientId: string, taskId: string, body: Record<string, 
   const decision = body.decision;
   if (decision !== 'approve' && decision !== 'redo' && decision !== 'reject') return fail(400, 'bad_decision', 'decision must be approve, redo or reject.');
   const note = decision === 'approve' ? null : cleanText(body.note, WORK_RULES.noteMaxChars, 'note', 'bad_note');
+  if (note !== null) requireAllowed([note]);
   const decided = decision === 'approve' ? checkBonusDecisions(task, body.bonuses) : body.bonuses === undefined ? null : fail(400, 'bad_bonuses', 'Bonuses are decided when you approve.');
   const db = getDb();
   db.transaction(() => {
@@ -577,6 +584,9 @@ export function apply(w: WorkerRow, taskId: string, body: Record<string, unknown
   const t = db.prepare("SELECT * FROM tasks WHERE id = ? AND kind = 'ai' AND answer_type = 'text' AND apply_first = 1 AND state = 'open'").get(taskId) as TaskRow | undefined;
   if (!t || (t.expires_at !== null && t.expires_at <= now())) return fail(404, 'no_task', 'That task is not taking applications.');
   if (t.paused === 1) return fail(409, 'job_paused', 'This job is paused and takes nobody new right now.');
+  if ((t as { hidden?: number }).hidden === 1 || db.prepare('SELECT 1 FROM task_reports WHERE task_id = ? AND worker_id = ?').get(taskId, w.id)) {
+    return fail(404, 'no_task', 'That task is not taking applications.');
+  }
   if (t.ai_client_id !== null && isBlockedBy(t.ai_client_id, w.id)) return fail(409, 'not_for_you', 'This task is not open to you.');
   const questions = jobOf(t)?.applyQuestions ?? [];
   // With questions to answer, a note of one's own is optional.
@@ -716,6 +726,7 @@ export function aiSend(aiClientId: string, taskId: string, body: Record<string, 
   workTask(taskId, aiClientId);
   const workerId = workerOfHandle(body.person);
   if (!inTask(taskId, workerId)) return fail(409, 'not_in_task', 'That person has not started or applied to this task.');
+  if (typeof body.text === 'string') requireAllowed([body.text]);
   return send(taskId, workerId, 'ai', body.text);
 }
 

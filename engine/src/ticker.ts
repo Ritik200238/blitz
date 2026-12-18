@@ -5,6 +5,7 @@
 // that a slow chain node (coins) cannot hold up opening pay lines or finishing payments.
 // A step that throws is logged and simply runs again on the next turn.
 import { repeatStep } from './flows/repeat.ts';
+import { alertStep, telegramStep } from './flows/alerts.ts';
 import { workStep } from './flows/work.ts';
 import { jobStep } from './flows/job-life.ts';
 import { verifyHubPeers } from './fiber/peers.ts';
@@ -17,6 +18,8 @@ import { refundStep } from './flows/refund.ts';
 import { feeStep } from './flows/fee.ts';
 import { deliverStep } from './flows/events-feed.ts';
 import { deleteOldPhotos } from './accounts/photos.ts';
+import { deleteOldImages } from './flows/images.ts';
+import { deleteOldMedia } from './flows/media.ts';
 
 export interface LaneDef {
   name: string;
@@ -148,13 +151,16 @@ const engineTicker = createTicker(
     { name: 'fee', everyMs: 30_000, step: async () => void (await feeStep()), afterBefore: true },
     // Turn question changes into events for AI keys, and send those due to webhooks (flows/events-feed.ts).
     { name: 'webhooks', everyMs: 2_000, step: async () => void (await deliverStep()) },
+    // Tell people who are away that a task waits for them, and read what they send the bot (flows/alerts.ts).
+    { name: 'alerts', everyMs: 3_000, step: alertStep },
+    { name: 'telegram', everyMs: 1_000, step: telegramStep },
     // Written work: approve what nobody reviewed in a day, close rewrites nobody sent, end finished tasks (flows/work.ts).
     { name: 'work', everyMs: 60_000, step: async () => void workStep() },
     { name: 'jobs', everyMs: 30_000, step: async () => void jobStep() },
     // Post the next run of every repeating job that is due (flows/repeat.ts).
     { name: 'repeats', everyMs: 60_000, step: async () => void (await repeatStep()) },
     // Delete photos we no longer need to keep (accounts/photos.ts). Needs no node.
-    { name: 'photos', everyMs: 10 * 60_000, step: async () => void deleteOldPhotos() },
+    { name: 'photos', everyMs: 10 * 60_000, step: async () => void (deleteOldPhotos(), deleteOldImages(), deleteOldMedia()) },
   ],
   checkHubFirst,
 );

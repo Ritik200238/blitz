@@ -284,6 +284,8 @@ export interface PrepaidAnswers {
   photos: (string | null)[];
   /** Rounded distance from the place, same order; null when the question has no place. */
   distances: (number | null)[];
+  /** true where our demo robot gave the answer, not a person. Same order. */
+  demo: boolean[];
   charged: number;
 }
 
@@ -309,18 +311,20 @@ export function prepaidAnswers(taskId: string): PrepaidAnswers {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT a.value, p.id AS payment_id, (SELECT m.amount FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS amount, (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo, a.distance_m FROM answers a
+      `SELECT a.value, p.id AS payment_id, (SELECT m.amount FROM prepaid_moves m WHERE m.payment_id = p.id AND m.kind = 'spend') AS amount, (SELECT ph.sha256 FROM photos ph WHERE ph.id = a.photo_id) AS photo, a.distance_m, w.is_demo FROM answers a
+       JOIN workers w ON w.id = a.worker_id
        JOIN payments p ON p.answer_id = a.id AND p.task_id = a.task_id AND p.payer = 'server'
        WHERE a.task_id = ? AND a.check_state = 'passed' AND a.value IS NOT NULL
          AND p.id IN (SELECT payment_id FROM prepaid_moves WHERE task_id = ? AND kind = 'spend')
        ORDER BY a.submitted_at, a.rowid`,
     )
-    .all(taskId, taskId) as { value: string; payment_id: string; amount: number; photo: string | null; distance_m: number | null }[];
+    .all(taskId, taskId) as { value: string; payment_id: string; amount: number; photo: string | null; distance_m: number | null; is_demo: number }[];
   return {
     values: rows.map((r) => JSON.parse(r.value) as AnswerValue),
     receipts: rows.map((r) => r.payment_id),
     photos: rows.map((r) => r.photo),
     distances: rows.map((r) => r.distance_m),
+    demo: rows.map((r) => r.is_demo === 1),
     charged: rows.reduce((sum, r) => sum + r.amount, 0),
   };
 }

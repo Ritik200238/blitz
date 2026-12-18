@@ -2,7 +2,8 @@
 // The rules themselves are pure functions in ../checks; this file loads rows, applies a rule,
 // and stores the outcome in one transaction (better-sqlite3 is synchronous, so nothing can slip in between).
 import { jobOf, sliceOf } from './job-spec.ts';
-import { COINS, CONFIDENCE_RULES, PANEL_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
+import { isMember } from './group.ts';
+import { formatProblem, type AnswerFormat, COINS, CONFIDENCE_RULES, PANEL_RULES, PHOTO_RULES, WORK_RULES, SCREEN_OUT_MAX_PER_DAY, TOO_FAST, TRUST_LEVELS, type AnswerRes, type CoinId, type AnswerValue, type CheckResult, type ConfidenceStep, type StartRes, type TasksRes } from '../contract.ts';
 import { decideAgreement, hasFreeSlot } from '../checks/agreement.ts';
 import { classCount, decideConfidence, decideConfidenceAtDeadline, type ConfidenceDecision } from '../checks/confidence.ts';
 import { gradeHiddenCheck, sameAnswer } from '../checks/hidden.ts';
@@ -138,7 +139,7 @@ const FROM_DEMO_AI = 'ai_client_id IN (SELECT id FROM ai_clients WHERE is_demo =
  */
 function scopeFor(w: WorkerRow): string {
   // A program cannot take a photo or be near a place: those questions wait for a real person.
-  if (w.is_demo === 1) return canBePaidByAi(w) ? `t.kind = 'ai' AND t.${FROM_DEMO_AI} AND t.photo = 0 AND t.near_lat IS NULL` : '0';
+  if (w.is_demo === 1) return canBePaidByAi(w) ? `t.kind = 'ai' AND t.${FROM_DEMO_AI} AND t.photo = 0 AND t.near_lat IS NULL AND t.format IS NULL AND t.image IS NULL` : '0';
   return canBePaidByAi(w) ? "t.kind IN ('platform', 'ai')" : "t.kind = 'platform'";
 }
 
@@ -154,11 +155,19 @@ const levelName = (level: number) => TRUST_LEVELS.find((l) => l.level === level)
 
 /** A question for chosen people (AskReq.only) is shown to them alone. SQL on `t`, with @w the worker. */
 // A written task that takes applications stays listed for everyone (to apply); starting it needs an invite.
-const INVITED = '(t.apply_first = 1 OR NOT EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id) OR EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id AND i.worker_id = @w))';
+// A "mine_then_crowd" question (crowd_at) is the asker's own people's first, then anyone's.
+// A group question is shown to whoever is in the group NOW, so taking a person out takes the question away too.
+const INVITED = `(CASE WHEN t.pool IS NOT NULL
+  THEN ((t.crowd_at IS NOT NULL AND t.crowd_at <= @now) OR EXISTS (SELECT 1 FROM ai_members gm WHERE gm.ai_client_id = t.ai_client_id AND gm.worker_id = @w))
+  ELSE (t.apply_first = 1 OR NOT EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id) OR EXISTS (SELECT 1 FROM task_invites i WHERE i.task_id = t.id AND i.worker_id = @w)) END)`;
+// Nobody sees an asker's task they reported, or one hidden after reports (flows/reports.ts). Our own tasks and hidden
+// checks stay whatever is reported: otherwise reporting everything would shed the checks.
+const NOT_REPORTED = `((COALESCE(t.hidden, 0) = 0 OR EXISTS (SELECT 1 FROM answers ha WHERE ha.task_id = t.id AND ha.worker_id = @w))
+  AND NOT EXISTS (SELECT 1 FROM task_reports tr WHERE tr.task_id = t.id AND tr.worker_id = @w AND t.kind = 'ai'))`;
 // ...and never to a person the asking AI blocked (accounts/people.ts markPerson).
 const NOT_BLOCKED = "NOT EXISTS (SELECT 1 FROM ai_marks m WHERE m.ai_client_id = t.ai_client_id AND m.worker_id = @w AND m.mark = 'blocked')";
-const isInvitedOrOpen = (taskId: string, workerId: string) =>
-  getDb().prepare(`SELECT 1 FROM tasks t WHERE t.id = @t AND ${INVITED} AND ${NOT_BLOCKED}`).get({ t: taskId, w: workerId }) !== undefined;
+export const isInvitedOrOpen = (taskId: string, workerId: string) =>
+  getDb().prepare(`SELECT 1 FROM tasks t WHERE t.id = @t AND ${INVITED} AND ${NOT_BLOCKED} AND ${NOT_REPORTED}`).get({ t: taskId, w: workerId, now: now() }) !== undefined;
 
 const isFromDemoAi = (taskId: string) =>
   getDb().prepare(`SELECT 1 FROM tasks WHERE id = ? AND kind = 'ai' AND ${FROM_DEMO_AI}`).get(taskId) !== undefined;
@@ -203,6 +212,8 @@ export function listTasks(w: WorkerRow): TasksRes {
                    AND a.check_state IN ('pending', 'started') AND a.check_reason = '${REDO_REASON}')))
            AND ${speaks(w)}
            AND ${INVITED}
+           AND ${NOT_REPORTED}
+           AND (t.country IS NULL OR t.country = (SELECT cw.country FROM workers cw WHERE cw.id = @w))
            AND (${NOT_BLOCKED} OR EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state = 'started'))
            AND (t.answer_type != 'text' OR @text = 1)
            -- a paused job takes nobody new; whoever is on it (or rewriting) still sees it
@@ -221,6 +232,7 @@ export function listTasks(w: WorkerRow): TasksRes {
     .prepare(
       `SELECT t.* FROM tasks t JOIN known_answers k ON k.task_id = t.id AND k.use = 'hidden'
        WHERE t.kind = 'golden' AND t.state = 'open' AND t.coin = @coin AND ${speaks(w)}
+         AND NOT EXISTS (SELECT 1 FROM task_reports tr WHERE tr.task_id = t.id AND tr.worker_id = @w AND t.kind = 'ai')
          AND NOT EXISTS (SELECT 1 FROM answers a WHERE a.task_id = t.id AND a.worker_id = @w AND a.check_state != 'started')`,
     )
     .all({ w: w.id, coin: PAY.id, langs: mine.langs }) as TaskRow[];
@@ -243,7 +255,8 @@ export function listTasks(w: WorkerRow): TasksRes {
       levelHidden += 1;
       return false;
     }
-    if (t.photo === 1 && !photoOk) {
+    // An asker's own people need no track record with us to send that asker a photo.
+    if (t.photo === 1 && !photoOk && !isMember(t.ai_client_id, w.id)) {
       photoHidden += 1;
       return false;
     }
@@ -375,11 +388,14 @@ export function startTask(w: WorkerRow, taskId: string): StartRes {
   if (w.is_demo !== 1 && task.language !== null && !workerLanguages(w).includes(task.language as never)) {
     return fail(409, 'not_your_language', 'This task is for speakers of another language. Add the language on your tasks page if you speak it.');
   }
+  if (w.is_demo !== 1 && task.country && !db.prepare('SELECT 1 FROM workers WHERE id = ? AND country = ?').get(w.id, task.country)) {
+    return fail(409, 'not_for_you', 'This task is for people in another country.');
+  }
   const level = levelOfWorker(w.id);
   if (task.min_level > level) {
     return fail(409, 'level_locked', `This better-paid task opens at the "${levelName(task.min_level)}" trust level. More good answers get you there.`);
   }
-  if (task.photo === 1 && !mayTakePhotoTasks(w, level)) {
+  if (task.photo === 1 && !mayTakePhotoTasks(w, level) && !isMember(task.ai_client_id, w.id)) {
     return fail(409, 'photo_locked', `Photo tasks open at the "${levelName(PHOTO_RULES.minLevel)}" trust level.`);
   }
   const place = placeOf(task);
@@ -437,9 +453,16 @@ export function submitAnswer(w: WorkerRow, taskId: string, body: Record<string, 
   // Written work: its own path, reviewed by the AI before it is paid (flows/work.ts).
   if (task.answer_type === 'text') return submitWork(w, task, mine.id, mine.started_at, body);
 
-  const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
-  if (!v.ok) return fail(400, 'bad_answer', v.reason);
-  const value = v.value;
+  let value: AnswerValue;
+  if (task.format) {
+    const why = formatProblem(task.format as AnswerFormat, body.value, parseJson<string[]>(task.options)?.length ?? 0);
+    if (why) return fail(400, 'bad_answer', why);
+    value = body.value as number;
+  } else {
+    const v = validateAnswer(task.answer_type, body.value, parseJson<string[]>(task.options));
+    if (!v.ok) return fail(400, 'bad_answer', v.reason);
+    value = v.value;
+  }
   // A photo task needs this worker's own photo for it; any other task takes none.
   if (task.photo !== 1 && body.photoId !== undefined) return fail(400, 'no_photo_needed', 'This task does not take a photo.');
   const photo = task.photo === 1 ? photoForAnswer(body.photoId, w.id, task.id) : null;

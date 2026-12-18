@@ -130,7 +130,17 @@ const workersWhere = (where: string, ...args: unknown[]): WorkerRow[] =>
 /** Coins that are on their way or have arrived. These count for the device rule and the daily cap. */
 const GOT_COINS = "('sending','sent','confirmed')";
 
-export type CoinsVerdict = { ok: true } | { ok: false; reason: 'device' | 'daily_cap' };
+export type CoinsVerdict = { ok: true } | { ok: false; reason: 'device' | 'daily_cap' | 'checks' };
+
+/** Someone an account with a real key (not a free test key) invited: the asker vouches for them. */
+const vouchedFor = (workerId: string): boolean =>
+  getDb().prepare('SELECT 1 FROM ai_members m JOIN ai_clients a ON a.id = m.ai_client_id WHERE m.worker_id = ? AND a.is_demo = 0 LIMIT 1').get(workerId) !== undefined;
+
+/** How many more right answers to checks with a known answer before we send this person coins (0: none). */
+export function checksBeforeCoins(w: WorkerRow): number {
+  if (config.COINS_AFTER_CHECKS === 0 || w.judge_code != null || w.is_demo === 1 || vouchedFor(w.id)) return 0;
+  return Math.max(0, config.COINS_AFTER_CHECKS - w.golden_correct);
+}
 
 /** May this worker get starting coins? (BUILD-PLAN 3.4: one wallet per browser, daily cap on new workers.) */
 export function coinsVerdict(w: WorkerRow, at = now()): CoinsVerdict {
@@ -146,7 +156,17 @@ export function coinsVerdict(w: WorkerRow, at = now()): CoinsVerdict {
     .prepare(`SELECT COUNT(*) AS n FROM workers WHERE ${mine} AND id != ? AND coins_state IN ${GOT_COINS} AND coins_sent_at >= ?`)
     .get(...(w.judge_code == null ? [] : [w.judge_code]), w.id, dayStart(at)) as { n: number };
   const cap = w.judge_code == null ? config.MAX_NEW_WORKERS_PER_DAY : config.MAX_JUDGE_WORKERS_PER_DAY;
-  return today.n >= cap ? { ok: false, reason: 'daily_cap' } : { ok: true };
+  if (today.n >= cap) return { ok: false, reason: 'daily_cap' };
+  if (w.judge_code != null || vouchedFor(w.id)) return { ok: true };
+  // Many wallets from one place in one day is how a script drains the starting coins. A private window gets past the
+  // once-per-browser rule; it does not get a new address.
+  if (w.ip_hash !== null && config.COINS_PER_ADDRESS_PER_DAY > 0) {
+    const here = db
+      .prepare(`SELECT COUNT(*) AS n FROM workers WHERE ip_hash = ? AND id != ? AND judge_code IS NULL AND coins_state IN ${GOT_COINS} AND coins_sent_at >= ?`)
+      .get(w.ip_hash, w.id, dayStart(at)) as { n: number };
+    if (here.n >= config.COINS_PER_ADDRESS_PER_DAY) return { ok: false, reason: 'daily_cap' };
+  }
+  return checksBeforeCoins(w) > 0 ? { ok: false, reason: 'checks' } : { ok: true };
 }
 
 /**
@@ -316,6 +336,8 @@ async function sendToWaiting(): Promise<void> {
   for (const w of waiting) {
     const verdict = coinsVerdict(w);
     if (!verdict.ok) {
+      // Not a "no": they carry on working, and are looked at again on the next pass.
+      if (verdict.reason === 'checks') continue;
       if (w.coins_state !== 'denied' || w.coins_denied_reason !== verdict.reason) {
         db.prepare("UPDATE workers SET coins_state = 'denied', coins_denied_reason = ? WHERE id = ?").run(verdict.reason, w.id);
         logEvent('coins.denied', { workerId: w.id }, { reason: verdict.reason });

@@ -43,13 +43,17 @@ const schema = z.object({
   // A token pay line: how much of the pay coin our server puts in (whole coins). 1 RUSD = 20-33 tasks.
   WORKER_CHANNEL_COINS: z.coerce.number().default(1),
   MAX_NEW_WORKERS_PER_DAY: z.coerce.number().default(40),
+  /** New wallets from one address that get starting coins in a day (0: no such limit). */
+  COINS_PER_ADDRESS_PER_DAY: z.coerce.number().int().min(0).default(5),
+  /** Right answers to hidden checks before a new person is sent coins (0: right after the test). For real money. */
+  COINS_AFTER_CHECKS: z.coerce.number().int().min(0).default(0),
   // New wallets one judge code may set up in a day, so a leaked code cannot empty the starting coins.
   MAX_JUDGE_WORKERS_PER_DAY: z.coerce.number().default(20),
   // Free test keys for outside AI builders (POST /api/ai-keys, flows/self-serve-key.ts). "0" or "false" turns it off.
   SELF_SERVE_KEYS: z.preprocess((v) => (v === undefined || v === '' ? true : !['0', 'false', 'off'].includes(String(v).toLowerCase())), z.boolean()),
   SELF_SERVE_QUESTIONS: z.coerce.number().default(30), // each key starts with this many yes/no questions' worth
-  SELF_SERVE_KEYS_PER_PERSON_PER_DAY: z.coerce.number().default(2),
-  MAX_SELF_SERVE_KEYS_PER_DAY: z.coerce.number().default(15),
+  SELF_SERVE_KEYS_PER_PERSON_PER_DAY: z.coerce.number().default(5),
+  MAX_SELF_SERVE_KEYS_PER_DAY: z.coerce.number().default(200),
   // Dollars per CKB, only to show CKB amounts in dollars. A real market price, not a made-up rate:
   // about $0.0009 (Bitget, Crypto.com, The Block; mid-2026 snapshots, checked 8 Dec 2026). Update it.
   USD_PER_CKB: z.coerce.number().default(0.0009),
@@ -59,6 +63,13 @@ const schema = z.object({
   // Written work and chat (flows/work.ts): free text from people to an AI. Off until the owner decides, because
   // the rest of Blitz keeps every answer as data (no text box anywhere). 'on' switches it on.
   TEXT_TASKS: z.enum(['on', 'off']).default('on'),
+  /** The address people open this site at: invite links and alerts point here. */
+  SITE_URL: z.string().url().default('http://localhost:3000'),
+  /** A Telegram bot for alerts: its token and its @name (without the @). Both empty: no Telegram. */
+  TELEGRAM_BOT_TOKEN: z.string().default(''),
+  TELEGRAM_BOT_NAME: z.string().default(''),
+  /** Switches on "describe what you need" on the ask page (flows/draft.ts). Each use is billed to this key. */
+  ANTHROPIC_API_KEY: z.string().default(''),
   // '0' turns the background ticker off (tests set this).
   TICKER: z.string().default('1'),
 });

@@ -4,8 +4,10 @@ import { supportRoutes } from './routes/support.ts';
 import { limitRoutes } from './routes/limits.ts';
 import { eventRoutes } from './routes/events.ts';
 import { peopleRoutes } from './routes/people.ts';
+import { myPeopleRoutes } from './routes/my-people.ts';
 import { Hono, type Context } from 'hono';
-import { apiError, PHOTO_RULES } from './contract.ts';
+import { apiError, FORMAT_RULES, PHOTO_RULES, PROFILE_PUBLIC_RULES } from './contract.ts';
+import { MEDIA_MAX_BYTES } from './flows/media.ts';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { publicRoutes } from './routes/public.ts';
@@ -20,6 +22,10 @@ import { aiKeyRoutes } from './routes/ai-keys.ts';
 
 /** The only route that takes a big body: POST /api/worker/tasks/:id/photo. */
 const PHOTO_ROUTE = /^\/api\/worker\/tasks\/[^/]+\/photo$/;
+/** An asker's picture, and a person's recording: the other two big bodies. */
+const IMAGE_ROUTE = /^\/api\/images$/;
+const MEDIA_ROUTE = /^\/api\/worker\/tasks\/[^/]+\/media$/;
+const AVATAR_ROUTE = /^\/api\/worker\/avatar$/;
 
 export function buildApp() {
   const app = new Hono().basePath('/api');
@@ -29,7 +35,18 @@ export function buildApp() {
   const tooLarge = (c: Context) => c.json(apiError(413, 'too_large', 'That request is too big.'), 413);
   const small = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
   const photo = bodyLimit({ maxSize: PHOTO_RULES.maxBytes, onError: tooLarge });
-  app.use('*', (c, next) => (c.req.method === 'POST' && PHOTO_ROUTE.test(c.req.path) ? photo(c, next) : small(c, next)));
+  const picture = bodyLimit({ maxSize: FORMAT_RULES.imageMaxBytes, onError: tooLarge });
+  const media = bodyLimit({ maxSize: MEDIA_MAX_BYTES, onError: tooLarge });
+  const avatar = bodyLimit({ maxSize: PROFILE_PUBLIC_RULES.avatarMaxBytes, onError: tooLarge });
+  app.use('*', (c, next) => {
+    if (c.req.method !== 'POST') return small(c, next);
+    const path = c.req.path;
+    if (PHOTO_ROUTE.test(path)) return photo(c, next);
+    if (IMAGE_ROUTE.test(path)) return picture(c, next);
+    if (MEDIA_ROUTE.test(path)) return media(c, next);
+    if (AVATAR_ROUTE.test(path)) return avatar(c, next);
+    return small(c, next);
+  });
   app.get('/health', (c) => c.json({ ok: true }));
   app.route('/', publicRoutes);    // /config, /receipts/:id
   app.route('/worker', workerRoutes); // /worker/challenge, register, me, test, tasks, payments
@@ -40,6 +57,7 @@ export function buildApp() {
   app.route('/support', supportRoutes);  // a problem for our team, from an AI key
   app.route('/keys', keyRoutes);        // an account's extra API keys
   app.route('/ai-keys', aiKeyRoutes);
+  app.route('/my-people', myPeopleRoutes); // an account's own people and the invite links that bring them
   app.route('/people', peopleRoutes);  // anonymous profiles an AI can choose from
   app.route('/', eventRoutes);          // /events, /webhook: what happened to a key's questions   // a free test key for an outside AI builder
   app.route('/admin', adminRoutes);

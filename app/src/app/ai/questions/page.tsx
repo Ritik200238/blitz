@@ -119,7 +119,7 @@ export default function MyQuestionsPage() {
               spellCheck={false}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
-              className="mt-2 block h-12 w-full rounded-xl border-2 border-ink bg-white px-3 font-mono text-base"
+              className="mt-2 block h-12 w-full rounded-xl border-2 border-ink bg-card px-3 font-mono text-base text-ink"
             />
             <p className="mt-2 text-sm text-ink-3">It stays in this browser tab and is sent only to Blitz. Closing the tab forgets it.</p>
             <Button type="submit" busy={busy} disabled={!typed.trim()} className="mt-4">
@@ -206,7 +206,7 @@ function tally(q: MyQuestionView): string {
   for (const a of q.answers) if (typeof a === 'number') counts.set(a, (counts.get(a) ?? 0) + 1);
   return [...counts.entries()]
     .sort((x, y) => y[1] - x[1] || x[0] - y[0])
-    .map(([i, n]) => `${answerText(i, q.answerType, q.options)} ×${n}`)
+    .map(([i, n]) => `${answerText(i, q.answerType, q.options, q.format)} ×${n}`)
     .join(' · ');
 }
 
@@ -228,10 +228,10 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
         {q.answers.length > 0 ? (
           <span className="text-xl font-black">
             {q.answers.length === 1
-              ? answerText(q.answers[0]!, q.answerType, q.options)
+              ? answerText(q.answers[0]!, q.answerType, q.options, q.format)
               : q.answerType === 'choice'
                 ? tally(q)
-                : q.answers.map((a) => answerText(a, q.answerType, q.options)).join(' · ')}
+                : q.answers.map((a) => answerText(a, q.answerType, q.options, q.format)).join(' · ')}
           </span>
         ) : (
           <span className="font-semibold text-ink-2">{STATE_WORDS[q.state] ?? q.state}</span>
@@ -242,7 +242,7 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
             {q.confidenceReached === false && q.needConfidence !== null && ` (you asked for ${Math.round(q.needConfidence * 100)}%: the budget ran out first)`}
           </span>
         )}
-        {q.guess !== null && done && <span className="text-sm text-ink-3">your AI guessed {answerText(q.guess, q.answerType, q.options)}</span>}
+        {q.guess !== null && done && <span className="text-sm text-ink-3">your AI guessed {answerText(q.guess, q.answerType, q.options, q.format)}</span>}
       </div>
 
       {said.length > 0 && (
@@ -251,7 +251,7 @@ function QuestionCard({ q, coin }: { q: MyQuestionView; coin: PrepaidRes['coin']
           <ul className="mt-1 space-y-1">
             {said.map((x, i) => (
               <li key={i} className="break-words text-sm leading-6">
-                <span className="font-semibold">{answerText(x.a, q.answerType, q.options)}:</span> <span dir="auto">{x.r}</span>
+                <span className="font-semibold">{answerText(x.a, q.answerType, q.options, q.format)}:</span> <span dir="auto">{x.r}</span>
               </li>
             ))}
           </ul>

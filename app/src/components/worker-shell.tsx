@@ -2,6 +2,7 @@
 // The frame around every worker screen: one wallet, one session, the money bar on top.
 // Loaded only in the browser (see app/(worker)/layout.tsx): the wallet cannot run on the server.
 
+import { BottomBar } from './bottom-bar';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { WalletProvider } from '@/wallet/react';
 import type { BlitzWallet } from '@/wallet/types';
@@ -49,6 +50,7 @@ export default function WorkerShell({ children }: { children: ReactNode }) {
               wallet lives in this browser.
             </p>
           </footer>
+          <BottomBar />
           <PaidToast />
         </div>
       </SessionProvider>

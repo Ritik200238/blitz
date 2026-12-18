@@ -60,10 +60,10 @@ else console.log('no answer:', r.reason);`;
       <p className="mt-3 text-sm text-ink-2">
         The kit is not on npm yet. Install it from our repository, in your project&apos;s folder:
       </p>
-      <pre tabIndex={0} aria-label="Install commands" className="mt-2 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
+      <pre tabIndex={0} aria-label="Install commands" className="mt-2 overflow-x-auto rounded-card bg-night p-4 text-sm leading-6 text-white">
         <code>{INSTALL}</code>
       </pre>
-      <pre tabIndex={0} aria-label="Code sample" className="mt-3 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
+      <pre tabIndex={0} aria-label="Code sample" className="mt-3 overflow-x-auto rounded-card bg-night p-4 text-sm leading-6 text-white">
         <code>{sample}</code>
       </pre>
       <h3 className="mt-6 text-xl font-extrabold text-ink">Or no code at all: our hosted MCP server</h3>
@@ -71,7 +71,7 @@ else console.log('no answer:', r.reason);`;
         Any assistant that speaks MCP can ask a person with just our address and your key. It pays from the key&apos;s
         prepaid balance. In Claude Code:
       </p>
-      <pre tabIndex={0} aria-label="Hosted MCP command" className="mt-2 overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
+      <pre tabIndex={0} aria-label="Hosted MCP command" className="mt-2 overflow-x-auto rounded-card bg-night p-4 text-sm leading-6 text-white">
         <code>{`claude mcp add --transport http blitz ${origin}/mcp --header "Authorization: Bearer <your key>"`}</code>
       </pre>
       <p className="mt-3 text-sm text-ink-2">
@@ -123,7 +123,7 @@ function FreeKey() {
               Fiber node.
             </p>
           </Notice>
-          <pre tabIndex={0} aria-label="Your API key" className="overflow-x-auto rounded-card bg-ink p-4 text-sm leading-6 text-white">
+          <pre tabIndex={0} aria-label="Your API key" className="overflow-x-auto rounded-card bg-night p-4 text-sm leading-6 text-white">
             <code>{`export BLITZ_API_KEY=${key.apiKey}`}</code>
           </pre>
           <p className="text-sm text-ink-2">

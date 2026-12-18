@@ -3,8 +3,9 @@
 // Anyone with the link can read it; no wallet and no sign-in are involved.
 // If the page was rendered while our server was unreachable, the browser keeps trying.
 
+import { savedKey } from '@/app/ask/api';
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, useRef } from 'react';
 import { api, hasSavedSession, isFailure } from '@/lib/api';
 import type { PaymentView, ReceiptRes } from '@/lib/contract';
 import { amountParts, answerText, coinInfo, coinsLabel, moneyNote, SCREEN_COIN, seconds, shortId, usdPerCoin } from '@/lib/format';
@@ -103,6 +104,21 @@ export function ReceiptView({ id, initial, missing: missingAtFirst, rate: rateAt
     };
   }, [id, missing, settled, receipt]);
 
+  // A private receipt was drawn as a stranger sees it: ask once more with this browser's session, if it has one.
+  const locked = receipt?.payment.private === true && receipt.payment.question === '';
+  const askedAsOwner = useRef(false);
+  useEffect(() => {
+    if (!locked || askedAsOwner.current) return;
+    askedAsOwner.current = true;
+    const key = savedKey();
+    void (async () => {
+      const mine = hasSavedSession() ? await api.receipt(id) : null;
+      if (mine && mine.payment.question !== '') return setReceipt(mine);
+      const asked = key ? await api.receiptAsAsker(id, key) : null;
+      if (asked) setReceipt(asked);
+    })().catch(() => undefined);
+  }, [id, locked]);
+
   useEffect(() => {
     if (rate !== null) return;
     let alive = true;
@@ -175,11 +191,13 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
   const paid = p.state === 'paid';
   const unfinished = p.state === 'paid' ? null : UNFINISHED[p.state];
   // Written work on a public receipt: only its length. The words went to the AI that paid for them.
-  const human = p.textChars !== undefined ? `Written work, ${p.textChars} characters. Only the AI that paid for it can read it.` : answerText(p.answer, p.answerType, p.options);
-  const ai = p.aiGuess !== null ? answerText(p.aiGuess, p.answerType, p.options) : null;
+  const human = p.textChars !== undefined ? `Written work, ${p.textChars} characters. Only the AI that paid for it can read it.` : answerText(p.answer, p.answerType, p.options, p.format);
+  const ai = p.aiGuess !== null ? answerText(p.aiGuess, p.answerType, p.options, p.format) : null;
   const agree = p.aiGuess !== null && p.aiGuess === p.answer;
   // Paid on top of a piece of work (a tip, a check-in, a bonus, money back): there is no question or answer to show.
   const extra = p.basis === 'tip' || p.basis === 'slice' || p.basis === 'bonus' || p.basis === 'expense';
+  // A private question seen by a stranger: the payment, and nothing about what was asked.
+  const locked = p.private === true && p.question === '';
 
   return (
     <article className="overflow-hidden rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card" aria-labelledby="receipt-title">
@@ -245,7 +263,11 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
         )}
 
         <div className="border-t-2 border-sunk mt-6 pt-5">
-          {extra ? (
+          {locked ? (
+            <p className="leading-7 text-ink-2">
+              A private question. Only the person who was paid and whoever asked can see what it was.
+            </p>
+          ) : extra ? (
             <>
               <p className="text-sm font-semibold text-ink-3">What it pays for</p>
               <p dir="auto" className="mt-1 break-words text-lg font-semibold leading-7">{p.question}</p>
@@ -311,11 +333,13 @@ function Slip({ receipt, rate }: { receipt: ReceiptRes; rate: number | null }) {
               {coinsLabel(p.fee, coinInfo(p.coin))}
             </Row>
           )}
-          <Row term="Worker's wallet">
-            <span className="font-typewriter font-bold" title={receipt.workerPubkey}>
-              {shortId(receipt.workerPubkey, 8, 6)}
-            </span>
-          </Row>
+          {receipt.workerPubkey !== '' && (
+            <Row term="Worker's wallet">
+              <span className="font-typewriter font-bold" title={receipt.workerPubkey}>
+                {shortId(receipt.workerPubkey, 8, 6)}
+              </span>
+            </Row>
+          )}
           {p.paymentHash && (
             <Row term="Payment proof code">
               <span className="font-typewriter font-bold" title={p.paymentHash}>

@@ -67,7 +67,7 @@ async function openStep(proof: SwapProof, p: PaymentView): Promise<Step> {
     const key = await crypto.subtle.importKey('raw', buf(proof.preimage), { name: 'AES-GCM' }, false, ['decrypt']);
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(proof.iv) }, key, buf(proof.ciphertext));
     const locked = JSON.parse(new TextDecoder().decode(plain)) as { taskId?: string; type?: AnswerType; value?: AnswerValue; photo?: string };
-    const opened = answerText(locked.value ?? null, p.answerType, p.options);
+    const opened = answerText(locked.value ?? null, p.answerType, p.options, p.format);
     return locked.taskId === p.taskId && locked.type === p.answerType && locked.value === p.answer
       ? {
           title,

@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
 import { LocalTime } from '@/components/local-time';
-import { call, downloadPhotos, photoUrl, problemText } from './http';
+import { call, downloadPhotos, mediaUrl, photoUrl, problemText } from './http';
 
 /** The job's keep/drop marks and a way to change one, for every photo on the page. */
 const Picks = createContext<{ picks: Record<string, PhotoPick>; pick(sha: string, p: PhotoPick | null): void } | null>(null);
@@ -386,6 +386,30 @@ function TheirWords({ text }: { text: string }) {
   );
 }
 
+/** Loaded only when asked for: a recording can be several megabytes. */
+function Recording({ apiKey, taskId, mediaId }: { apiKey: string; taskId: string; mediaId: string }) {
+  const [media, setMedia] = useState<{ url: string; video: boolean } | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'gone'>('idle');
+  useEffect(() => () => void (media && URL.revokeObjectURL(media.url)), [media]);
+  if (media) return media.video ? <video controls src={media.url} className="w-full rounded-control border border-line" /> : <audio controls src={media.url} className="w-full" />;
+  return (
+    <p>
+      <Button
+        size="md"
+        variant="secondary"
+        busy={state === 'loading'}
+        onClick={() => {
+          setState('loading');
+          void mediaUrl(apiKey, taskId, mediaId).then((m) => (m ? setMedia(m) : setState('gone')));
+        }}
+      >
+        Play their recording
+      </Button>
+      {state === 'gone' && <span className="ml-2 text-ink-3">The recording has been deleted or could not be loaded.</span>}
+    </p>
+  );
+}
+
 function Photo({ apiKey, taskId, sha }: { apiKey: string; taskId: string; sha: string }) {
   const sorting = useContext(Picks);
   const [src, setSrc] = useState<string | null>(null);
@@ -424,7 +448,7 @@ function Photo({ apiKey, taskId, sha }: { apiKey: string; taskId: string; sha: s
               type="button"
               aria-pressed={mine === p}
               onClick={() => sorting.pick(sha, mine === p ? null : p)}
-              className={`hit rounded-control border-2 px-2 py-0.5 font-semibold ${mine === p ? 'border-ink bg-ink text-white' : 'border-line-strong'}`}
+              className={`hit rounded-control border-2 px-2 py-0.5 font-semibold ${mine === p ? 'border-ink bg-ink text-card' : 'border-line-strong'}`}
             >
               {p === 'keep' ? 'Keep' : 'Drop'}
             </button>
@@ -477,6 +501,7 @@ function Piece({ apiKey, taskId, job, piece: s, busy, act }: { apiKey: string; t
               ))}
             </div>
           )}
+          {s.proof.recording && <Recording apiKey={apiKey} taskId={taskId} mediaId={s.proof.recording} />}
           {s.proof.link && (
             <p>
               Link they sent:{' '}

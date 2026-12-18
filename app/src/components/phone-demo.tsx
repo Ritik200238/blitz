@@ -32,14 +32,14 @@ export function PhoneDemo() {
             <span className="demo-yes rounded-2xl border-[2.4px] border-ink py-3">Yes</span>
             <span className="rounded-2xl border-[2.4px] border-ink py-3">No</span>
           </p>
-          <p className="mt-3 rounded-2xl bg-ink py-3.5 text-center font-typewriter text-lg font-bold text-white">Send answer</p>
+          <p className="mt-3 rounded-2xl bg-night py-3.5 text-center font-typewriter text-lg font-bold text-white">Send answer</p>
         </div>
         <div className="demo-paid sticker absolute -bottom-[3.4rem] left-2 z-10 -rotate-6 rounded-2xl px-5 py-3" aria-hidden="true">
           <b className="block font-display text-4xl font-extrabold leading-none tabular-nums [font-stretch:62%]">+{NUM}{WORD.length > 0 ? ` ${WORD.join(' ')}` : ''}</b>
           <span className="mt-1 block font-typewriter text-xs font-bold">received in 0.3 s</span>
         </div>
       </div>
-      <figcaption className="mt-16 text-center font-typewriter text-sm text-ink-3">
+      <figcaption className="relative mt-24 text-center font-typewriter text-sm text-ink-3">
         <span className="sr-only">
           An AI asks: is this pharmacy open right now? A person taps yes and receives {PAY} in 0.3 seconds.{' '}
         </span>

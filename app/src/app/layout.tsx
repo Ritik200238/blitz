@@ -25,9 +25,15 @@ export const viewport: Viewport = {
   themeColor: '#4a3ee0',
 };
 
+const THEME_SCRIPT = `try{var t=localStorage.getItem('blitz.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t}catch(e){}`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${figtree.variable} ${tamil.variable} ${archivo.variable} ${courier.variable} ${gochi.variable}`}>
+    <html lang="en" className={`${figtree.variable} ${tamil.variable} ${archivo.variable} ${courier.variable} ${gochi.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Before the first paint, so a dark page never flashes white. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         {/* The wobble behind every hand-drawn outline (.sk in globals.css). Drawn once, never visible by itself. */}
         <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">

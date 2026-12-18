@@ -33,9 +33,48 @@
   --bad: #b42318;
   --bad-soft: #fde7e5;
   --focus: #4a3ee0;
+  /* Code blocks and dark bands: dark in both themes, with white text. */
+  --night: #0e1033;
+}
+
+/* Dark: chosen with the button in the bar, or followed from the device (the script in app/layout.tsx). */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #0f1024;
+  --card: #171936;
+  --sunk: #23264a;
+  --ink: #eeeffc;
+  --ink-2: #c8cbee;
+  --ink-3: #a4a8d6;
+  --line: #2f3263;
+  --line-strong: #555aa3;
+  --brand: #968eff; /* dark text on it: 7:1 */
+  --brand-deep: #b3adff;
+  --on-brand: #0e1033;
+  --cream: #2c2a17;
+  --money: #5bd993;
+  --money-soft: #12321f;
+  --on-money: #06240f;
+  --wait: #ffc463;
+  --wait-soft: #3b2b08;
+  --bad: #ff9086;
+  --bad-soft: #401816;
+  --focus: #ffe84d;
+  --night: #070817;
+}
+/* Yellow stays yellow, so what is written on it stays dark. */
+:root[data-theme='dark'] :is(.bg-sun, .sticker) {
+  --ink: #0e1033;
+  --ink-2: #363a66;
+  --ink-3: #4a4e7a;
+  --line-strong: #0e1033;
+  --money: #0a5c31;
+  --wait: #6b3f00;
+  color: #0e1033;
 }
 
 @theme inline {
+  --color-night: var(--night);
   --color-paper: var(--paper);
   --color-card: var(--card);
   --color-sunk: var(--sunk);

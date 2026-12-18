@@ -2,6 +2,7 @@
 // Always on screen for a worker: where the money is, whether we are connected, and that the
 // safety watcher is on. Rule one of our screens: never leave the person guessing about their money.
 
+import { ThemeToggle } from './theme-toggle';
 import { SCREEN_COIN, usdPerCoin } from '@/lib/format';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -64,11 +65,13 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
           )}
         </Link>
 
-        <nav aria-label="Worker pages" className="order-3 flex items-center gap-1 text-sm font-medium md:order-none">
+        {/* On a phone these are the bar at the bottom of the screen. */}
+        <nav aria-label="Worker pages" className="order-3 flex items-center gap-1 text-sm font-medium max-md:hidden md:order-none">
           {canWork &&
             [
               { href: '/tasks', label: 'Tasks' },
               { href: '/earnings', label: 'Earnings' },
+              { href: '/profile', label: 'Profile' },
             ].map((item) => {
               const here = pathname === item.href;
               return (
@@ -87,6 +90,7 @@ export function MoneyBar({ testWallet }: { testWallet: boolean }) {
         </nav>
 
         <div className="order-4 ml-auto flex items-center gap-x-4 text-xs text-ink-2 md:order-none">
+          <ThemeToggle />
           {testWallet && (
             <span className="rounded-full bg-sun px-2 py-0.5 font-bold text-ink">
               Test wallet

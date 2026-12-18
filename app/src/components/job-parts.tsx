@@ -4,6 +4,7 @@
 // bonuses earned), and on a job paid by the hour the shift itself: check in every few minutes and each check-in
 // is paid within about a second, plus money back for things bought for the job.
 
+import { Recorder } from './recorder';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api, ApiFailure, failureMessage } from '@/lib/api';
 import { JOB_PRESET_NAMES, JOB_RULES, type AnswerRes, type JobAnswers, type JobProofReq, type JobQuestion, type JobView, type MyWorkView, type TaskView } from '@/lib/contract';
@@ -269,14 +270,16 @@ export interface ProofDraft {
   checklist: Record<string, { done: boolean | null; note: string }>;
   answers: JobAnswers;
   bonusClaims: Record<string, number>;
+  recordingId: string | null;
 }
-export const emptyProof = (): ProofDraft => ({ photos: [], link: '', checklist: {}, answers: {}, bonusClaims: {} });
+export const emptyProof = (): ProofDraft => ({ photos: [], link: '', checklist: {}, answers: {}, bonusClaims: {}, recordingId: null });
 
 /** What still has to be filled in before the work can go, in plain words; null when it can. */
 export function proofMissing(job: JobView, d: ProofDraft): string | null {
   const p = job.proof;
   if (p.photos && d.photos.length < p.photos.min) return `Add ${p.photos.min - d.photos.length} more photo${p.photos.min - d.photos.length === 1 ? '' : 's'}.`;
   if (p.link && !/^https?:\/\/\S{3,}$/i.test(d.link.trim())) return 'Add the link (it starts with https://).';
+  if (p.recording && !d.recordingId) return p.recording === 'audio' ? 'Record your voice.' : 'Record your screen.';
   if (p.checklist?.some((s) => d.checklist[s.id]?.done == null)) return 'Say for each step whether you did it.';
   if (p.questions && missingAnswers(p.questions, d.answers).length > 0) return 'Answer the questions.';
   return null;
@@ -287,6 +290,7 @@ export function proofReq(job: JobView, d: ProofDraft): JobProofReq {
   return {
     ...(p.photos ? { photoIds: d.photos.map((x) => x.photoId) } : {}),
     ...(p.link ? { link: d.link.trim() } : {}),
+    ...(p.recording && d.recordingId ? { recordingId: d.recordingId } : {}),
     ...(p.checklist?.length
       ? { checklist: Object.fromEntries(p.checklist.map((s) => [s.id, { done: d.checklist[s.id]?.done === true, ...(d.checklist[s.id]?.note.trim() ? { note: d.checklist[s.id]!.note.trim() } : {}) }])) }
       : {}),
@@ -299,6 +303,7 @@ export function ProofForm({ task, draft, onChange, disabled, rate }: { task: Tas
   const job = task.job!;
   const p = job.proof;
   const linkId = useId();
+  const { withSession } = useSession();
   const set = (part: Partial<ProofDraft>) => onChange({ ...draft, ...part });
   return (
     <div className="mt-5 space-y-5">
@@ -311,6 +316,14 @@ export function ProofForm({ task, draft, onChange, disabled, rate }: { task: Tas
           disabled={disabled}
           label={p.photos.min > 0 ? `Photos (at least ${p.photos.min})` : 'Photos (if you have any)'}
           hint="Take them now, of exactly what the job asks."
+        />
+      )}
+      {p.recording && (
+        <Recorder
+          kind={p.recording}
+          disabled={disabled}
+          upload={async (blob) => (await withSession(() => api.uploadRecording(task.id, blob))).mediaId}
+          onRecorded={(recordingId) => set({ recordingId })}
         />
       )}
       {p.link && (

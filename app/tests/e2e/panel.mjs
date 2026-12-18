@@ -164,7 +164,8 @@ try {
 
   await poster.bringToFront();
   await poster.goto(BASE + '/ai/questions');
-  if (await poster.locator('#key').count()) {
+  // The tab may already hold the key, in which case the form is drawn for a moment and then replaced by the list.
+  if (!(await poster.getByText(Q).waitFor({ timeout: 8_000 }).then(() => true, () => false))) {
     await poster.locator('#key').fill(key.apiKey);
     await poster.getByRole('button', { name: /Open|Show|See/ }).first().click();
   }

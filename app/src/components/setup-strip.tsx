@@ -69,6 +69,18 @@ export function SetupStrip() {
 
   if (stage === 'ready' || stage === 'denied' || stage === 'closed') return null;
 
+  if (stage === 'coins' && worker.checksBeforeCoins > 0) {
+    return (
+      <Notice tone="info" title="Keep going: your pay line opens after a few good answers">
+        <p>
+          Some tasks are checks with a known answer. Get {worker.checksBeforeCoins} more of them right and we set up your
+          pay line. This keeps scripts from taking the starting coins.
+        </p>
+        {waiting}
+      </Notice>
+    );
+  }
+
   if (stage === 'coins_failed' || stage === 'pay_line_failed') {
     return (
       <Notice

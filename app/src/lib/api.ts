@@ -10,13 +10,17 @@ import type {
   AnswerReq,
   AnswerRes,
   ApiError,
+  AlertsRes,
   ChallengeRes,
+  JoinPreviewRes,
+  WorkerGroupsRes,
   ConfigRes,
   InvoiceReq,
   InvoiceRes,
   LanguageCode,
   LanguagesReq,
   MessageView,
+  MyProfile,
   MyWorkRes,
   PaymentsRes,
   PhotoRes,
@@ -135,7 +139,8 @@ interface CallOptions {
   body?: unknown;
   /** Sent as it is instead of JSON (a photo), with these headers. */
   raw?: { body: Blob; headers: Record<string, string> };
-  auth?: boolean;
+  /** true: a session is needed. 'if-any': send it when there is one (a private receipt shows more to its owner). */
+  auth?: boolean | 'if-any';
   timeoutMs?: number;
 }
 
@@ -144,8 +149,8 @@ async function call<T>(path: string, { method = 'GET', body, raw, auth = true, t
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (auth) {
     const token = currentToken();
-    if (!token) throw new ApiFailure('auth', 'Please start again.', 'no_session', 401);
-    headers.authorization = `Bearer ${token}`;
+    if (!token && auth !== 'if-any') throw new ApiFailure('auth', 'Please start again.', 'no_session', 401);
+    if (token) headers.authorization = `Bearer ${token}`;
   }
 
   // A hung request must not freeze the sync loop, so every call has a deadline.
@@ -218,6 +223,15 @@ export const api = {
   addService: (req: ServiceReq) => post<ServiceView>('/worker/services', req),
   removeService: (serviceId: string) => call<{ services: ServiceView[] }>(`/worker/services/${id(serviceId)}`, { method: 'DELETE' }),
   tasks: () => call<TasksRes>('/worker/tasks'),
+  uploadRecording: (taskId: string, blob: Blob) =>
+    call<{ mediaId: string }>(`/worker/tasks/${id(taskId)}/media`, {
+      method: 'POST',
+      raw: { body: blob, headers: { 'content-type': blob.type || 'application/octet-stream' } },
+      timeoutMs: 120_000,
+    }),
+  myProfile: () => call<MyProfile>('/worker/profile'),
+  saveProfile: (body: { name: string; bio: string; public: boolean }) => call<MyProfile>('/worker/profile', { method: 'PUT', body }),
+  saveAvatar: (jpeg: Blob) => call<MyProfile>('/worker/avatar', { method: 'POST', raw: { body: jpeg, headers: { 'content-type': 'image/jpeg' } }, timeoutMs: 60_000 }),
   /** takenAt: the picture file's own time. The server refuses one older than the moment the task was opened. */
   uploadPhoto: (taskId: string, jpeg: Blob, takenAt: number) =>
     call<PhotoRes>(`/worker/tasks/${id(taskId)}/photo`, {
@@ -253,7 +267,26 @@ export const api = {
   /** A restored wallet: close the pay line it no longer holds. */
   recoverPayLine: () => post<{ worker: WorkerView }>('/worker/pay-line/recover', {}, { timeoutMs: 30_000 }),
 
-  receipt: (paymentId: string) => call<ReceiptRes>(`/receipts/${id(paymentId)}`, { auth: false }),
+  receipt: (paymentId: string) => call<ReceiptRes>(`/receipts/${id(paymentId)}`, { auth: 'if-any' }),
+  /** As the account that asked: only its key reads a private receipt whole. */
+  receiptAsAsker: async (paymentId: string, key: string): Promise<ReceiptRes | null> => {
+    const res = await fetch(`/api/receipts/${id(paymentId)}`, { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' });
+    return res.ok ? ((await res.json()) as ReceiptRes) : null;
+  },
+
+  // Alerts for when the page is closed.
+  alerts: () => call<AlertsRes>('/worker/alerts'),
+  subscribePush: (sub: PushSubscriptionJSON) => post<AlertsRes>('/worker/alerts/push', sub),
+  unsubscribePush: (endpoint: string) => call<AlertsRes>('/worker/alerts/push', { method: 'DELETE', body: { endpoint } }),
+  linkTelegram: () => post<{ url: string }>('/worker/alerts/telegram', {}),
+  unlinkTelegram: () => call<AlertsRes>('/worker/alerts/telegram', { method: 'DELETE' }),
+
+  // Groups: invite links, and leaving.
+  previewJoin: (code: string) => call<JoinPreviewRes>(`/worker/join/${id(code)}`),
+  join: (code: string) => post<JoinPreviewRes>(`/worker/join/${id(code)}`, {}),
+  groups: () => call<WorkerGroupsRes>('/worker/groups'),
+  leaveGroup: (groupId: string) => call<{ ok: true }>(`/worker/groups/${id(groupId)}`, { method: 'DELETE' }),
+  reportTask: (taskId: string, reason: string) => post<{ ok: true }>(`/worker/tasks/${id(taskId)}/report`, { reason }),
   receipts: (peopleOnly: boolean, after: string | null) =>
     call<ReceiptsRes>(`/receipts?people=${peopleOnly ? 1 : 0}${after ? `&after=${encodeURIComponent(after)}` : ''}`, { auth: false }),
 };

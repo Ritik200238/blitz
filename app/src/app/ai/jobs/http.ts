@@ -56,4 +56,16 @@ export async function photoUrl(key: string, taskId: string, sha: string): Promis
   }
 }
 
+/** A voice or screen recording a person sent, as a local address, fetched with the key. */
+export async function mediaUrl(key: string, taskId: string, mediaId: string): Promise<{ url: string; video: boolean } | null> {
+  try {
+    const res = await fetch(`/api/ask/${encodeURIComponent(taskId)}/media/${encodeURIComponent(mediaId)}`, { headers: { authorization: `Bearer ${key}` }, cache: 'no-store' });
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return { url: URL.createObjectURL(blob), video: blob.type.startsWith('video/') };
+  } catch {
+    return null;
+  }
+}
+
 export const problemText = (e: unknown) => (e instanceof Refused ? `${e.message}${e.fix ? ` ${e.fix}` : ''}` : 'Something went wrong. Please try again.');

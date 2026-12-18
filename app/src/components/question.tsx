@@ -2,9 +2,11 @@
 // One question with its answer buttons. Used by the test and by paid tasks, so they feel the same.
 // A written task (only where the server allows written work) gets a box to write in instead.
 
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import { PANEL_RULES, type AnswerValue, type TaskView } from '@/lib/contract';
 import { AnswerPad } from './answer-pad';
+import { imageUrl } from './charts';
+import { FormatPad, Glance } from './format-pad';
 import { WritePad } from './write-pad';
 import { Notice } from './ui/notice';
 
@@ -36,6 +38,15 @@ export function Question({ task, value, onChange, disabled, sendRef, redoNote, r
   const reasonId = `reason-${task.id}`;
   const links = task.answerType === 'choice' && task.optionLinks ? task.optionLinks : null;
   const signoff = task.purpose === 'signoff';
+  // A 5-second test asks its question only after the picture has been shown and taken away.
+  const [seenTask, setSeenTask] = useState<string | null>(null);
+  if (task.glance && task.image && seenTask !== task.id) {
+    return (
+      <div className="space-y-5">
+        <Glance key={task.id} taskId={task.id} image={task.image} onSeen={() => setSeenTask(task.id)} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-5">
       {task.context && (
@@ -45,6 +56,9 @@ export function Question({ task, value, onChange, disabled, sendRef, redoNote, r
           </p>
           <p dir="auto" className="mt-1 whitespace-pre-line break-words text-lg leading-8">{task.context}</p>
         </div>
+      )}
+      {task.image && !task.glance && task.format !== 'tap' && (
+        <img src={imageUrl(task.image)} alt="The picture this question is about" className="max-h-[28rem] w-auto max-w-full rounded-control border border-line" />
       )}
       <h2 dir="auto" id={titleId} className="break-words text-4xl font-extrabold leading-[1.12]">
         {task.question}
@@ -97,7 +111,19 @@ export function Question({ task, value, onChange, disabled, sendRef, redoNote, r
           <p className="mt-2 text-sm">Your first version is in the box below. Change it and send it again: this is your one rewrite.</p>
         </Notice>
       )}
-      {task.answerType === 'text' ? (
+      {task.format ? (
+        <FormatPad
+          key={task.id}
+          format={task.format}
+          options={task.options}
+          optionImages={task.optionImages}
+          image={task.image}
+          value={typeof value === 'number' ? value : null}
+          onChange={onChange}
+          disabled={disabled}
+          labelledBy={titleId}
+        />
+      ) : task.answerType === 'text' ? (
         <WritePad
           key={task.id}
           value={typeof value === 'string' ? value : ''}
@@ -111,6 +137,7 @@ export function Question({ task, value, onChange, disabled, sendRef, redoNote, r
         key={task.id}
         type={task.answerType}
         options={task.options}
+        optionImages={task.optionImages}
         value={typeof value === 'string' ? null : value}
         onChange={onChange}
         disabled={disabled}

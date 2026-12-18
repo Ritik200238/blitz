@@ -3,7 +3,7 @@
 // The price is on every row, so nobody starts work without knowing the pay.
 
 import type { TaskView } from '@/lib/contract';
-import { ANSWER_TYPE_LABEL, SCREEN_COIN, usd, usdOf } from '@/lib/format';
+import { SCREEN_COIN, taskKindLabel, usd, usdOf } from '@/lib/format';
 import { Money } from './ui/money';
 import { Spinner } from './ui/icons';
 import { TaskTags } from './task-tags';
@@ -53,7 +53,7 @@ export function TaskList({ tasks, rate, openingId, onOpen, minimumHourlyUsd }: T
                     <span dir="auto" className="mt-0.5 line-clamp-1 break-words leading-6 text-ink-2">{task.context}</span>
                   )}
                   <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-3">
-                    <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
+                    <span>{taskKindLabel(task)}</span>
                     <span>{task.photo ? 'needs a photo' : task.estSeconds >= 120 ? `about ${Math.round(task.estSeconds / 60)} min` : `about ${task.estSeconds} s`}</span>
                     {task.applyFirst && <span className="font-semibold text-ink-2">{task.picked ? 'picked: you can write it' : task.applied ? 'applied: waiting for the AI' : 'apply first'}</span>}
                     {/* The pay per hour, before anyone starts: nobody should find out afterwards. */}

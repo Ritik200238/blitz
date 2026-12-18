@@ -99,18 +99,18 @@ export default function GuidePage() {
                 <text x="360" y="158" textAnchor="middle" fontSize="12" fontWeight="400">Fiber node</text>
                 <text x="630" y="135" textAnchor="middle">A person</text>
                 <text x="630" y="158" textAnchor="middle" fontSize="12" fontWeight="400">wallet in the browser</text>
-                <g stroke="#4a3ee0" strokeWidth="4" fill="none" strokeLinecap="round" filter="url(#wob)">
+                <g stroke="var(--brand)" strokeWidth="4" fill="none" strokeLinecap="round" filter="url(#wob)">
                   <path d="M172 125 L278 125" />
                   <path d="M442 125 L548 125" />
                 </g>
-                <path d="M268 117 L280 125 L268 133Z M538 117 L550 125 L538 133Z" fill="#4a3ee0" />
-                <text x="225" y="108" textAnchor="middle" fill="#4a3ee0" fontSize="13">pays</text>
-                <text x="495" y="108" textAnchor="middle" fill="#4a3ee0" fontSize="13">pays</text>
+                <path d="M268 117 L280 125 L268 133Z M538 117 L550 125 L538 133Z" fill="var(--brand)" />
+                <text x="225" y="108" textAnchor="middle" fill="var(--brand)" fontSize="13">pays</text>
+                <text x="495" y="108" textAnchor="middle" fill="var(--brand)" fontSize="13">pays</text>
                 <text x="360" y="42" textAnchor="middle" fontSize="14">① The person’s wallet locks the answer with a secret key.</text>
                 <text x="360" y="64" textAnchor="middle" fontSize="14">② Its invoice asks for payment against that key’s fingerprint.</text>
                 <text x="360" y="240" textAnchor="middle" fontSize="14">③ The payment arrives. Fiber hands the key back to the payer.</text>
                 <text x="360" y="262" textAnchor="middle" fontSize="14">④ Only now can the AI open the answer. No payment, no answer.</text>
-                <text x="360" y="305" textAnchor="middle" fontSize="12" fontWeight="400" fill="#363a66">Each payment settles in about 0.1 to 0.2 seconds on testnet (measured, see the README).</text>
+                <text x="360" y="305" textAnchor="middle" fontSize="12" fontWeight="400" fill="var(--ink-2)">Each payment settles in about 0.1 to 0.2 seconds on testnet (measured, see the README).</text>
               </g>
             </svg>
           </figure>

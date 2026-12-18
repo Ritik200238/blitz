@@ -20,7 +20,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   }
   const big = p && p.payMs !== null ? `Paid in ${seconds(p.payMs)}` : 'Paid in about a second';
   const amount = p ? coinsLabel(p.amount, coinInfo(p.coin)) : '';
-  const question = p ? p.question.slice(0, 110) : 'A person answered an AI question.';
+  const question = p && !p.private ? p.question.slice(0, 110) : 'A person answered an AI question.';
   return new ImageResponse(
     (
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 72, background: '#2536e8', color: '#ffffff' }}>

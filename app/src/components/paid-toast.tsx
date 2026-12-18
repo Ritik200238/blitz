@@ -44,7 +44,7 @@ export function PaidToast() {
           key={shown.seq}
           className="anim-toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-card bg-sun p-4 shadow-[0_18px_40px_rgb(5_10_70/0.25)]"
         >
-          <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-ink text-sun">
+          <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-night text-sun">
             <CheckIcon className="size-4" />
           </span>
           <div className="min-w-0 flex-1 text-sm">

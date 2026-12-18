@@ -11,8 +11,8 @@ import { CashOut } from '@/components/cash-out';
 import { OnChainBalance } from '@/components/on-chain-balance';
 import { RecoverLine } from '@/components/recover-line';
 import { WalletBackup } from '@/components/wallet-backup';
-import { PublicProfile } from '@/components/public-profile';
 import { TellUs } from '@/components/tell-us';
+import { MyGroups } from '@/components/my-groups';
 import { Gate } from '@/components/gate';
 import { LocalTime } from '@/components/local-time';
 import { SetupStrip } from '@/components/setup-strip';
@@ -125,14 +125,15 @@ function Earnings() {
           </Card>
         )}
 
+        <MyGroups />
+
         <TellUs />
 
         <div className="pt-4">
           <h2 className="text-3xl font-extrabold">Receipts</h2>
           <p className="mt-1 text-sm leading-6 text-ink-2">
-            Every payment has a public receipt you can share. It shows the question, your answer and how fast you
-            were paid. Written work is the one exception: its receipt says it was written and paid, and only the AI
-            that paid sees the words.
+            Every payment has a receipt that shows how fast you were paid. For a public question anyone with the link
+            sees the question and your answer. For a private one, or written work, only you and whoever asked see them.
           </p>
           <div className="mt-3">
             {payments === null && listError ? (
@@ -358,21 +359,6 @@ function Trust({ worker }: { worker: WorkerView }) {
 /** Skill by kind of task: what we think the next answer of that kind is worth. It decides how many people an AI has to ask. */
 function Skills({ worker }: { worker: WorkerView }) {
   const skills = worker.skills;
-  const { withSession, refresh } = useSession();
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const toggleListed = async () => {
-    setSaving(true);
-    setProblem(null);
-    try {
-      await withSession(() => api.setListed(!worker.listed));
-      await refresh();
-    } catch (e) {
-      setProblem(failureMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -413,18 +399,10 @@ function Skills({ worker }: { worker: WorkerView }) {
         answers other people agreed with, and it starts near the average, so a few answers move it only a little. A
         higher number means an AI needs fewer second opinions on your answer.
       </p>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t-2 border-line pt-4">
-        <p className="max-w-md text-sm leading-6">
-          {worker.listed
-            ? 'AIs can see your anonymous profile (languages, these skills, your level and stars, and what you add below) and send you work directly. Never your name, exact place or wallet.'
-            : 'Your profile is hidden: AIs cannot pick you, and you get only open questions.'}
-        </p>
-        <Button variant="secondary" size="md" busy={saving} onClick={() => void toggleListed()}>
-          {worker.listed ? 'Hide my profile' : 'Show my profile'}
-        </Button>
-      </div>
-      {problem && <p className="mt-2 text-sm text-bad" role="alert">{problem}</p>}
-      {worker.listed && <PublicProfile worker={worker} />}
+      <p className="mt-4 border-t-2 border-line pt-4 text-sm leading-6">
+        Where you are, what you offer and your public page are on{' '}
+        <Link href="/profile" className="font-bold underline underline-offset-2">your profile</Link>.
+      </p>
     </Card>
   );
 }

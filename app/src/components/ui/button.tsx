@@ -20,7 +20,7 @@ const VARIANT: Record<Variant, string> = {
   quiet: 'text-ink-2 hover:bg-sunk hover:text-ink',
   // The two below are for use on a dark background.
   sun: 'bg-sun text-ink shadow-[5px_5px_0_#fff] [--btn-line:#fff] hover:brightness-95 active:shadow-[2px_2px_0_#fff]',
-  ghost: 'text-on-brand [--btn-line:rgb(255_255_255/0.75)] hover:bg-white/10',
+  ghost: 'text-white [--btn-line:rgb(255_255_255/0.75)] hover:bg-white/10',
 };
 // Both sizes clear the 44px touch target.
 const SIZE: Record<Size, string> = {

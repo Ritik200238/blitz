@@ -42,6 +42,7 @@ interface Draft {
   photosMin: string;
   photosMax: string;
   link: boolean;
+  recording: '' | 'audio' | 'screen';
   checklistText: string;
   bonusTitle: string;
   bonusCondition: string;
@@ -69,6 +70,7 @@ const START: Draft = {
   photosMin: '0',
   photosMax: '0',
   link: false,
+  recording: '',
   checklistText: '',
   bonusTitle: '',
   bonusCondition: '',
@@ -107,6 +109,7 @@ function build(d: Draft): { body: Record<string, unknown> } | { problem: string 
   const pMax = Number(d.photosMax);
   if (pMax > 0) proof.photos = { min: Math.min(Number(d.photosMin) || 0, pMax), max: pMax };
   if (d.link) proof.link = true;
+  if (d.recording) proof.recording = d.recording;
   const steps = lines(d.checklistText);
   if (steps.length > JOB_RULES.maxChecklist) return { problem: `At most ${JOB_RULES.maxChecklist} checklist steps.` };
   if (steps.length) proof.checklist = steps.map((title, i) => ({ id: `s${i + 1}`, title }));
@@ -308,8 +311,16 @@ export function PostJobForm({ apiKey, onPosted, onVotePosted }: { apiKey: string
         </div>
         <label className="mt-3 flex items-center gap-2 font-semibold">
           <input type="checkbox" className="size-5" checked={d.link} onChange={(e) => set({ link: e.target.checked })} />
-          A link (for example a screen recording)
+          A link
         </label>
+        <div className="mt-3">
+          <label htmlFor={f('rec')} className={LABEL}>A recording made in the page</label>
+          <select id={f('rec')} className={INPUT} value={d.recording} onChange={(e) => set({ recording: e.target.value as Draft['recording'] })}>
+            <option value="">None</option>
+            <option value="audio">Their voice (up to 90 seconds)</option>
+            <option value="screen">Their screen (up to 90 seconds, needs a computer)</option>
+          </select>
+        </div>
         <div className="mt-3">
           <label htmlFor={f('cl')} className={LABEL}>Checklist (one step per line, optional)</label>
           <textarea id={f('cl')} rows={3} className={INPUT} value={d.checklistText} onChange={(e) => set({ checklistText: e.target.value })} />

@@ -115,7 +115,7 @@ try {
 
 
   // ---- the person adds where they are and a service ----
-  await worker.goto(BASE + '/earnings');
+  await worker.goto(BASE + '/profile');
   await worker.getByRole('heading', { name: 'Where you are (optional)' }).waitFor({ timeout: 30_000 });
   await worker.getByLabel('Country').selectOption('KE');
   await worker.getByLabel('City (optional)').fill('Nairobi');
@@ -127,7 +127,7 @@ try {
   await worker.getByRole('button', { name: 'Add this service' }).click();
   await worker.getByText(TITLE).waitFor({ timeout: 20_000 });
   await shot(worker, '1-profile');
-  check(true, 'the person added a place and a service on the earnings page');
+  check(true, 'the person added a place and a service on the profile page');
 
   // ---- the poster finds and books it ----
   const poster = await ctx.newPage();

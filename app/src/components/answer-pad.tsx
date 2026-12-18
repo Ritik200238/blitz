@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { AnswerType, AnswerValue } from '@/lib/contract';
+import { imageUrl } from './charts';
 import { BackspaceIcon, MinusIcon, PlusIcon } from './ui/icons';
 
 interface AnswerPadProps {
@@ -24,6 +25,8 @@ interface AnswerPadProps {
   labelledBy: string;
   /** Words on the two yes/no buttons (a sign-off says Approve / Don't approve). The keys stay Y and N. */
   yesNoLabels?: [string, string];
+  /** A choice with pictures: one per option, null for none. */
+  optionImages?: (string | null)[] | null;
 }
 
 const MAX_DIGITS = 9;
@@ -38,7 +41,7 @@ const keyHint = (on: boolean) =>
   `ml-auto hidden rounded border px-1.5 py-0.5 font-mono text-xs font-normal md:inline ` +
   (on ? 'border-white/40 text-white/80' : 'border-line-strong text-ink-3');
 
-export function AnswerPad({ type, options, value, onChange, disabled = false, sendRef, labelledBy, yesNoLabels = ['Yes', 'No'] }: AnswerPadProps) {
+export function AnswerPad({ type, options, value, onChange, disabled = false, sendRef, labelledBy, yesNoLabels = ['Yes', 'No'], optionImages }: AnswerPadProps) {
   // The number pad edits digits as text (so "0." and "12" can be built up one tap at a time)
   // and reports the result upward as a number. Screens give each question its own pad (a React key),
   // so this starts empty for every question.
@@ -135,6 +138,7 @@ export function AnswerPad({ type, options, value, onChange, disabled = false, se
             onClick={() => onChange(index)}
             className={`${optionClass(value === index)} min-h-14 py-3 text-base`}
           >
+            {optionImages?.[index] && <img src={imageUrl(optionImages[index]!)} alt="" className="size-20 shrink-0 rounded-control object-cover" />}
             <span className="min-w-0 break-words">{label}</span>
             {index < 9 && (
               <kbd className={keyHint(value === index)} aria-hidden="true">

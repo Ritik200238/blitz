@@ -1,7 +1,7 @@
 // The API an AI uses, as an OpenAPI 3.1 document (GET /openapi.json). Built from the same contract the engine
 // uses, so limits and names cannot drift from the server. It covers the calls an AI key makes; /llms.txt and
 // /docs/api.md explain the flows (the 402 pay step, written work, jobs) in words.
-import { AI_EVENT_TYPES, CONFIDENCE_RULES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, REPEAT_RULES, WEBHOOK_RULES, WORK_RULES } from './contract';
+import { AI_EVENT_TYPES, CONFIDENCE_RULES, JOB_RULES, LANGUAGES, NEAR_RULES, PANEL_RULES, REPEAT_RULES, WEBHOOK_RULES, WORK_RULES, ANSWER_FORMATS } from './contract';
 
 type Obj = Record<string, unknown>;
 
@@ -67,6 +67,11 @@ export function openApi(origin: string): Obj {
             stopWhenClear: { type: 'boolean' },
             optionLinks: { type: 'array', items: { type: ['string', 'null'] }, description: `A panel vote: an https link per option, at most ${PANEL_RULES.linkMaxChars} characters.` },
             askReason: { type: 'boolean', description: `A panel vote: each person may add a reason (up to ${PANEL_RULES.reasonMaxChars} characters).` },
+            format: { enum: [...ANSWER_FORMATS], description: 'An opinion format (answerType number, panel true). See /docs/api.md section 2c.' },
+            image: { type: 'string', description: 'A picture id from POST /api/images, shown with the question.' },
+            optionImages: { type: 'array', items: { type: ['string', 'null'] }, description: 'One picture id or null per option.' },
+            glance: { type: 'boolean', description: 'A 5-second test: the picture is shown briefly, then taken away.' },
+            country: { type: 'string', pattern: '^[A-Z]{2}$', description: 'Only people who say they are in this country.' },
             job: { type: 'object', description: `Written work with more to it: preset, applyQuestions, proof, pay ({ type: "hourly", hours up to ${JOB_RULES.maxHours}, checkInMinutes ${JOB_RULES.checkInMinutes.min}-${JOB_RULES.checkInMinutes.max} }), bonuses, expensesMax, privateContext. See /docs/api.md section 9b.` },
             repeat: { type: 'object', description: `With a job: post a fresh run every everyDays (${REPEAT_RULES.everyDays.min}-${REPEAT_RULES.everyDays.max}); monthlyMax (units) caps what the series holds in any 30 days.`, properties: { everyDays: { type: 'integer' }, monthlyMax: { type: 'integer' } }, required: ['everyDays'] },
             idempotencyKey: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,80}$' },
@@ -83,6 +88,13 @@ export function openApi(origin: string): Obj {
           requestBody: body({ type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'What the key is for.' } } }),
           responses: { 201: ok('{ id, apiKey (shown once), coin, unitsPerCoin, balance, questions }'), ...ERRORS },
         },
+      },
+      '/api/images': {
+        post: op('Upload a JPEG picture to show with a question (body: the image bytes)', { responses: { 201: ok('{ imageId, width, height }'), ...ERRORS } }),
+      },
+      '/api/ask/{taskId}/share': {
+        post: op('A results link you can send to anyone', { responses: { 201: ok('{ token, url }'), ...ERRORS } }),
+        delete: op('Switch the results link off', { responses: { 200: ok('{ ok: true }'), ...ERRORS } }),
       },
       '/api/ask': {
         post: op('Ask a person, post written work or a job, or run a panel vote', {

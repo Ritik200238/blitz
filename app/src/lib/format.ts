@@ -1,7 +1,7 @@
 // How numbers become words on screen. One place, so an amount looks the same on every screen.
 // Rule: nothing here invents a number. Every input comes from the server or the wallet.
 
-import { COINS, UNITS_PER_COIN, type AnswerType, type AnswerValue, type CoinId, type CoinInfo, type ConfigRes } from './contract';
+import { COINS, UNITS_PER_COIN, type AnswerType, type AnswerValue, type CoinId, type CoinInfo, type ConfigRes, formatWords, type AnswerFormat } from './contract';
 
 /**
  * The coin this deployment pays in. Fixed at build time (NEXT_PUBLIC_PAY_COIN, written by ops/write-env.mjs
@@ -104,9 +104,19 @@ export const ANSWER_TYPE_LABEL: Record<AnswerType, string> = {
   text: 'Write a few lines',
 };
 
+const FORMAT_LABEL: Record<AnswerFormat, string> = { rating: 'Star rating', multi: 'Pick several', rank: 'Put in order', tap: 'Tap the picture' };
+
+/** What kind of answer a task wants, for lists and the task screen. */
+export function taskKindLabel(t: { answerType: AnswerType; format?: AnswerFormat | null; glance?: boolean; purpose?: string | null }): string {
+  if (t.purpose === 'signoff') return 'Approve or not';
+  if (t.glance) return '5-second test';
+  return t.format ? FORMAT_LABEL[t.format] : ANSWER_TYPE_LABEL[t.answerType];
+}
+
 /** The answer in words, for receipts: true -> "Yes", 2 -> the option text, 14 -> "14". */
-export function answerText(value: AnswerValue | string | null, type: AnswerType, options: string[] | null): string {
+export function answerText(value: AnswerValue | string | null, type: AnswerType, options: string[] | null, format?: AnswerFormat | null): string {
   if (value === null) return 'No answer';
+  if (format) return formatWords(format, value, options) ?? 'An answer';
   if (type === 'text') return typeof value === 'string' && value !== '' ? value : 'Written work';
   if (type === 'yes_no') return value === true ? 'Yes' : 'No';
   if (type === 'choice') {

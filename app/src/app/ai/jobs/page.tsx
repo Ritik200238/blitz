@@ -93,7 +93,7 @@ export default function JobsPage() {
             <label htmlFor="key" className="font-bold">
               Your API key
             </label>
-            <input id="key" type="password" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-2 block h-12 w-full rounded-xl border-2 border-ink bg-white px-3 font-mono text-base" />
+            <input id="key" type="password" autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-2 block h-12 w-full rounded-xl border-2 border-ink bg-card px-3 font-mono text-base text-ink" />
             <p className="mt-2 text-sm text-ink-3">It stays in this browser tab and is sent only to Blitz. Closing the tab forgets it.</p>
             <Button type="submit" busy={busy} disabled={!typed.trim()} className="mt-4">
               Open my jobs

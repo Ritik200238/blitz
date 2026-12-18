@@ -18,7 +18,9 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { data } = await getJson<ReceiptRes>(`/receipts/${encodeURIComponent(id)}`);
   const p = data?.payment;
   const title = p && p.payMs !== null ? `Paid in ${seconds(p.payMs)}` : 'Receipt';
-  const description = p
+  const description = p?.private
+    ? 'A private question, answered by a person and paid over Fiber. Test money.'
+    : p
     ? `A person answered "${p.question.slice(0, 120)}" and was paid in about a second, over Fiber. Test money.`
     : 'A real task, paid in about a second. Test money.';
   return { title, description, openGraph: { title: `${title} | Blitz`, description, type: 'article' }, twitter: { card: 'summary_large_image', title, description } };

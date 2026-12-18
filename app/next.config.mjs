@@ -27,8 +27,8 @@ const config = {
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         // A judge link carries its code in the address: other sites get our name only, never the path.
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        // The photo and near-me tasks need these two, from our own pages only.
-        { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=()' },
+        // Photo and near-me tasks need the camera and place; recording jobs need the microphone or the screen.
+        { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=(self), display-capture=(self)' },
       ],
     }];
   },

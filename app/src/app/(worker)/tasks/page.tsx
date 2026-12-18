@@ -25,13 +25,16 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeftIcon, CheckIcon } from '@/components/ui/icons';
 import { Money } from '@/components/ui/money';
 import { Notice } from '@/components/ui/notice';
+import { ReportTask } from '@/components/report-task';
+import { AwayAlerts } from '@/components/away-alerts';
 import { api, failureMessage, isFailure } from '@/lib/api';
 import { WORK_RULES, type AnswerRes, type AnswerValue, type JobAnswers, type StartRes, type TasksRes, type TaskView } from '@/lib/contract';
 import { LocationError, shareLocation } from '@/lib/location';
-import { ANSWER_TYPE_LABEL, SCREEN_COIN, usdPerCoin } from '@/lib/format';
+import { SCREEN_COIN, taskKindLabel, usdPerCoin } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
 const LIST_REFRESH_MS = 4_000;
+const WANTED = 'blitz.open';
 /** Opening a task while this tab's wallet is still reaching our hub: retry this often, this many times (about 20 s). */
 const START_RETRY_MS = 2_000;
 const START_RETRIES = 10;
@@ -117,6 +120,22 @@ function TasksFlow() {
     return () => clearInterval(timer);
   }, [listOnScreen, loadTasks]);
 
+  // Arriving from the jobs board (/tasks?open=<id>): open that one once the list is here. Kept for this tab, so
+  // it survives the short check a new person does first.
+  const openRef = useRef<((task: TaskView) => Promise<void>) | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('open');
+    if (id) sessionStorage.setItem(WANTED, id);
+  }, []);
+  useEffect(() => {
+    const id = sessionStorage.getItem(WANTED);
+    if (!id || !tasks || !openRef.current) return;
+    sessionStorage.removeItem(WANTED);
+    const task = tasks.find((t) => t.id === id);
+    if (task) void openRef.current(task);
+    else setOpenError('That job is not open to you: it may be full, or need a higher level.');
+  }, [tasks]);
+
   if (!worker || needsTest) return null;
   const rate = worker.earnings.usdPerCoin ?? usdPerCoin(SCREEN_COIN, config);
 
@@ -178,6 +197,8 @@ function TasksFlow() {
       setOpeningId(null);
     }
   };
+
+  openRef.current = open;
 
   // ---- send an answer ----
   const send = async () => {
@@ -361,7 +382,7 @@ function TasksFlow() {
         <article className="mt-3 rounded-card border-2 border-ink shadow-[5px_5px_0_var(--ink)] bg-card p-5 sm:p-7">
           <TaskTags task={task} className="mb-3" countdown={false} />
           <p className="mb-4 flex flex-wrap gap-x-4 text-sm text-ink-3">
-            <span>{task.purpose === 'signoff' ? 'Approve or not' : ANSWER_TYPE_LABEL[task.answerType]}</span>
+            <span>{taskKindLabel(task)}</span>
             <span>{task.photo ? 'needs a photo' : task.estSeconds >= 120 ? `about ${Math.round(task.estSeconds / 60)} min` : `about ${task.estSeconds} s`}</span>
             {task.expiresAt !== null ? <Countdown at={task.expiresAt} /> : <span>no time limit</span>}
           </p>
@@ -433,6 +454,17 @@ function TasksFlow() {
             </Button>
           </div>
         </article>
+        {task.fromAi && (
+          <ReportTask
+            key={task.id}
+            taskId={task.id}
+            onReported={() => {
+              setTasks((list) => list?.filter((t) => t.id !== task.id) ?? null);
+              backToList();
+              void refresh();
+            }}
+          />
+        )}
       </section>
     );
   }
@@ -543,7 +575,7 @@ function TasksFlow() {
               ) : tasks.length === 0 ? (
                 <>
                   <NoTasks isJudge={worker.isJudge} />
-                  <AlertToggle alerts={alerts} />
+                  <AwayAlerts tab={alerts} />
                 </>
               ) : (
                 <>
@@ -560,7 +592,7 @@ function TasksFlow() {
                   ) : (
                     <TaskList tasks={applyTaskFilter(tasks, filter, sort)} rate={rate} openingId={openingId} onOpen={open} minimumHourlyUsd={hidden?.minimumHourlyUsd} />
                   )}
-                  <AlertToggle alerts={alerts} />
+                  <AwayAlerts tab={alerts} />
                 </>
               )}
             </>
@@ -568,25 +600,6 @@ function TasksFlow() {
         </div>
       </Frame>
     </>
-  );
-}
-
-/** Be told about new tasks while this page is in another tab. Hidden where the browser cannot show alerts. */
-function AlertToggle({ alerts }: { alerts: ReturnType<typeof useNewTaskAlerts> }) {
-  if (!alerts.supported) return null;
-  return (
-    <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-2">
-      <Button size="md" variant={alerts.on ? 'quiet' : 'secondary'} onClick={() => void alerts.toggle()} disabled={alerts.denied && !alerts.on}>
-        {alerts.on ? 'Stop new-task alerts' : 'Tell me when a new task comes'}
-      </Button>
-      <span>
-        {alerts.denied && !alerts.on
-          ? 'Alerts are blocked for this site in your browser settings.'
-          : alerts.on
-            ? 'On while this page is open, even in another tab (your wallet lives here, so keep it open).'
-            : 'Works while this page is open in any tab.'}
-      </span>
-    </p>
   );
 }
 
@@ -636,7 +649,8 @@ function readyToSend(v: Extract<View, { name: 'play' }>): boolean {
   const { task, value, photoId, closed, proof } = v;
   if (task.job) {
     const p = task.job.proof;
-    const textOptional = (p.photos?.min ?? 0) > 0 || p.link === true || (p.checklist?.length ?? 0) > 0;
+    // The same rule as the server's (flows/work.ts): these carry the work without words.
+    const textOptional = task.job.pay.type === 'hourly' || (p.photos?.min ?? 0) > 0 || p.link === true || p.recording !== undefined || (p.checklist?.length ?? 0) > 0;
     return (textOptional || (typeof value === 'string' && value.trim() !== '')) && proofMissing(task.job, proof) === null;
   }
   return value !== null && !(task.photo && photoId === null && !closed);

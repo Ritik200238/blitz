@@ -513,6 +513,27 @@ export class WorkClient {
     );
   }
 
+  /** A link that brings a person into your own group, so questions can go to them alone (ask with pool 'mine'). */
+  invite(maxUses?: number): Promise<WorkResult<{ url: string; expiresAt: number; maxUses: number }>> {
+    return this.result('POST', '/api/my-people/invites', maxUses === undefined ? {} : { maxUses }, [201], (j) =>
+      typeof j.url === 'string' && /^https?:\/\/[^\s]{1,300}$/.test(j.url) && isNum(j.expiresAt) && isNum(j.maxUses) ? { url: j.url, expiresAt: j.expiresAt, maxUses: j.maxUses } : null,
+    );
+  }
+
+  /** The people in your group: handle, languages, and whether their page is open now. */
+  team(): Promise<WorkResult<{ person: string; languages: string[]; online: boolean; answers: number }[]>> {
+    return this.result('GET', '/api/my-people', undefined, [200], (j) =>
+      Array.isArray(j.people)
+        ? j.people.flatMap((p) => {
+            const o = p as Record<string, unknown> | null;
+            return o && isId(o.id) && Array.isArray(o.languages) && isNum(o.answers)
+              ? [{ person: o.id, languages: o.languages.filter((l): l is string => typeof l === 'string'), online: o.online === true, answers: o.answers }]
+              : [];
+          })
+        : null,
+    );
+  }
+
   /** Your favourites (handles of people still listed) and the people you blocked. */
   myPeople(): Promise<WorkResult<{ favourites: string[]; blocked: string[] }>> {
     return this.result('GET', '/api/people/marks', undefined, [200], (j) =>

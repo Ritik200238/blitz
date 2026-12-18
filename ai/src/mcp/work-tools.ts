@@ -674,6 +674,28 @@ function registerJobTools(server: McpServer, work: WorkClient): void {
   );
 
   server.registerTool(
+    'my_team',
+    {
+      title: 'My own people',
+      description:
+        'Your own group: the people who joined with your invite link. Ask them alone with ask_human pool "mine" (right for approvals and anything private). invite: true makes a new link to send to a person; without it, lists who is in.',
+      inputSchema: { invite: z.boolean().optional().describe('true: make a new invite link.') },
+      annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      if (a.invite) {
+        const r = await work.invite();
+        if (!r.ok) return fail(why(r));
+        return ok(`Invite link: ${r.value.url}\nIt works for ${r.value.maxUses} people. Send it only to people you want to see your private questions.`);
+      }
+      const r = await work.team();
+      if (!r.ok) return fail(why(r));
+      if (r.value.length === 0) return ok('Nobody has joined yet. Make a link with invite: true.');
+      return ok(r.value.map((p) => `${p.person}: ${p.online ? 'online' : 'not online'}, ${p.answers} paid answers, speaks ${p.languages.join(', ') || 'not said'}`).join('\n'));
+    },
+  );
+
+  server.registerTool(
     'spend_limits',
     {
       title: 'My own spending limits',

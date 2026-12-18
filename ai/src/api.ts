@@ -23,7 +23,7 @@ export class ServerUnreachableError extends Error {
   }
 }
 
-export type AskRefusal = 'budget_too_low' | 'price_too_low' | 'wrong_coin' | 'balance_low' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
+export type AskRefusal = 'not_allowed' | 'signoff_needs_pool' | 'no_people' | 'budget_too_low' | 'price_too_low' | 'wrong_coin' | 'balance_low' | 'bad_request' | 'unauthorized' | 'paused' | 'too_many_open' | 'server_error';
 
 export type AskReply =
   /** prepaid: our hub pays the workers from this key's balance; the answers come back in 'settled'. */
@@ -170,6 +170,7 @@ export class BlitzApi {
     if (status === 422 && json.error === 'price_too_low') return refused('price_too_low');
     if (status === 422 && json.error === 'wrong_coin') return refused('wrong_coin');
     if (status === 402 && json.error === 'balance_low') return refused('balance_low');
+    if (status === 422 && (json.error === 'not_allowed' || json.error === 'signoff_needs_pool' || json.error === 'no_people')) return refused(json.error);
     if (status === 401 || status === 403) return refused('unauthorized');
     if (status === 429) return refused('too_many_open');
     if (status === 503) return refused('paused');

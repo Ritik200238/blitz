@@ -96,6 +96,8 @@ function questionProblem(q: AskQuestion): boolean {
     const d = q.deadlineSeconds;
     if (q.needConfidence === undefined || !Number.isSafeInteger(d) || d < SIGNOFF_DEADLINE.minSeconds || d > 1800) return true;
   }
+  if (q.pool !== undefined && q.pool !== 'crowd' && q.pool !== 'mine' && q.pool !== 'mine_then_crowd') return true;
+  if (q.public !== undefined && typeof q.public !== 'boolean') return true;
   if (q.photo !== undefined && typeof q.photo !== 'boolean') return true;
   if (q.photo === true && q.purpose === 'signoff') return true;
   if (q.near !== undefined) {
@@ -202,6 +204,8 @@ export async function askHuman(q: AskQuestion, deps: AskDeps, opts: AskOptions =
   if (q.guess !== undefined) req.guess = q.guess;
   if (q.language !== undefined) req.language = q.language;
   if (q.purpose === 'signoff') req.purpose = 'signoff';
+  if (q.pool !== undefined) req.pool = q.pool;
+  if (q.public !== undefined) req.public = q.public;
   if (q.deadlineSeconds !== undefined) req.deadlineSeconds = q.deadlineSeconds;
   if (q.photo === true) req.photo = true;
   if (q.near !== undefined) req.near = { lat: q.near.lat, lng: q.near.lng, radiusM: q.near.radiusM };

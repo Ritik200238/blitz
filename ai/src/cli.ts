@@ -38,7 +38,7 @@ import { isAnswerType, isSafeId } from './answers.ts';
 
 const USAGE = `usage: node --experimental-strip-types src/cli.ts "<question>" --type yes_no|choice|number --max <coins>
        [--options "a|b|c"] [--workers 1|3 | --sure 0.9 [--budget <coins>]] [--quote] [--key <name>] [--guess <value>] [--context "<text>"] [--service] [--json]
-       [--language <code>] [--signoff [--deadline <seconds>]] [--photo [--photo-dir <folder>]] [--near "lat,lng,metres"]
+       [--language <code>] [--pool crowd|mine|mine_then_crowd] [--public] [--signoff [--deadline <seconds>]] [--photo [--photo-dir <folder>]] [--near "lat,lng,metres"]
        --balance            show this key's prepaid balance
        --speed [--type t]   how many people are online and how fast they usually answer
        --topup <coins>      get an invoice that adds <coins> to the prepaid balance (pay it from any Fiber wallet)`;
@@ -197,6 +197,8 @@ async function main(): Promise<number> {
         guess: { type: 'string' },
         context: { type: 'string' },
         language: { type: 'string' },
+        pool: { type: 'string' },
+        public: { type: 'boolean' },
         signoff: { type: 'boolean', default: false },
         deadline: { type: 'string' },
         photo: { type: 'boolean', default: false },
@@ -256,6 +258,11 @@ async function main(): Promise<number> {
     if (!isLanguageCode(values.language)) return die(`--language must be one of: ${Object.keys(LANGUAGE_NAMES).join(', ')}`);
     question.language = values.language;
   }
+  if (values.pool !== undefined) {
+    if (values.pool !== 'crowd' && values.pool !== 'mine' && values.pool !== 'mine_then_crowd') return die('--pool must be crowd, mine or mine_then_crowd');
+    question.pool = values.pool;
+  }
+  if (values.public) question.public = true;
   if (values.signoff) {
     if (answerType !== 'yes_no') return die('--signoff needs --type yes_no (yes = approve)');
     question.purpose = 'signoff';

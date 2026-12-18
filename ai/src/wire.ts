@@ -32,6 +32,8 @@ export type LanguageCode = keyof typeof LANGUAGE_NAMES;
 export const isLanguageCode = (v: unknown): v is LanguageCode => typeof v === 'string' && Object.hasOwn(LANGUAGE_NAMES, v);
 /** question: the usual. signoff: "OK to do this?" before an action that cannot be undone (yes_no, true = approve). */
 export type AskPurpose = 'question' | 'signoff';
+/** Who may answer: anyone who fits, only your own people (who joined with your invite link), or them first. */
+export type AskPool = 'crowd' | 'mine' | 'mine_then_crowd';
 /** Photo proof (engine contract.ts PHOTO_RULES): the biggest photo the server keeps, in bytes. */
 export const PHOTO_MAX_BYTES = 1_500_000;
 /** Near a place (engine contract.ts NEAR_RULES). */
@@ -102,6 +104,11 @@ export interface AskReq {
   language?: LanguageCode;
   /** 'signoff': approve/reject an action before the AI takes it. Needs answerType yes_no (true = approve). */
   purpose?: AskPurpose;
+  pool?: AskPool;
+  /** With pool mine_then_crowd: seconds your people have it to themselves (30 to 1800, default 120). */
+  crowdAfterSeconds?: number;
+  /** false: the public receipt shows only the amount, time and payment hash. */
+  public?: boolean;
   /** A sign-off: how long people have to decide (SIGNOFF_DEADLINE, default 120). A written task: how long it is open. */
   deadlineSeconds?: number;
   /** A written task: people apply first. */

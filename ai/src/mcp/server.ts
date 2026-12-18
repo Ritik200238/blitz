@@ -82,6 +82,11 @@ const askInput = {
     .max(SIGNOFF_DEADLINE.maxSeconds)
     .optional()
     .describe(`With signoff: seconds people have to decide (default ${SIGNOFF_DEADLINE.defaultSeconds}); if nobody decides in time there is no answer and nothing is paid: treat that as "not approved". With needConfidence: how long people are asked (default 1800); then the best answer so far is the answer, with its real confidence.`),
+  pool: z
+    .enum(['crowd', 'mine', 'mine_then_crowd'])
+    .optional()
+    .describe('Who may answer. mine: only people who joined with your invite link (my_team), for anything private or for approvals. mine_then_crowd: them first. crowd: anyone. A sign-off without it goes to your people; if you have none you must say crowd, knowing strangers will see it.'),
+  public: z.boolean().optional().describe('false (the default for a real key): the public receipt hides your question and the answer.'),
   photo: z.boolean().optional().describe('true: the person must attach a photo taken for this question, as proof. Costs more per person. Not with signoff.'),
   near: z
     .object({
@@ -210,6 +215,8 @@ export function createMcpServer(blitz: AskHuman, opts: McpServerOptions): McpSer
         if (args.needConfidence === undefined) return fail('deadlineSeconds goes with signoff: true or with needConfidence.');
         question.deadlineSeconds = args.deadlineSeconds;
       }
+      if (args.pool !== undefined) question.pool = args.pool;
+      if (args.public !== undefined) question.public = args.public;
       if (args.photo) {
         if (args.signoff) return fail('A sign-off takes no photo.');
         question.photo = true;

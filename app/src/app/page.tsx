@@ -36,19 +36,19 @@ function Bar({ label, votes, of, win }: { label: string; votes: number; of: numb
 /** What an asker gets back. An example, and it says so. */
 function ResultExample() {
   return (
-    <div className={`${CARD} hard`} role="img" aria-label="Example result: three of four people in India preferred Recharge your phone.">
+    <div className={`${CARD} hard`} role="img" aria-label="Example result: three of four people in Mexico preferred Recarga tu celular.">
       <div aria-hidden="true">
         <p className="flex items-center justify-between gap-3 text-sm font-semibold text-ink-3">
           <span>Example result</span>
           <span className="rounded-full bg-money-soft px-2.5 py-0.5 text-money">Done</span>
         </p>
-        <p className="mt-3 text-xl font-bold leading-7">Which sounds more natural in India?</p>
+        <p className="mt-3 text-xl font-bold leading-7">Which sounds more natural in Mexico?</p>
         <div className="mt-4 space-y-3">
-          <Bar label="Recharge your phone" votes={3} of={4} win />
-          <Bar label="Top up your mobile" votes={1} of={4} />
+          <Bar label="Recarga tu celular" votes={3} of={4} win />
+          <Bar label="Recarga tu móvil" votes={1} of={4} />
         </div>
         <p className="mt-4 rounded-control bg-sunk p-3 text-sm leading-6 text-ink-2">
-          “Everyone here says recharge. Top up sounds like a British advert.”
+          “Here everyone says celular. Móvil sounds like an advert from Spain.”
         </p>
         <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-line pt-4 text-sm">
           <div>

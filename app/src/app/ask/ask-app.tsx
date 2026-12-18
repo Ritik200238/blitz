@@ -289,7 +289,7 @@ export function AskApp() {
             <div>
               <label htmlFor="describe" className="mb-1 block text-2xl font-extrabold">Describe what you need</label>
               <p className="text-sm text-ink-3">In your own words. We fill in the form.</p>
-              <textarea id="describe" rows={3} maxLength={1000} dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} className={`${FIELD} mt-2`} placeholder="I want to know if Hindi speakers find our slogan natural" />
+              <textarea id="describe" rows={3} maxLength={1000} dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} className={`${FIELD} mt-2`} placeholder="I want to know if Korean speakers find our slogan natural" />
               <Button type="button" size="md" className="mt-2" busy={drafting} disabled={description.trim().length < 5} onClick={() => void describe()}>
                 Fill in the form
               </Button>

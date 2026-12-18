@@ -107,7 +107,7 @@ function Profile() {
         </label>
         <label className="block font-bold">
           About you
-          <textarea className={`${FIELD} mt-1`} dir="auto" rows={3} maxLength={PROFILE_PUBLIC_RULES.bioMax} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="What you know well, for example: Hindi, shopping apps, design" />
+          <textarea className={`${FIELD} mt-1`} dir="auto" rows={3} maxLength={PROFILE_PUBLIC_RULES.bioMax} value={bio} onChange={(e) => setBio(e.target.value)} placeholder="What you know well, for example: Swahili, shopping apps, design" />
         </label>
         <label className="flex min-h-11 items-center gap-2 font-semibold">
           <input type="checkbox" className="size-5 accent-[var(--brand)]" checked={shown} onChange={(e) => setShown(e.target.checked)} />

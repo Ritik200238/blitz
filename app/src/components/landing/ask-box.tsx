@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Button } from '../ui/button';
 
 const CHIPS = [
-  'Does "Recharge your phone" sound natural in India?',
+  'Does "Recarga tu celular" sound natural in Mexico?',
   'Which name would you trust for a pharmacy delivery app?',
   'Is this reply polite enough to send a customer?',
 ];

@@ -14,7 +14,7 @@ const data = (d: Partial<ResultData> & Pick<ResultData, 'answers'>): ResultData 
 
 const EXAMPLES: { title: string; question: string; kind: string; note: string; result: ResultData }[] = [
   {
-    title: 'Translation check', kind: 'yes_no', question: 'Does this sentence sound natural in Hindi?', note: 'Three native speakers. Two agree.',
+    title: 'Translation check', kind: 'yes_no', question: 'Does this sentence sound natural in Brazilian Portuguese?', note: 'Three native speakers. Two agree.',
     result: data({ answerType: 'yes_no', answers: [true, true, false], reasons: [] }),
   },
   {
